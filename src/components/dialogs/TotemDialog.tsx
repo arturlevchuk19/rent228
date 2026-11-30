@@ -8,8 +8,8 @@ export interface DialogResult {
   customPrice?: number;
 }
 
-// Проверка на "Монототем тип "T"" (независимо от вида кавычек)
-const isTypeT = (name?: string) => /монототем\s+тип\s*["»"']?T["»"']?/i.test(name || '');
+const isTypeT = (name: string) => /монототем\s+тип\s*["'«»„“”]?\s*[tт](?![\p{L}\p{N}])/iu.test(name);
+const MONOTOTEM_BASE_PRICE = 5;
 
 // Округление стоимости монототема: дробная часть <= 0.5 -> вниз, > 0.5 -> вверх
 const roundMonototemPrice = (value: number) => {
@@ -35,43 +35,23 @@ export function TotemDialog({ equipment, isOpen, onClose, onConfirm, isMonototem
     onClose();
   };
 
+  const heightNum = height === '' ? null : parseFloat(height);
+  const upperElementSurcharge = isMonototem && isTypeT(equipment.name) ? 1 : 0;
+  const pipePrice = isMonototem && heightNum !== null
+    ? roundMonototemPrice(MONOTOTEM_BASE_PRICE + heightNum) - MONOTOTEM_BASE_PRICE
+    : null;
+  let totalPrice: number | null = null;
+  if (heightNum !== null) {
+    totalPrice = pipePrice === null
+      ? 10 + Math.max(0, Math.ceil((heightNum - 2) / 0.5)) * 5
+      : MONOTOTEM_BASE_PRICE + pipePrice + upperElementSurcharge;
+  }
+
   const handleConfirm = () => {
-    if (!height) return;
-
-    const heightNum = parseFloat(height);
-    const heightLabel = `${heightNum}м`;
-
-    if (isMonototem) {
-      // Монототем: $5 базовая цена + $1 за каждый метр высоты,
-      // округление до целого: дробная часть <= 0.5 -> вниз, > 0.5 -> вверх
-      let monototemPrice = roundMonototemPrice(5 + heightNum);
-      // Монототем тип "T": +$1 к цене
-      if (isTypeT(equipment.name)) {
-        monototemPrice += 1;
-      }
-      onConfirm({
-        quantity: 1,
-        customName: heightLabel,
-        customPrice: monototemPrice
-      });
-    } else {
-      const totalPrice = heightNum <= 2 ? 10 : 10 + Math.ceil((heightNum - 2) / 0.5) * 5;
-      onConfirm({
-        quantity: 1,
-        customName: heightLabel,
-        customPrice: totalPrice
-      });
-    }
-
+    if (heightNum === null || totalPrice === null) return;
+    onConfirm({ quantity: 1, customName: `${heightNum}м`, customPrice: totalPrice });
     handleClose();
   };
-
-  const isValid = height !== '';
-  const heightNum = height ? parseFloat(height) : null;
-  const monototemTotal = isMonototem && heightNum !== null
-    ? roundMonototemPrice(5 + heightNum) + (isTypeT(equipment.name) ? 1 : 0)
-    : null;
-  const totalPrice = !isMonototem && heightNum !== null ? (heightNum <= 2 ? 10 : 10 + Math.ceil((heightNum - 2) / 0.5) * 5) : null;
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-[70] p-0 sm:p-4" onClick={(e) => e.target === e.currentTarget && handleClose()}>
@@ -111,25 +91,32 @@ export function TotemDialog({ equipment, isOpen, onClose, onConfirm, isMonototem
               />
             </div>
 
-            {isMonototem && monototemTotal !== null && (
+            {pipePrice !== null && heightNum !== null && totalPrice !== null && (
               <div className="bg-gray-800/30 rounded-lg p-3">
-                <p className="text-xs text-gray-400 mb-1">Расчет стоимости</p>
-                <p className="text-xs text-gray-500 mb-2">
-                  Базовая цена: $5
-                  <br />
-                  +$1 за каждый метр высоты
-                  {isTypeT(equipment.name) && (
-                    <>
-                      <br />
-                      +$1 за тип "T"
-                    </>
+                <p className="mb-2 text-xs font-medium text-gray-400">Расчёт стоимости</p>
+                <dl className="space-y-1.5 text-sm text-gray-200">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt>Основание</dt>
+                    <dd className="shrink-0 tabular-nums">${MONOTOTEM_BASE_PRICE}</dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt>Труба {String(heightNum).replace('.', ',')} м</dt>
+                    <dd className="shrink-0 tabular-nums">${pipePrice}</dd>
+                  </div>
+                  {upperElementSurcharge > 0 && (
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt>Верхний Т-образный элемент</dt>
+                      <dd className="shrink-0 tabular-nums">${upperElementSurcharge}</dd>
+                    </div>
                   )}
-                  <br />
-                  Округление: дробная часть ≤ 0.5 — вниз, &gt; 0.5 — вверх
-                </p>
-                <p className="text-sm font-bold text-green-400">
-                  ${monototemTotal.toFixed(2)}
-                </p>
+                  <div className="flex items-baseline justify-between gap-3 border-t border-gray-700 pt-2 font-bold">
+                    <dt>Итого</dt>
+                    <dd className="shrink-0 tabular-nums text-green-400">${totalPrice.toFixed(2)}</dd>
+                  </div>
+                </dl>
+                {!Number.isInteger(heightNum) && (
+                  <p className="mt-2 text-xs text-gray-400">Цена трубы округлена до целого доллара. Полдоллара округляются вниз.</p>
+                )}
               </div>
             )}
 
@@ -157,7 +144,7 @@ export function TotemDialog({ equipment, isOpen, onClose, onConfirm, isMonototem
           </button>
           <button
             onClick={handleConfirm}
-            disabled={!isValid}
+            disabled={totalPrice === null}
             className="min-h-11 px-4 py-2 bg-accent-500 hover:bg-accent-400 text-gray-950 text-xs font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Добавить
