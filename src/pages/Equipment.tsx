@@ -3,7 +3,7 @@ import { searchInputProps } from '../lib/searchInput';
 import { useAuth } from '../contexts/authContext';
 import { canAccess } from '../lib/roles';
 import { MobileHeaderContent } from '../components/MobileHeaderContent';
-import { useEffect, useState, useRef, useCallback, useId } from 'react';
+import { useEffect, useState, useRef, useCallback, useId, type MouseEvent } from 'react';
 import { Plus, Pencil, Trash2, Search, SlidersHorizontal, ClipboardCheck, X } from 'lucide-react';
 import {
   getEquipmentPage,
@@ -165,6 +165,16 @@ export function Equipment() {
       }
       alert(errorMessage);
     }
+  };
+
+  const handleViewClick = (event: MouseEvent<HTMLElement>, item: EquipmentItem) => {
+    const selection = event.currentTarget.ownerDocument.getSelection();
+    if (selection && !selection.isCollapsed) {
+      for (let index = 0; index < selection.rangeCount; index++) {
+        if (selection.getRangeAt(index).intersectsNode(event.currentTarget)) return;
+      }
+    }
+    setViewingItem(item);
   };
 
   const handleEdit = (item: EquipmentItem) => {
@@ -329,7 +339,7 @@ export function Equipment() {
                 </tr>
               ) : (
                 visibleItems.map((item) => (
-                  <tr key={item.id} tabIndex={0} aria-label={`Посмотреть ${item.name}`} onClick={() => setViewingItem(item)} onKeyDown={event => {
+                  <tr key={item.id} tabIndex={0} aria-label={`Посмотреть ${item.name}`} onClick={event => handleViewClick(event, item)} onKeyDown={event => {
                     if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setViewingItem(item); }
                   }} className="cursor-pointer hover:bg-gray-800/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500 transition-colors group">
                     {inventory && <td className="px-1 text-center">{markItem(item)}</td>}
@@ -382,7 +392,7 @@ export function Equipment() {
             <div className="px-4 py-8 text-center text-gray-500 text-sm">Оборудование не найдено</div>
           ) : (
             visibleItems.map((item) => (
-              <div key={item.id} tabIndex={0} aria-label={`Посмотреть ${item.name}`} onClick={() => setViewingItem(item)} onKeyDown={event => {
+              <div key={item.id} tabIndex={0} aria-label={`Посмотреть ${item.name}`} onClick={event => handleViewClick(event, item)} onKeyDown={event => {
                 if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setViewingItem(item); }
               }} className="cursor-pointer p-4 space-y-2.5 hover:bg-gray-800/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500">
                 <div className="flex items-start justify-between gap-2">
