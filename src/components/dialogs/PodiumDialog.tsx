@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { X, Calculator } from 'lucide-react';
 import { EquipmentItem } from '../../lib/equipment';
+
+const HEIGHT_SURCHARGE_PER_SQUARE_METRE = 1;
 
 export interface DialogResult {
   quantity: number;
@@ -16,6 +18,7 @@ interface PodiumDialogProps {
 }
 
 export function PodiumDialog({ equipment, isOpen, onClose, onConfirm }: PodiumDialogProps) {
+  const dimensionsId = useId();
   const [width, setWidth] = useState('');
   const [depth, setDepth] = useState('');
   const [height, setHeight] = useState('');
@@ -29,29 +32,29 @@ export function PodiumDialog({ equipment, isOpen, onClose, onConfirm }: PodiumDi
     onClose();
   };
 
+  const widthNum = Number(width);
+  const depthNum = Number(depth);
+  const heightNum = Number(height);
+  const calculatedArea = width && depth ? widthNum * depthNum : null;
+  const baseRate = Number(equipment.rental_price);
+  const hasHeightSurcharge = heightNum > 1 && equipment.name.toLowerCase().includes('сценический подиум');
+  const pricing = calculatedArea === null ? null : {
+    basePrice: baseRate * calculatedArea,
+    heightSurcharge: hasHeightSurcharge ? HEIGHT_SURCHARGE_PER_SQUARE_METRE * calculatedArea : 0,
+  };
+  const totalPrice = pricing === null ? null : pricing.basePrice + pricing.heightSurcharge;
+  const canConfirm = height !== '' && totalPrice !== null;
+
   const handleConfirm = () => {
-    if (!width || !depth || !height) return;
-
-    const widthNum = parseFloat(width);
-    const depthNum = parseFloat(depth);
-    const heightNum = parseFloat(height);
-    const area = widthNum * depthNum;
-
-    const customName = `${widthNum}х${depthNum}х${heightNum}м`;
-    const totalPrice = equipment.rental_price * area;
-
+    if (!canConfirm) return;
     onConfirm({
       quantity: 1,
-      customName,
+      customName: `${widthNum}х${depthNum}х${heightNum}м`,
       customPrice: totalPrice
     });
 
     handleClose();
   };
-
-  const isValid = width !== '' && depth !== '' && height !== '';
-  const calculatedArea = width && depth ? parseFloat(width) * parseFloat(depth) : null;
-  const totalPrice = calculatedArea !== null ? equipment.rental_price * calculatedArea : null;
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-[70] p-0 sm:p-4" onClick={(e) => e.target === e.currentTarget && handleClose()}>
@@ -77,8 +80,9 @@ export function PodiumDialog({ equipment, isOpen, onClose, onConfirm }: PodiumDi
           <div className="space-y-3">
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="text-xs text-gray-400 block mb-2">Ширина (м)</label>
+                <label htmlFor={`${dimensionsId}-width`} className="text-xs text-gray-400 block mb-2">Ширина (м)</label>
                 <input
+                  id={`${dimensionsId}-width`}
                   type="number"
                   step="0.1"
                   value={width}
@@ -89,8 +93,9 @@ export function PodiumDialog({ equipment, isOpen, onClose, onConfirm }: PodiumDi
                 />
               </div>
               <div>
-                <label className="text-xs text-gray-400 block mb-2">Глубина (м)</label>
+                <label htmlFor={`${dimensionsId}-depth`} className="text-xs text-gray-400 block mb-2">Глубина (м)</label>
                 <input
+                  id={`${dimensionsId}-depth`}
                   type="number"
                   step="0.1"
                   value={depth}
@@ -101,8 +106,9 @@ export function PodiumDialog({ equipment, isOpen, onClose, onConfirm }: PodiumDi
                 />
               </div>
               <div>
-                <label className="text-xs text-gray-400 block mb-2">Высота (м)</label>
+                <label htmlFor={`${dimensionsId}-height`} className="text-xs text-gray-400 block mb-2">Высота (м)</label>
                 <input
+                  id={`${dimensionsId}-height`}
                   type="number"
                   step="0.1"
                   value={height}
@@ -123,12 +129,25 @@ export function PodiumDialog({ equipment, isOpen, onClose, onConfirm }: PodiumDi
               </div>
             )}
 
-            {calculatedArea !== null && (
+            {pricing !== null && totalPrice !== null && (
               <div className="bg-gray-800/30 rounded-lg p-3">
-                <p className="text-xs text-gray-400 mb-1">Сумма ({equipment.rental_price}$ × {calculatedArea.toFixed(2)} м²)</p>
-                <p className="text-sm font-bold text-green-400">
-                  ${totalPrice!.toFixed(2)}
-                </p>
+                <p className="mb-2 text-xs font-medium text-gray-400">Расчёт стоимости</p>
+                <dl className="space-y-1.5 text-sm text-gray-200">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt>Базовая стоимость <span className="whitespace-nowrap text-xs text-gray-400">${baseRate} за м²</span></dt>
+                    <dd className="shrink-0 tabular-nums">${pricing.basePrice.toFixed(2)}</dd>
+                  </div>
+                  {hasHeightSurcharge && (
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt>Доплата за высоту свыше 1 м <span className="whitespace-nowrap text-xs text-gray-400">+${HEIGHT_SURCHARGE_PER_SQUARE_METRE} за м²</span></dt>
+                      <dd className="shrink-0 tabular-nums">+${pricing.heightSurcharge.toFixed(2)}</dd>
+                    </div>
+                  )}
+                  <div className="flex items-baseline justify-between gap-3 border-t border-gray-700 pt-2 font-bold">
+                    <dt>Итого</dt>
+                    <dd className="shrink-0 tabular-nums text-green-400">${totalPrice.toFixed(2)}</dd>
+                  </div>
+                </dl>
               </div>
             )}
           </div>
@@ -142,7 +161,7 @@ export function PodiumDialog({ equipment, isOpen, onClose, onConfirm }: PodiumDi
           </button>
           <button
             onClick={handleConfirm}
-            disabled={!isValid}
+            disabled={!canConfirm}
             className="min-h-11 px-4 py-2 bg-accent-500 hover:bg-accent-400 text-gray-950 text-xs font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Добавить

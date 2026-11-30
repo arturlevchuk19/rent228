@@ -121,7 +121,6 @@ export function PodiumSpecificationPanel({ budgetItem, notes, initialModules, on
         <div key={module.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-gray-700 bg-gray-800 p-3 sm:p-4">
           <div className="min-w-0 flex-1">
             <h5 className="break-words text-sm font-medium text-white">{module.name}</h5>
-            {module.sku && <p className="break-all text-xs text-gray-400">{module.sku}</p>}
             {module.note && <p className="mt-1 break-words text-xs text-gray-400">{module.note}</p>}
           </div>
           <SpecificationCalculatorQuantity name={module.name} quantity={module.quantity} onChange={quantity => changeQuantity(module, quantity)} />
