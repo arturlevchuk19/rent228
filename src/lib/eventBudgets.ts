@@ -4,6 +4,7 @@ import { getEvent, updateEvent, type Event } from './events';
 export interface EventBudget {
   id: string; event_id: string; name: string; is_primary: boolean;
   settings: Partial<Event>; specification_state: Partial<Event>; created_at: string; sort_order?: number;
+  budget_personnel_delivery_markup?: boolean;
 }
 const settingsKeys = ['discount_enabled','discount_percent','discount2_enabled','discount2_percent','budget_days','budget_totals_mode','budget_note','sticky_notes','budget_version','budget_payment_mode','budget_exchange_rate','show_nominal_consumption','show_max_consumption','show_volume','show_gross_weight','show_net_weight','budget_dynamic_coefficients','budget_coefficient_groups'];
 function check(error: { code?: string; message?: string } | null) {
@@ -66,7 +67,7 @@ export async function getBudgetEvent(eventId: string, budgetId: string): Promise
     getEvent(eventId),
     supabase.from('event_budgets').select('*').eq('event_id', eventId).eq('id', budgetId).single(),
   ]);
-  check(error); return { ...event, ...data.settings, equipment_shipped: false, equipment_shipped_at: undefined, equipment_returned: false, equipment_returned_at: undefined, specification_confirmed: false, specification_confirmed_at: undefined, specification_confirmed_by: undefined, ...data.specification_state, id: event.id };
+  check(error); return { ...event, ...data.settings, equipment_shipped: false, equipment_shipped_at: undefined, equipment_returned: false, equipment_returned_at: undefined, specification_confirmed: false, specification_confirmed_at: undefined, specification_confirmed_by: undefined, ...data.specification_state, id: event.id, budget_personnel_delivery_markup: data.budget_personnel_delivery_markup === true };
 }
 export async function updateBudgetEvent(eventId: string, budgetId: string, patch: Partial<Event>): Promise<Event> {
   const settings = Object.fromEntries(Object.entries(patch).filter(([key]) => settingsKeys.includes(key)));

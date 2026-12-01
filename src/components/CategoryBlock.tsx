@@ -7,7 +7,7 @@ import { useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Pencil, Check, X, GripVertical, Users, Trash2, Copy, MessageSquarePlus, Highlighter } from 'lucide-react';
 import { BudgetItem } from '../lib/events';
 import { EQUIPMENT_UNITS } from '../lib/equipment';
-import { roundBudgetPrice, budgetLineAmount, calcBudgetCoefficient, calcCombinedUnitPrice, calcDay1UnitPrice, ceilCurrencyUnit, calcDisplayedCombinedTotal as calcCombinedTotal, calcDisplayedDay1Total as calcDay1Total, calcDisplayedGrandTotals as calcGrandTotals } from '../lib/budgetPricing';
+import { roundBudgetPrice, budgetLineAmount, calcBudgetCoefficient, calcCombinedUnitPrice, calcDay1UnitPrice, ceilCurrencyUnit, getBudgetNonCashMultiplier, calcDisplayedCombinedTotal as calcCombinedTotal, calcDisplayedDay1Total as calcDay1Total, calcDisplayedGrandTotals as calcGrandTotals } from '../lib/budgetPricing';
 
 const coefficientFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 6 });
 
@@ -40,6 +40,7 @@ interface CategoryBlockProps {
   onDuplicateCategory?: (categoryId: string) => void;
   onManagePersonnel?: (categoryId: string) => void;
   paymentMode: 'usd' | 'byn_cash' | 'byn_noncash';
+  usePersonnelDeliveryMarkup?: boolean;
   exchangeRate: number;
   budgetDays: number;
   coefficientGroupsByItem?: Map<string, BudgetCoefficientGroup>;
@@ -79,6 +80,7 @@ export function CategoryBlock({
   onDuplicateCategory,
   onManagePersonnel,
   paymentMode,
+  usePersonnelDeliveryMarkup = false,
   exchangeRate,
   budgetDays,
   coefficientGroupsByItem,
@@ -146,12 +148,6 @@ export function CategoryBlock({
     setIsEditingName(false);
   };
 
-  const isDeliveryWork = (item: BudgetItem): boolean => {
-    if (item.item_type !== 'work') return false;
-    const workName = item.work_item?.name?.toLowerCase() || '';
-    return workName.includes('доставка оборудования') || workName.includes('доставка персонала');
-  };
-
   const convertUSDtoBYNCashPrice = (priceUSD: number): number => {
     const baseAmount = priceUSD * exchangeRate;
     return ceilCurrencyUnit(baseAmount);
@@ -160,13 +156,7 @@ export function CategoryBlock({
 
   const convertUSDtoBYNNonCashPrice = (priceUSD: number, item?: BudgetItem): number => {
     const baseAmount = priceUSD * exchangeRate;
-    let withBankRate: number;
-    if (item && item.item_type === 'work' && !isDeliveryWork(item)) {
-      withBankRate = baseAmount * 1.67;
-    } else {
-      withBankRate = baseAmount / 0.8;
-    }
-    return ceilCurrencyUnit(withBankRate);
+    return ceilCurrencyUnit(baseAmount * getBudgetNonCashMultiplier(item, usePersonnelDeliveryMarkup));
   };
 
 
@@ -185,12 +175,7 @@ export function CategoryBlock({
       return 0;
     }
 
-    let withoutBankRate: number;
-    if (item && item.item_type === 'work' && !isDeliveryWork(item)) {
-      withoutBankRate = priceBYN / 1.67;
-    } else {
-      withoutBankRate = priceBYN * 0.8;
-    }
+    const withoutBankRate = priceBYN / getBudgetNonCashMultiplier(item, usePersonnelDeliveryMarkup);
 
     // Аналогично cash-режиму: чтобы ceil в отображении не поднимал значение на +1 BYN.
     return (withoutBankRate - 1e-6) / exchangeRate;

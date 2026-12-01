@@ -28,7 +28,7 @@ import { WorkPersonnelManager } from './WorkPersonnelManager';
 import { TemplatesInBudget } from './TemplatesInBudget';
 import { generateBudgetPDF } from '../lib/pdfGenerator';
 import { generateContractDocx } from '../lib/contractGenerator';
-import { roundBudgetTotalDown, roundBudgetPrice, budgetLineAmount, calcCombinedUnitPrice, calcDay1UnitPrice, ceilCurrencyUnit, calcDisplayedCombinedTotal as calcCombinedTotal, calcDisplayedDay1Total as calcDay1Total, calcDisplayedGrandTotals as calcGrandTotals } from '../lib/budgetPricing';
+import { roundBudgetTotalDown, roundBudgetPrice, budgetLineAmount, calcCombinedUnitPrice, calcDay1UnitPrice, ceilCurrencyUnit, getBudgetNonCashMultiplier, calcDisplayedCombinedTotal as calcCombinedTotal, calcDisplayedDay1Total as calcDay1Total, calcDisplayedGrandTotals as calcGrandTotals } from '../lib/budgetPricing';
 import {
   UShapeUnifiedDialog,
   LedSizeDialog,
@@ -152,6 +152,7 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
   const [exchangeRate, setExchangeRate] = useState(3.0);
   const [exchangeRateInput, setExchangeRateInput] = useState('3');
   const [paymentMode, setPaymentMode] = useState<'usd' | 'byn_cash' | 'byn_noncash'>('usd');
+  const [usePersonnelDeliveryMarkup, setUsePersonnelDeliveryMarkup] = useState(false);
   const [workPersonnelManagerOpen, setWorkPersonnelManagerOpen] = useState(false);
   const [selectedCategoryForPersonnel, setSelectedCategoryForPersonnel] = useState<string | null>(null);
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
@@ -366,6 +367,7 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
         setCoefficientGroups(restored.budget_coefficient_groups);
         setBudgetNote(restored.budget_note); setBudgetVersion(restored.budget_version);
         setPaymentMode(restored.budget_payment_mode); setExchangeRate(restored.budget_exchange_rate);
+        setUsePersonnelDeliveryMarkup(eventData.budget_personnel_delivery_markup === true);
         setExchangeRateInput(String(restored.budget_exchange_rate));
         try {
           const recoveredNotes = JSON.parse(restored.sticky_notes);
@@ -1110,6 +1112,7 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
         locations,
         exchangeRate: exchangeRate,
         paymentMode: paymentMode,
+        usePersonnelDeliveryMarkup,
         discountEnabled: discountEnabled,
         discountPercent: exportDiscountPercent,
         discount2Enabled: exportDiscount2Enabled,
@@ -1424,12 +1427,6 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
     onError: error => alert(`Ошибка перемещения: ${getErrorMessage(error)}`),
   });
 
-  const isDeliveryWork = (item: BudgetItem): boolean => {
-    if (item.item_type !== 'work') return false;
-    const workName = item.work_item?.name?.toLowerCase() || '';
-    return workName.includes('доставка оборудования') || workName.includes('доставка персонала');
-  };
-
   const calculateBYNCash = (amountUSD: number): number => {
     const baseAmount = amountUSD * exchangeRate;
     return ceilCurrencyUnit(baseAmount);
@@ -1437,13 +1434,7 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
 
   const calculateBYNNonCash = (amountUSD: number, item?: BudgetItem): number => {
     const baseAmount = amountUSD * exchangeRate;
-    let withBankRate: number;
-    if (item && item.item_type === 'work' && !isDeliveryWork(item)) {
-      withBankRate = baseAmount * 1.67;
-    } else {
-      withBankRate = baseAmount / 0.8;
-    }
-    return ceilCurrencyUnit(withBankRate);
+    return ceilCurrencyUnit(baseAmount * getBudgetNonCashMultiplier(item, usePersonnelDeliveryMarkup));
   };
 
   const equipmentCategories = ['Все', ...Array.from(new Set(equipment.map(item => item.category)))];
@@ -1765,7 +1756,7 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
       return;
     }
     setDiscountedTotalInput(String(discountedTotal));
-  }, [discountEnabled, discountPercent, discount2Enabled, discount2Percent, paymentMode, budgetTotalsMode, budgetDays, pricedItems, exchangeRate]);
+  }, [discountEnabled, discountPercent, discount2Enabled, discount2Percent, paymentMode, usePersonnelDeliveryMarkup, budgetTotalsMode, budgetDays, pricedItems, exchangeRate]);
 
   const applyDiscountedTotalInput = () => {
     const parsedValue = parseFloat(discountedTotalInput.replace(',', '.'));
@@ -2443,6 +2434,7 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
                                     onDuplicateCategory={handleDuplicateCategory}
                                     onManagePersonnel={handleOpenWorkPersonnelManager}
                                     paymentMode={paymentMode}
+                                    usePersonnelDeliveryMarkup={usePersonnelDeliveryMarkup}
                                     exchangeRate={exchangeRate}
                                     budgetDays={budgetDays}
                                     coefficientGroupsByItem={dynamicCoefficients ? groupsByItem : undefined}
@@ -2477,6 +2469,7 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
                                 onDeleteItem={handleDeleteItem}
                                 onDeleteCategory={() => handleDeleteUncategorized(location.id)}
                                 paymentMode={paymentMode}
+                                usePersonnelDeliveryMarkup={usePersonnelDeliveryMarkup}
                                 exchangeRate={exchangeRate}
                                 budgetDays={budgetDays}
                                 coefficientGroupsByItem={dynamicCoefficients ? groupsByItem : undefined}
@@ -2536,6 +2529,7 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
                           onDuplicateCategory={handleDuplicateCategory}
                           onManagePersonnel={handleOpenWorkPersonnelManager}
                           paymentMode={paymentMode}
+                          usePersonnelDeliveryMarkup={usePersonnelDeliveryMarkup}
                           exchangeRate={exchangeRate}
                           budgetDays={budgetDays}
                           coefficientGroupsByItem={dynamicCoefficients ? groupsByItem : undefined}
@@ -2573,6 +2567,7 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
                         onDeleteCategory={() => handleDeleteUncategorized(null)}
                         onManagePersonnel={handleOpenWorkPersonnelManager}
                         paymentMode={paymentMode}
+                        usePersonnelDeliveryMarkup={usePersonnelDeliveryMarkup}
                         exchangeRate={exchangeRate}
                         budgetDays={budgetDays}
                         coefficientGroupsByItem={dynamicCoefficients ? groupsByItem : undefined}

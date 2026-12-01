@@ -2,7 +2,7 @@ import { getEffectiveBudgetItems } from './budgetCoefficientGroups';
 import { isAssignablePersonnel, type Personnel, type WorkItem } from './personnel';
 import type { EventBudget } from './eventBudgets';
 import type { BudgetItem, Event } from './events';
-import { roundBudgetPrice, ceilCurrencyUnit, calcCombinedUnitPrice, calcDay1UnitPrice } from './budgetPricing';
+import { roundBudgetPrice, ceilCurrencyUnit, calcCombinedUnitPrice, calcDay1UnitPrice, isPersonnelDeliveryWorkName } from './budgetPricing';
 import { lineEstimate, workDurationMinutes } from './employeeClaimMath';
 import { journeyDrivers, type ProjectPerson, type ProjectTransport } from './eventProject';
 
@@ -29,7 +29,7 @@ export interface BudgetPeopleWork extends PeopleWork { budgetAmount: number; tra
 export const moneyRound = roundBudgetPrice;
 export function deliveryCategory(name: string): ProjectTransport['category'] {
   if (/доставка\s+оборудования/i.test(name)) return 'cargo';
-  if (/доставка\s+(?:тех[.\s-]*|технического\s+)?персонала/i.test(name)) return 'passenger';
+  if (isPersonnelDeliveryWorkName(name)) return 'passenger';
 }
 export const driverMileageRate = 0.25;
 export const passengerMileageRate = (ownFuel: boolean) => ownFuel ? 0.40 : 0.25;

@@ -1,5 +1,5 @@
 import { getEffectiveBudgetItems } from './budgetCoefficientGroups';
-import { budgetLineAmount, calcCombinedUnitPrice, ceilCurrencyUnit, roundBudgetPrice, roundBudgetTotalDown } from './budgetPricing';
+import { budgetLineAmount, calcCombinedUnitPrice, ceilCurrencyUnit, getPersonnelDeliveryNonCashMultiplier, roundBudgetPrice, roundBudgetTotalDown } from './budgetPricing';
 import { minskInput, minskInstant, sumClaimAmounts } from './employeeClaimMath';
 import type { ClaimLine, EmployeeClaim } from './employeeClaims';
 import { deliveryCategory, driverMileagePayout, personWorkAmount, personWorkHours, rateForWorkAmount, vehiclePayout } from './eventPeople';
@@ -7,7 +7,7 @@ import { journeyDrivers, normalizeProjectDetails, type ProjectPerson } from './e
 import type { EventBudget } from './eventBudgets';
 import type { BudgetItem, Event } from './events';
 
-type ReportBudget = Pick<EventBudget, 'id' | 'is_primary' | 'settings'>;
+type ReportBudget = Pick<EventBudget, 'id' | 'is_primary' | 'settings' | 'budget_personnel_delivery_markup'>;
 export interface ReportEvent {
   id: string;
   name: string;
@@ -87,7 +87,8 @@ function budgetReport(event: ReportEvent) {
   let extras = 0;
   for (const item of items) {
     const unit = calcCombinedUnitPrice(item, days);
-    const bankMultiplier = item.item_type === 'work' && !deliveryCategory(item.work_item?.name || item.name || '') ? 1.67 : 1 / 0.8;
+    const bankMultiplier = getPersonnelDeliveryNonCashMultiplier(item, budget?.budget_personnel_delivery_markup === true)
+      ?? (item.item_type === 'work' && !deliveryCategory(item.work_item?.name || item.name || '') ? 1.67 : 1.25);
     const line = budgetLineAmount(mode === 'byn_noncash'
       ? ceilCurrencyUnit(unit * exchange * bankMultiplier)
       : mode === 'byn_cash' ? ceilCurrencyUnit(unit * exchange) : unit, item.quantity);

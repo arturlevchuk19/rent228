@@ -2,10 +2,12 @@ import { budgetEquipmentDisplayName, budgetDisplayNotes } from './budgetDisplayN
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { measurePdfBlocks, measurePdfContentHeight, paginatePdf } from './pdfPagination';
-import { roundBudgetTotalDown, roundBudgetPrice, budgetLineAmount, calcCombinedUnitPrice, calcDay1UnitPrice, type BudgetPricingItem, ceilCurrencyUnit, calcDisplayedCombinedTotal as calcCombinedTotal, calcDisplayedDay1Total as calcDay1Total } from './budgetPricing';
+import { roundBudgetTotalDown, roundBudgetPrice, budgetLineAmount, calcCombinedUnitPrice, calcDay1UnitPrice, type BudgetPricingItem, ceilCurrencyUnit, getPersonnelDeliveryNonCashMultiplier, calcDisplayedCombinedTotal as calcCombinedTotal, calcDisplayedDay1Total as calcDay1Total } from './budgetPricing';
 
 // Интерфейсы данных [cite: 53]
 interface BudgetItem extends BudgetPricingItem {
+  item_type?: 'work' | 'equipment';
+  name?: string;
   category_id?: string | null;
   location_id?: string | null;
   location?: {
@@ -46,6 +48,7 @@ interface PDFData {
   locations?: Location[];
   exchangeRate: number;
   paymentMode?: 'usd' | 'byn_cash' | 'byn_noncash';
+  usePersonnelDeliveryMarkup?: boolean;
   discountEnabled?: boolean;
   discountPercent?: number;
   discount2Enabled?: boolean;
@@ -296,12 +299,9 @@ export async function generateBudgetPDF(data: PDFData): Promise<void> {
       case 'byn_cash':
         return round ? ceilCurrencyUnit(baseAmount) : baseAmount;
       case 'byn_noncash': {
-        let withBankRate: number;
-        if (item && item.work_item && isWorkNonDelivery(item)) {
-          withBankRate = baseAmount * 1.67;
-        } else {
-          withBankRate = baseAmount / 0.8;
-        }
+        const bankMultiplier = getPersonnelDeliveryNonCashMultiplier(item, data.usePersonnelDeliveryMarkup === true)
+          ?? (item && isWorkNonDelivery(item) ? 1.67 : 1.25);
+        const withBankRate = baseAmount * bankMultiplier;
         return round ? ceilCurrencyUnit(withBankRate) : withBankRate;
       }
       default:

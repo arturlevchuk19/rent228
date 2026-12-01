@@ -8,6 +8,28 @@ export interface BudgetPricingItem {
 
 type TotalsMode = 'combined_only' | 'day1_plus_combined';
 
+interface BudgetWorkPricingSource {
+  item_type?: 'work' | 'equipment';
+  name?: string;
+  work_item?: { name?: string };
+}
+
+export const isPersonnelDeliveryWorkName = (name: string): boolean =>
+  /доставка\s+(?:тех[.\s-]*|технического\s+)?персонала/i.test(name);
+
+export function getPersonnelDeliveryNonCashMultiplier(item: BudgetWorkPricingSource | undefined, enabled: boolean) {
+  const isWork = item?.item_type === 'work' || (item?.item_type === undefined && Boolean(item?.work_item));
+  if (enabled && isWork && isPersonnelDeliveryWorkName(item?.work_item?.name || item?.name || '')) return 1.2;
+}
+
+export function getBudgetNonCashMultiplier(item: BudgetWorkPricingSource | undefined, usePersonnelDeliveryMarkup: boolean): number {
+  const deliveryMultiplier = getPersonnelDeliveryNonCashMultiplier(item, usePersonnelDeliveryMarkup);
+  if (deliveryMultiplier !== undefined) return deliveryMultiplier;
+  const workName = item?.work_item?.name?.toLowerCase() || '';
+  const legacyDelivery = workName.includes('доставка оборудования') || workName.includes('доставка персонала');
+  return item?.item_type === 'work' && !legacyDelivery ? 1.67 : 1.25;
+}
+
 /** Do not turn floating-point noise just above a whole BYN into another BYN. */
 export const ceilCurrencyUnit = (value: number): number => {
   const nearest = Math.round(value);

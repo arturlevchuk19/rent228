@@ -9,11 +9,29 @@ globalThis.document={documentElement:{clientWidth:1200},fonts:{ready:Promise.res
 globalThis.requestAnimationFrame=callback=>{callback();return 1;};
 const cache=new Map();
 function load(file){if(cache.has(file))return cache.get(file);const exports={};cache.set(file,exports);new Function('exports','require',ts.transpile(fs.readFileSync(file,'utf8'),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,esModuleInterop:true}))(exports,name=>name==='jspdf'?class{addImage(){}addPage(){}addFileToVFS(){}addFont(){}setFont(){}setFontSize(){}setTextColor(){}text(label){pageLabels.push(label);}save(){}}:name==='html2canvas'?async()=>({width:1000,height:1000,toDataURL:()=> 'data:image/png;base64,AA'}):name==='./budgetDisplayName'?load('src/lib/budgetDisplayName.ts'):name==='./budgetPricing'?load('src/lib/budgetPricing.ts'):name==='./specificationPdfFonts'?{regularFont:''}:name==='./pdfPagination'?{...load('src/lib/pdfPagination.ts'),measurePdfBlocks:()=>[]}:{});return exports;}
-const {generateBudgetPDF}=load('src/lib/pdfGenerator.ts');const {ceilCurrencyUnit,calcCombinedTotal,roundBudgetTotalDown}=load('src/lib/budgetPricing.ts');
+const {generateBudgetPDF}=load('src/lib/pdfGenerator.ts');const {ceilCurrencyUnit,calcCombinedTotal,roundBudgetTotalDown,getBudgetNonCashMultiplier}=load('src/lib/budgetPricing.ts');
 assert.equal(ceilCurrencyUnit(3.0000000000000004),3);assert.equal(ceilCurrencyUnit(3.001),4);assert.equal(ceilCurrencyUnit(0),0);assert.equal(roundBudgetTotalDown(294),290);assert.equal(roundBudgetTotalDown(322),320);assert.equal(roundBudgetTotalDown(325),325);
 const rows=(extra=false,coefficient=0)=>[{category_id:'c',equipment:{name:'Жидкость',category:'Расходные материалы'},quantity:7,price:10,total:70,multi_day_rate_override:coefficient,is_extra:extra},{category_id:'c',equipment:{name:'Батарейки',category:'Расходные материалы'},quantity:28,price:1.1,total:30.8,multi_day_rate_override:coefficient,is_extra:extra}];
 const data={eventName:'Проверка',categories:[{id:'c',name:'Расходные материалы'}],exchangeRate:3,budgetDays:7,budgetTotalsMode:'day1_plus_combined'};
 const values=row=>[...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(match=>match[1].replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim());
+const workRows = ['Доставка персонала', 'Доставка тех. персонала', 'Доставка оборудования', 'Монтаж'].map(name => ({
+  category_id: 'c', item_type: 'work', work_item: { name }, quantity: 2, price: 100,
+}));
+assert.deepEqual(workRows.map(row => getBudgetNonCashMultiplier(row, true)), [1.2, 1.2, 1.25, 1.67]);
+assert.deepEqual(workRows.map(row => getBudgetNonCashMultiplier(row, false)), [1.25, 1.67, 1.25, 1.67]);
+assert.equal(getBudgetNonCashMultiplier({ item_type: 'work', name: 'Доставка технического персонала' }, true), 1.2);
+assert.equal(getBudgetNonCashMultiplier({ item_type: 'equipment', name: 'Доставка персонала' }, true), 1.25);
+for (const [paymentMode, usePersonnelDeliveryMarkup, prices] of [
+  ['byn_noncash', true, [360, 360, 375, 501]],
+  ['byn_noncash', false, [375, 501, 375, 501]],
+  ['byn_cash', true, [300, 300, 300, 300]],
+]) {
+  await generateBudgetPDF({...data, budgetDays: 1, paymentMode, usePersonnelDeliveryMarkup, budgetItems: workRows});
+  const table = html.match(/<table[^>]*>([\s\S]*?)<\/table>/)[1];
+  const lines = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(match => values(match[1])).filter(row => row.length === 4);
+  assert.deepEqual(lines.map(row => parseFloat(row[2])), prices);
+  assert.deepEqual(lines.map(row => parseFloat(row[3].replace(/\s/g,''))), prices.map(price => price * 2));
+}
 for(const paymentMode of ['byn_cash','byn_noncash','usd'])for(const extra of [false,true]){
  await generateBudgetPDF({...data,paymentMode,budgetItems:rows(extra)});
  const table=html.match(/<table[^>]*>([\s\S]*?)<\/table>/)[1];

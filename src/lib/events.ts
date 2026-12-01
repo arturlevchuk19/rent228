@@ -81,6 +81,7 @@ export interface Event {
   show_net_weight?: boolean;
   budget_version?: string;
   budget_payment_mode?: 'usd' | 'byn_cash' | 'byn_noncash';
+  budget_personnel_delivery_markup?: boolean;
   budget_exchange_rate?: number;
   sticky_notes?: string;
   spec_sticky_notes?: { id: string; content: string }[];

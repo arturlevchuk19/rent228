@@ -54,3 +54,16 @@ assert.equal(rateForReportAmount(person, 100), '20');
 assert.equal(rateForReportAmount(person, 0), '0');
 assert.equal(rateForReportAmount({ ...person, ends_at: person.starts_at }, 100), null);
 assert.equal(buildPersonnelReport({ events: [event], claims }, { start: 1, end: 7 }).rows.length, 0);
+
+const deliveryEvent = {
+  ...event, details: { people: [], transport: [] },
+  items: [{ ...event.items[0], work_item: { name: 'Доставка тех. персонала' } }],
+};
+assert.equal(buildPersonnelReport({ events: [deliveryEvent], claims: [] }).events[0].revenue, 375);
+for (const [mode, revenue] of [['byn_noncash', 360], ['byn_cash', 300]]) {
+  const budget = {
+    ...deliveryEvent.budgets[0], budget_personnel_delivery_markup: true,
+    settings: { ...deliveryEvent.budgets[0].settings, budget_payment_mode: mode },
+  };
+  assert.equal(buildPersonnelReport({ events: [{ ...deliveryEvent, budgets: [budget] }], claims: [] }).events[0].revenue, revenue);
+}
