@@ -72,7 +72,7 @@ export const CABLE_TEMPLATES: CableTemplate[] = [
   },
   {
     type: 'LAN 5м - 100м',
-    lengths: ['5м', '10м', '15м', '15м 2CH', '20м', '20м 2CH', '50м 2CH', '100м']
+    lengths: ['4м', '5м', '10м', '15м', '15м 2CH', '20м', '20м 2CH', '50м 2CH', '100м']
   },
   {
     type: 'MULTICORE',
@@ -80,7 +80,10 @@ export const CABLE_TEMPLATES: CableTemplate[] = [
   },
   {
     type: 'SCREEN',
-    lengths: ['powercon 1.2м (10шт)', 'ethernet 1.2м (10шт)','powercon 2м (10шт)','ethernet 2м (10шт)']
+    lengths: [
+      'ethernet 0,7м', 'powercon 1.2м (10шт)', 'ethernet 1.2м (10шт)', 'powercon 2м (10шт)', 'ethernet 2м (10шт)',
+      'Fly bar 0,5м', 'Fly bar 1м', 'Спансет 1м + чекель'
+    ]
   },
   {
     type: 'Удлинители',
