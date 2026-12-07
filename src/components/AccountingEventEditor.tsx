@@ -92,7 +92,8 @@ export function AccountingEventEditor({ event, editable, refreshSignal, addCateg
       try {
         const { data, error } = await supabase.rpc('accounting_event_save', {
           p_event: event.id, p_previous: context.details,
-          p_details: { people: project.people, transport: project.transport, people_works: project.people_works ?? [], people_budget_id: project.people_budget_id },
+          p_details: { people: project.people, transport: project.transport, people_works: project.people_works ?? [],
+            people_budget_id: project.people_budget_id, people_work_order: project.people_work_order },
         });
         if (error) throw error;
         setContext(current => current && { ...current, details: data });
@@ -126,6 +127,7 @@ export function AccountingEventEditor({ event, editable, refreshSignal, addCateg
       editable={editable} error={budgetError} onChange={rows => update('people', rows)} budgets={budgets}
       selectedBudgetId={budget?.id ?? ''} onBudgetChange={id => update('people_budget_id', id)}
       customWorks={project.people_works} onCustomWorksChange={rows => update('people_works', rows)}
+      workOrder={project.people_work_order} onWorkOrderChange={order => update('people_work_order', order)}
       loadingWorks={budgetLoading} transport={project.transport} manualCategoryPrices addCategoryRequest={addCategoryRequest}
       onTransportChange={editable ? rows => update('transport', rows) : undefined} />
     {saving && <p role="status" className="text-xs text-gray-400">Сохранение…</p>}

@@ -10,15 +10,16 @@ assert.deepEqual(rows.map(row=>[row.group,row.rate,row.hours]),[['team','15','']
 assert.equal(addWorkPeople(rows,[staff],{id:'inst',name:'Монтаж'},next).length,2,'Never duplicate the same person in one job');assert.equal(addWorkPeople(rows,[staff],{id:'dem',name:'Демонтаж'},next).length,3,'Same person may do multiple jobs');
 const {normalizeProjectDetails,validateProjectDetails}=load('src/lib/eventProject.ts');const project=normalizeProjectDetails({people:rows.map(row=>({...row,hours:'3.5'}))});assert.deepEqual(project.people,rows.map(row=>({...row,hours:'3.5'})));assert.equal(validateProjectDetails(project,'',''),null);assert(validateProjectDetails({...project,people:[{...project.people[0],hours:'-1'}]},'',''));assert(validateProjectDetails({...project,people:[{...project.people[0],hours:'NaN'}]},'',''));
 // Exercise the actual two-stage picker with React state and JSX rendered as plain records.
-let states=[],index=0,currentRows=[],customWorks=[];const exports={};const jsx=(type,props)=>({type,props});
+let states=[],index=0,currentRows=[],customWorks=[],savedOrder;const exports={};const jsx=(type,props)=>({type,props});
 new Function('exports','require',ts.transpile(fs.readFileSync('src/components/EventPeoplePanel.tsx','utf8'),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}))(exports,name=>{
  if(name==='react')return {useCallback:callback=>callback,useState:value=>{const i=index++;if(!(i in states))states[i]=value;return [states[i],value=>states[i]=typeof value==='function'?value(states[i]):value];},useEffect:()=>{},useRef:value=>({current:value})};
  if(name.endsWith('/personnel'))return {isAssignablePersonnel:person=>person.show_in_budgets!==false};
  if(name.endsWith('/calendar'))return {dayNumber:value=>value==='2026-11-22'?1:null};
+ if(name.endsWith('/useBudgetTouchDrag'))return {useBudgetTouchDrag() {}};
  if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};if(name==='react-dom')return {createPortal:x=>x};
  if(name.endsWith('installationWork'))return load('src/lib/installationWork.ts');if(name.endsWith('eventPeople'))return peopleAPI;if(name.endsWith('eventProject'))return {newProjectId:next};return {};
 });
-const render=(showPrices=true,editable=true)=>{index=0;return exports.EventPeoplePanel({people:currentRows,eventDate:'2026-11-22',personnel:[staff,freelance,{...staff,id:'office',full_name:'Бухгалтер',show_in_budgets:false}],assigned:[],works,catalogWorks:[{id:'catalog-new',name:'Новая работа'}],editable,showPrices,error:'',onChange:rows=>currentRows=rows,customWorks,onCustomWorksChange:rows=>customWorks=rows});};
+const render=(showPrices=true,editable=true)=>{index=0;return exports.EventPeoplePanel({people:currentRows,eventDate:'2026-11-22',personnel:[staff,freelance,{...staff,id:'office',full_name:'Бухгалтер',show_in_budgets:false}],assigned:[],works,catalogWorks:[{id:'catalog-new',name:'Новая работа'}],editable,showPrices,error:'',onChange:rows=>currentRows=rows,customWorks,onCustomWorksChange:rows=>customWorks=rows,workOrder:savedOrder,onWorkOrderChange:order=>savedOrder=order});};
 const nodes=n=>Array.isArray(n)?n.flatMap(nodes):n&&typeof n==='object'?[n,...nodes(n.props?.children),...nodes(n.props?.titleActions)]:[];
 const text=n=>Array.isArray(n)?n.map(text).join(''):n&&typeof n==='object'?text(n.props?.children):typeof n==='string'?n:'';
 const commonStart = '2026-11-22T22:30';
@@ -116,3 +117,18 @@ for (const [name, hours] of [[loading, '2.5'], ['Монтаж', '3']]) {
 assert.deepEqual(currentRows.map(row => [row.work_name, row.hours, row.rate]), [[loading, '2.5', '10'], ['Монтаж', '3', '15']]);
 assert.deepEqual(nodes(render()).filter(node => node.type === 'dd').map(node => text(node).replace(/\s/g, '')),
   ['300,00BYN', '70,00BYN', '230,00BYN']);
+
+works = [...works, { id: 'sound', name: 'Звукорежиссёр', budgetAmount: 50 }];
+const handle = name => nodes(render()).find(node => node.props?.['aria-label'] === `Переместить ${name}`);
+const orderOf = (type, editable = true) => nodes(render(true, editable))
+  .filter(node => node.props?.['data-accounting-order-type'] === type)
+  .map(node => node.props['data-accounting-order-id']);
+const before = orderOf('item');
+handle('Монтаж/демонтаж').props.onKeyDown({ key: 'ArrowDown', preventDefault() {} });
+assert.deepEqual(savedOrder.categories, ['sound', 'installation-work-category', 'catalog-new']);
+handle('Монтаж').props.onKeyDown({ key: 'ArrowUp', preventDefault() {} });
+assert.deepEqual(savedOrder.installation, [before[0], before[2], before[1], ...before.slice(3)]);
+assert.deepEqual(orderOf('item', false), savedOrder.installation);
+assert.deepEqual(orderOf('category', false), savedOrder.categories);
+assert(!nodes(render(true, false)).some(node => node.props?.draggable));
+assert.deepEqual(currentRows.map(row => [row.work_name, row.hours, row.rate]), [[loading, '2.5', '10'], ['Монтаж', '3', '15']]);

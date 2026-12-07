@@ -9,6 +9,12 @@ const initial=api.normalizeProjectDetails(null);
 assert.deepEqual(api.normalizeProjectDetails({schedule:'bad',people:[null],transport:undefined}),initial);
 const project={...initial,description:'# Сцена\n**Монтаж** ==Внимание==',schedule:[{id:'one',date:'2026-10-27',title:'Демонтаж',start:'21:00',end:'03:00'}],people:[{id:'p',personnel_id:'',name:'Иван',group:'external',rate:'120.50'}]};
 assert.deepEqual(api.normalizeProjectDetails(JSON.parse(JSON.stringify(project))),project);
+const workOrder = { categories: ['sound', 'installation-work-category'], installation: ['default-work-0', 'default-work-1'] };
+const orderedProject = { ...project, people_work_order: workOrder };
+assert.deepEqual(api.normalizeProjectDetails(JSON.parse(JSON.stringify(orderedProject))), orderedProject);
+assert.equal('people_work_order' in api.operationalProjectDetails(orderedProject), false);
+assert.deepEqual(api.normalizeProjectDetails({ people_work_order: { categories: ['sound', 'sound', null], installation: 'bad' } }).people_work_order,
+  { categories: ['sound'], installation: [] });
 assert.equal(api.validateProjectDetails(project,'2026-10-26','2026-10-29'),null);
 assert.ok(api.validateProjectDetails(project,'2026-10-28','2026-10-29'));
 assert.ok(api.validateProjectDetails({...project,schedule:[{...project.schedule[0],date:'2026-02-30'}]},'2026-10-26','2026-10-29'));

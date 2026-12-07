@@ -1,10 +1,12 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { BudgetDragTarget } from '../components/CategoryBlock';
 
-type Source = { type: 'item' | 'category'; id: string };
+export type BudgetDragSource = { type: 'item' | 'category'; id: string };
 type Options = {
   enabled: boolean;
-  onStart: (source: Source) => void;
+  scrollContainer?: (root: HTMLDivElement) => HTMLElement;
+  acceptsTarget?: (source: BudgetDragSource, target: HTMLElement) => boolean;
+  onStart: (source: BudgetDragSource) => void;
   onDrop: (itemId: string | null, group: BudgetDragTarget | null) => Promise<void>;
   onCancel: () => void;
   onError: (error: unknown) => void;
@@ -17,11 +19,19 @@ export function useBudgetTouchDrag(list: RefObject<HTMLDivElement>, options: Opt
   useEffect(() => {
     const root = list.current;
     if (!root || !options.enabled) return;
-    let session: { pointerId: number; source: Source; handle: HTMLElement; x: number; y: number; startX: number; startY: number; active: boolean } | null = null;
+    let session: { pointerId: number; source: BudgetDragSource; handle: HTMLElement; x: number; y: number; startX: number; startY: number; active: boolean } | null = null;
     let ghost: HTMLDivElement | null = null;
     let marked: HTMLElement | null = null;
     let frame = 0;
-    const hit = () => session ? document.elementFromPoint(session.x, session.y) : null;
+    const findTarget = () => {
+      if (!session) return null;
+      const el = document.elementFromPoint(session.x, session.y);
+      if (!el || !root.contains(el)) return null;
+      const selector = session.source.type === 'item' ? '[data-budget-item-id], [data-budget-drop-group]' : '[data-budget-drop-group]';
+      const target = el.closest<HTMLElement>(selector);
+      if (!target || latest.current.acceptsTarget?.(session.source, target) === false) return null;
+      return target;
+    };
     const clear = () => {
       cancelAnimationFrame(frame);
       marked?.classList.remove('budget-touch-target');
@@ -32,13 +42,13 @@ export function useBudgetTouchDrag(list: RefObject<HTMLDivElement>, options: Opt
     };
     const tick = () => {
       if (!session?.active) return;
-      const bounds = root.getBoundingClientRect();
+      const scroll = latest.current.scrollContainer?.(root) ?? root;
+      const bounds = scroll.getBoundingClientRect();
       const edge = 64;
       const speed = session.y < bounds.top + edge ? -Math.min(14, (bounds.top + edge - session.y) / 4)
         : session.y > bounds.bottom - edge ? Math.min(14, (session.y - bounds.bottom + edge) / 4) : 0;
-      root.scrollTop += speed;
-      const el = hit();
-      const target = el && root.contains(el) ? el.closest<HTMLElement>(session.source.type === 'item' ? '[data-budget-item-id], [data-budget-drop-group]' : '[data-budget-drop-group]') : null;
+      scroll.scrollTop += speed;
+      const target = findTarget();
       if (marked !== target) { marked?.classList.remove('budget-touch-target'); marked = target; marked?.classList.add('budget-touch-target'); }
       if (ghost) { ghost.style.left = `${session.x + 12}px`; ghost.style.top = `${session.y + 12}px`; }
       frame = requestAnimationFrame(tick);
@@ -72,15 +82,14 @@ export function useBudgetTouchDrag(list: RefObject<HTMLDivElement>, options: Opt
       if (!session || session.pointerId !== event.pointerId) return;
       const active = session.active;
       session.x = event.clientX; session.y = event.clientY;
-      const el = hit();
-      const inside = el && root.contains(el);
-      const itemId = inside ? el.closest<HTMLElement>('[data-budget-item-id]')?.dataset.budgetItemId || null : null;
-      const raw = inside ? el.closest<HTMLElement>('[data-budget-drop-group]')?.dataset.budgetDropGroup : null;
+      const target = findTarget();
+      const itemId = target?.dataset.budgetItemId || null;
+      const raw = target?.closest<HTMLElement>('[data-budget-drop-group]')?.dataset.budgetDropGroup;
       let group: BudgetDragTarget | null = null;
       try { if (raw) group = JSON.parse(raw) as BudgetDragTarget; } catch { /* Invalid targets cancel the move. */ }
       clear();
       if (!active) return;
-      if (event.type === 'pointerup' && inside && (itemId || group)) {
+      if (event.type === 'pointerup' && (itemId || group)) {
         void latest.current.onDrop(itemId, group).catch(latest.current.onError).finally(() => latest.current.onCancel());
       } else latest.current.onCancel();
     };

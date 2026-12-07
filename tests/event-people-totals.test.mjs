@@ -34,6 +34,10 @@ assert.equal(rateForWorkAmount(100,'3'),String(100/3));assert.equal(personWorkAm
 console.log('PASS: manual total conversion, non-divisible amounts, zero/empty hours, negative totals and decimal hours');
 
 const {withLoadingWorks,copyPeopleToWork,peopleWorkPriority}=load('src/lib/eventPeople.ts');
+const {orderWorkIds,moveWorkId}=load('src/lib/eventPeople.ts');
+assert.deepEqual(orderWorkIds(['sound', 'stage', 'lights'], ['lights', 'absent', 'sound']), ['lights', 'sound', 'stage']);
+assert.deepEqual(moveWorkId(['lights', 'sound', 'stage'], ['lights', 'absent', 'sound'], 'stage', 'lights'),
+  ['stage', 'absent', 'lights', 'sound']);
 const section = budgetPeopleWorks([item('zero', 'Монтаж демонтаж', 0)], {});
 assert.deepEqual(section.map(({ name, budgetAmount }) => [name, budgetAmount]), [['Монтаж/демонтаж', 0]]);
 assert.deepEqual(withLoadingWorks(section).map(work => work.name), [

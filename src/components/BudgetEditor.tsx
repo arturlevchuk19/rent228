@@ -2204,13 +2204,6 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
             width: var(--budget-item-action-width); min-height: 44px; align-items: center; opacity: 1;
           }
         }
-        .budget-touch-target { outline: 2px solid var(--color-accent); outline-offset: -2px; background-color: var(--color-accent-soft); }
-        .budget-touch-ghost {
-          position: fixed; z-index: 1000; pointer-events: none; max-width: 220px;
-          padding: 8px 12px; border: 1px solid var(--color-accent); border-radius: 10px;
-          background: var(--color-surface); color: var(--color-text); font-size: 13px;
-          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 8px 24px #0008;
-        }
         /* Для Firefox */
         .custom-scrollbar {
           scrollbar-width: thin;

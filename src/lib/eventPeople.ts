@@ -124,6 +124,24 @@ export function peopleWorkPriority(name: string): number {
   const index = order.indexOf(normalized(name));
   return index < 0 ? order.length : index;
 }
+
+export function orderWorkIds(available: string[], saved: string[]): string[] {
+  const remaining = new Set(available);
+  return [...saved.filter(id => remaining.delete(id)), ...remaining];
+}
+
+export function moveWorkId(visible: string[], saved: string[], source: string, target: string): string[] {
+  const from = visible.indexOf(source);
+  const to = visible.indexOf(target);
+  if (from < 0 || to < 0 || from === to) return saved;
+  // Keep the positions of work from estimates that are not currently selected.
+  const next = [...visible];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  const visibleIds = new Set(visible);
+  let index = 0;
+  return [...new Set([...saved, ...visible])].map(id => visibleIds.has(id) ? next[index++] : id);
+}
 /** Operational jobs have no estimate allowance unless explicitly quoted. */
 export function withLoadingWorks(works: BudgetPeopleWork[]): BudgetPeopleWork[] {
   if (works.some(work => isCombinedInstallationWork(work.name))) {

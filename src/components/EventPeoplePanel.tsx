@@ -1,16 +1,17 @@
 import { searchInputProps } from '../lib/searchInput';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Plus, Trash2, ArrowLeft, Copy, ChevronDown, Truck } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { Plus, Trash2, ArrowLeft, Copy, ChevronDown, GripVertical, Truck } from 'lucide-react';
 import { isAssignablePersonnel, type Personnel } from '../lib/personnel';
 import type { EventBudget } from '../lib/eventBudgets';
-import { journeyDrivers, newProjectId, type ProjectPerson, type ProjectTransport, type ProjectTrip } from '../lib/eventProject';
-import { addWorkPeople, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, peopleWorkPriority, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
+import { journeyDrivers, newProjectId, type PeopleWorkOrder, type ProjectPerson, type ProjectTransport, type ProjectTrip } from '../lib/eventProject';
+import { addWorkPeople, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, peopleWorkPriority, orderWorkIds, moveWorkId, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
 import { installationSubworkIndex, installationWorkName, isCombinedInstallationWork, isInstallationGroupWork, workNameKey } from '../lib/installationWork';
 import { dayNumber } from '../lib/calendar';
 import { EventDeliveryVehicleForm } from './EventDeliveryVehicleForm';
 import { EventDriverTrip } from './EventDriverTrip';
 import { ProjectSection } from './ProjectSection';
 import { PeoplePicker } from './PeoplePicker';
+import { useBudgetTouchDrag, type BudgetDragSource } from '../lib/useBudgetTouchDrag';
 
 const input = 'min-h-11 w-full min-w-0 rounded-lg border border-gray-700 bg-gray-950/50 px-3 py-2 text-sm text-gray-200 outline-none focus:border-accent-500';
 const emptyPeriod = { starts_at: '', ends_at: '' };
@@ -18,8 +19,12 @@ const insetInput = `${input} block min-h-14 pt-6 pb-1.5`;
 const insetLabel = 'pointer-events-none absolute inset-x-3 top-1.5 truncate text-xs text-gray-400';
 const money = (value: number) => value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const sameName = (a: string, b: string) => workNameKey(a) === workNameKey(b);
+const installationCategoryId = 'installation-work-category';
+const orderKey = { category: 'categories', item: 'installation' } as const;
+const emptyWorkOrder: PeopleWorkOrder = { categories: [], installation: [] };
+type DragType = BudgetDragSource['type'];
 export interface StaffTemplate { id: string; name: string; personnel_ids: string[] }
-export function EventPeoplePanel({ people, personnel, assigned, works, editable, error, onChange, budgets = [], selectedBudgetId = '', onBudgetChange, customWorks = [], onCustomWorksChange, loadingWorks = false, catalogWorks = [], showPrices = true, eventDate = '', transport = [], onTransportChange, manualCategoryPrices = false, addCategoryRequest, templates = [], onSaveTemplate }: {
+export function EventPeoplePanel({ people, personnel, assigned, works, editable, error, onChange, budgets = [], selectedBudgetId = '', onBudgetChange, customWorks = [], onCustomWorksChange, workOrder = emptyWorkOrder, onWorkOrderChange, loadingWorks = false, catalogWorks = [], showPrices = true, eventDate = '', transport = [], onTransportChange, manualCategoryPrices = false, addCategoryRequest, templates = [], onSaveTemplate }: {
   people: ProjectPerson[]; personnel: PeopleDirectoryEntry[]; assigned: Pick<Personnel, 'id' | 'full_name' | 'employment_type'>[]; works: BudgetPeopleWork[];
   catalogWorks?: PeopleWork[];
   templates?: StaffTemplate[]; onSaveTemplate?: (name: string, ids: string[]) => Promise<void>;
@@ -30,6 +35,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
   editable: boolean; error: string; onChange: (people: ProjectPerson[]) => void;
   budgets?: EventBudget[]; selectedBudgetId?: string; onBudgetChange?: (id: string) => void;
   customWorks?: PeopleWork[]; onCustomWorksChange?: (works: PeopleWork[]) => void; loadingWorks?: boolean;
+  workOrder?: PeopleWorkOrder; onWorkOrderChange?: (order: PeopleWorkOrder) => void;
 }) {
   const [vehicleForm, setVehicleForm] = useState<{ work: PeopleWork; previous?: ProjectTransport } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -53,6 +59,9 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
   const [tripEditor, setTripEditor] = useState<ProjectPerson | null>(null);
   const [period, setPeriod] = useState(emptyPeriod);
   const [activeDate, setActiveDate] = useState<string | null>(null);
+  const workList = useRef<HTMLDivElement>(null);
+  const draggedWork = useRef<BudgetDragSource | null>(null);
+  const [dragOver, setDragOver] = useState<string | null>(null);
   const suggestedDate = dayNumber(eventDate) === null ? '' : `${eventDate}T00:00`;
   const dateField = (id: string, caption: string, accessibleLabel: string, value: string, onChange: (value: string) => void, required = false) => {
     const suggestion = activeDate === id && !value ? suggestedDate : '';
@@ -103,7 +112,84 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
   const installationGroups = [...groups].filter(([, group]) => isInstallationGroup(group));
   const otherGroups = [...groups].filter(([, group]) => !isInstallationGroup(group));
   otherGroups.sort((a, b) => peopleWorkPriority(a[1].name) - peopleWorkPriority(b[1].name) || a[1].name.localeCompare(b[1].name, 'ru'));
-  const orderedGroups = [...installationGroups, ...otherGroups];
+  const order = {
+    category: orderWorkIds([
+      ...(hasInstallation ? [installationCategoryId] : []), ...otherGroups.map(([id]) => id),
+    ], workOrder.categories),
+    item: orderWorkIds(installationGroups.map(([id]) => id), workOrder.installation),
+  };
+  const groupEntry = (id: string) => [id, groups.get(id)!] as const;
+  const orderedGroups = order.category.flatMap(id => id === installationCategoryId ? order.item.map(groupEntry) : [groupEntry(id)]);
+  const optionsById = new Map(workOptions.map(work => [work.id, work]));
+  const orderedWorkOptions = orderedGroups.flatMap(([id]) => optionsById.get(id) ?? []);
+  const canReorder = editable && !loadingWorks && Boolean(onWorkOrderChange);
+  const moveWork = (type: DragType, source: string, target: string) => {
+    if (!canReorder) return;
+    const key = orderKey[type];
+    const next = moveWorkId(order[type], workOrder[key], source, target);
+    if (next !== workOrder[key]) onWorkOrderChange?.({ ...workOrder, [key]: next });
+  };
+  const cancelDrag = () => { draggedWork.current = null; setDragOver(null); };
+  useBudgetTouchDrag(workList, {
+    enabled: canReorder,
+    scrollContainer: root => root.closest('main') ?? root,
+    acceptsTarget: (source, target) => source.type === target.dataset.accountingOrderType && source.id !== target.dataset.accountingOrderId,
+    onStart: source => { draggedWork.current = source; },
+    onDrop: async (targetItem, targetCategory) => {
+      const source = draggedWork.current;
+      if (!source) return;
+      const target = source.type === 'item' ? targetItem : targetCategory?.id;
+      if (target) moveWork(source.type, source.id, target);
+    },
+    onCancel: cancelDrag,
+    onError: cancelDrag,
+  });
+  const dropTarget = (type: DragType, id: string) => {
+    const sourceMatches = () => canReorder && draggedWork.current?.type === type && draggedWork.current.id !== id;
+    return {
+      'data-accounting-order-type': type,
+      'data-accounting-order-id': id,
+      ...(type === 'category' ? { 'data-budget-drop-group': JSON.stringify({ type, id }) } : { 'data-budget-item-id': id }),
+      onDragOver: (event: DragEvent) => {
+        if (!sourceMatches()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = 'move';
+        setDragOver(id);
+      },
+      onDragLeave: (event: DragEvent) => {
+        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+        setDragOver(current => current === id ? null : current);
+      },
+      onDrop: (event: DragEvent) => {
+        const source = draggedWork.current;
+        if (!source || !sourceMatches()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        moveWork(type, source.id, id);
+        cancelDrag();
+      },
+    };
+  };
+  const dragHandle = (type: DragType, id: string, name: string) => canReorder && order[type].length > 1 && <button
+    type="button" draggable aria-label={`Переместить ${name}`} aria-keyshortcuts="ArrowUp ArrowDown"
+    title="Перетащите или используйте стрелки ↑ и ↓"
+    className="flex min-h-11 w-9 shrink-0 touch-none cursor-grab select-none items-center justify-center rounded-lg text-gray-400 hover:bg-gray-800 hover:text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500 active:cursor-grabbing sm:w-10"
+    data-budget-drag-type={type} data-budget-drag-id={id} data-budget-drag-label={name}
+    onDragStart={event => {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', name);
+      draggedWork.current = { type, id };
+    }}
+    onKeyDown={event => {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      const index = order[type].indexOf(id);
+      const targetId = order[type][index + (event.key === 'ArrowUp' ? -1 : 1)];
+      if (targetId) moveWork(type, id, targetId);
+    }}>
+    <GripVertical aria-hidden="true" className="h-4 w-4" />
+  </button>;
   const installationTotals = peopleWorkBalance(
     installationGroups.flatMap(([, group]) => group.rows),
     installationBudget?.budgetAmount ?? 0,
@@ -182,8 +268,10 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
       });
       const payees = [...new Map(payouts.map(row => [row.person.id, row.person])).values()];
       const totals = showPrices ? peopleWorkBalance(group.rows, group.budgetAmount, group.transportAmount) : null;
-      return <div key={key} className="overflow-hidden rounded-xl border border-gray-800">
+      const orderType = inInstallation ? 'item' : 'category';
+      return <div key={key} {...dropTarget(orderType, key)} className={`overflow-hidden rounded-xl border border-gray-800 ${dragOver === key ? 'budget-touch-target' : ''}`}>
         <div className="flex items-stretch bg-gray-800/60">
+        {dragHandle(orderType, key, group.name)}
         <button type="button" aria-expanded={expanded.has(key)} onClick={() => setExpanded(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; })} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-3 py-3 text-left text-sm font-semibold text-gray-200">
           <span className="min-w-0 break-words">{group.name} · {group.rows.length}{showPrices && !group.inBudget && !inInstallation && <span className="ml-2 text-xs font-normal text-gray-500">Вне выбранной сметы</span>}</span>
           <span className="ml-auto flex flex-wrap items-center justify-end gap-1 text-xs tabular-nums">{totals && <span>{money(totals.amount)}{!inInstallation && ` / ${loadingWorks ? '…' : money(totals.budgetAmount)}`} BYN</span>}{totals && !inInstallation && !loadingWorks && <span className={totals.difference > 0 ? 'text-emerald-400' : totals.difference < 0 ? 'text-red-400' : 'text-gray-400'}>({totals.difference > 0 ? '+' : ''}{money(totals.difference)})</span>}<ChevronDown aria-hidden="true" className={`ml-1 h-4 w-4 shrink-0 transition-transform ${expanded.has(key) ? 'rotate-180' : ''}`} /></span>
@@ -268,17 +356,21 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     {error && <p role="alert" className="mb-3 text-xs text-amber-400">{error}</p>}
     {loadingWorks && <p role="status" className="mb-3 text-xs text-gray-500">Загрузка работ из сметы…</p>}
     {showPrices && <p className="mb-3 text-xs text-gray-400">Затраты на людей и транспорт / сумма в смете (остаток). Все суммы в BYN.</p>}
-    <div className="space-y-3">
-      {hasInstallation && <section aria-label={installationWorkName} className="space-y-3 rounded-xl border border-gray-800 p-3">
-        <h4 className="text-sm font-semibold text-gray-100">{installationWorkName}</h4>
+    <div ref={workList} onDragEnd={cancelDrag} className="space-y-3">
+      {order.category.map(id => id !== installationCategoryId ? renderGroup(groupEntry(id)) :
+        <section key={id} {...dropTarget('category', id)} aria-label={installationWorkName}
+          className={`space-y-3 rounded-xl border border-gray-800 p-3 ${dragOver === id ? 'budget-touch-target' : ''}`}>
+        <div className="flex items-center gap-1">
+          {dragHandle('category', id, installationWorkName)}
+          <h4 className="text-sm font-semibold text-gray-100">{installationWorkName}</h4>
+        </div>
         {showPrices && <dl className="flex flex-wrap gap-x-5 gap-y-2 pb-1 text-xs tabular-nums">
           <div><dt className="text-gray-400">По смете</dt><dd className="mt-1 text-gray-200">{money(installationTotals.budgetAmount)} BYN</dd></div>
           <div><dt className="text-gray-400">Начислено</dt><dd className="mt-1 text-gray-200">{money(installationTotals.amount)} BYN</dd></div>
           <div><dt className="text-gray-400">Остаток</dt><dd className={`mt-1 ${installationTotals.difference < 0 ? 'text-red-400' : 'text-gray-200'}`}>{money(installationTotals.difference)} BYN</dd></div>
         </dl>}
-        {installationGroups.map(renderGroup)}
-      </section>}
-      {otherGroups.map(renderGroup)}
+        {order.item.map(id => renderGroup(groupEntry(id)))}
+      </section>)}
     </div>
     {!orderedGroups.length && !automatic.length && !loadingWorks && <p className="text-sm text-gray-500">{editable ? 'В смете нет работ. Добавьте свою работу через кнопку «Добавить».' : 'Назначенных работ пока нет.'}</p>}
     {!!automatic.length && <div className="mt-4 space-y-2"><h4 className="text-xs text-gray-500">Назначения из сметы</h4>{automatic.map(person => <p key={person.id} className="text-sm text-gray-300">{person.full_name} <span className="text-xs text-gray-500">{person.employment_type === 'freelance' ? 'Фриланс' : 'Штат'}</span></p>)}</div>}
@@ -353,7 +445,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
         </div>}
         <button type="button" disabled={!selected.size} onClick={() => setEditingPeriod(true)} className="mt-4 w-full min-h-11 rounded-lg bg-accent-500 px-4 py-3 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40">Далее ({selected.size})</button>
       </> : <div className="space-y-3">
-        {loadingWorks ? <p className="text-sm text-gray-400">Загрузка работ…</p> : workOptions.map(row => <button type="button" key={row.id} onClick={() => { setWork(row); setSelected(new Set()); }} className="flex w-full items-center justify-between gap-2 rounded-xl border border-gray-700 px-4 py-3 text-left text-sm text-gray-200 hover:border-accent-600"><span>{row.name}</span>{showPrices && !(hasInstallation && isInstallationGroupWork(row.name)) && <span className="text-xs text-gray-500">{money(row.budgetAmount || 0)} BYN</span>}</button>)}
+        {loadingWorks ? <p className="text-sm text-gray-400">Загрузка работ…</p> : orderedWorkOptions.map(row => <button type="button" key={row.id} onClick={() => { setWork(row); setSelected(new Set()); }} className="flex w-full items-center justify-between gap-2 rounded-xl border border-gray-700 px-4 py-3 text-left text-sm text-gray-200 hover:border-accent-600"><span>{row.name}</span>{showPrices && !(hasInstallation && isInstallationGroupWork(row.name)) && <span className="text-xs text-gray-500">{money(row.budgetAmount || 0)} BYN</span>}</button>)}
         {!workOptions.length && !loadingWorks && <p className="text-sm text-gray-500">В выбранной смете нет работ.</p>}
         {onCustomWorksChange && <div className="space-y-2 border-t border-gray-700 pt-3"><label className="block space-y-1 text-xs text-gray-400">Добавить работу из справочника<select aria-label="Работа из справочника" value={newWorkId} onChange={event => setNewWorkId(event.target.value)} className={input}><option value="">Выберите работу</option>{catalogWorks.filter(row => !(hasInstallation && isInstallationGroupWork(row.name)) && !workOptions.some(existing => existing.id === row.id || sameName(existing.name, row.name))).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>{manualCategoryPrices && <label className="block space-y-1 text-xs text-gray-400">Сумма категории, BYN
           <input type="number" min="0" step="0.01" value={newWorkAmount} onChange={event => setNewWorkAmount(event.target.value)} className={input} />
