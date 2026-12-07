@@ -4,7 +4,7 @@ import { Plus, Trash2, ArrowLeft, Copy, ChevronDown, GripVertical, Truck } from 
 import { isAssignablePersonnel, type Personnel } from '../lib/personnel';
 import type { EventBudget } from '../lib/eventBudgets';
 import { journeyDrivers, newProjectId, type PeopleWorkOrder, type ProjectPerson, type ProjectTransport, type ProjectTrip } from '../lib/eventProject';
-import { addWorkPeople, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, peopleWorkPriority, orderWorkIds, moveWorkId, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
+import { addWorkPeople, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, isRoadWork, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, personWorkQuantity, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, peopleWorkPriority, orderWorkIds, moveWorkId, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
 import { installationSubworkIndex, installationWorkName, isCombinedInstallationWork, isInstallationGroupWork, workNameKey } from '../lib/installationWork';
 import { dayNumber } from '../lib/calendar';
 import { EventDeliveryVehicleForm } from './EventDeliveryVehicleForm';
@@ -23,6 +23,46 @@ const installationCategoryId = 'installation-work-category';
 const orderKey = { category: 'categories', item: 'installation' } as const;
 const emptyWorkOrder: PeopleWorkOrder = { categories: [], installation: [] };
 type DragType = BudgetDragSource['type'];
+type RoadCalculation = Pick<ProjectPerson, 'hours' | 'days' | 'rate' | 'starts_at' | 'ends_at'>;
+const emptyRoad: RoadCalculation = { starts_at: undefined, ends_at: undefined, hours: '', days: undefined, rate: '' };
+
+function RoadWorkFields({ value, onChange, editable = true, showPrices }: {
+  value: RoadCalculation; onChange: (change: Partial<RoadCalculation>) => void; editable?: boolean; showPrices: boolean;
+}) {
+  const daily = value.days !== undefined;
+  const quantityKey = daily ? 'days' : 'hours';
+  return <div className="grid grid-cols-2 gap-2">
+    <label className="block min-w-0 space-y-1 text-xs text-gray-400">
+      Тип ставки
+      <select value={quantityKey} disabled={!editable} className={input}
+        onChange={event => onChange({
+          starts_at: undefined, ends_at: undefined,
+          hours: event.target.value === 'hours' ? '' : undefined,
+          days: event.target.value === 'days' ? '' : undefined,
+        })}>
+        <option value="hours">Почасовая</option><option value="days">Дневная</option>
+      </select>
+    </label>
+    <label className="block min-w-0 space-y-1 text-xs text-gray-400">
+      {daily ? 'Количество дней' : 'Количество часов'}
+      <input type="number" inputMode="decimal" min="0" step="any" disabled={!editable}
+        value={value[quantityKey] ?? (value.starts_at && value.ends_at ? String(personWorkHours(value)) : '')}
+        onChange={event => onChange({ [quantityKey]: event.target.value, starts_at: undefined, ends_at: undefined })} className={input} />
+    </label>
+    {showPrices && <>
+      <label className="block min-w-0 space-y-1 text-xs text-gray-400">
+        {daily ? 'Ставка, BYN/день' : 'Ставка, BYN/час'}
+        <input type="number" inputMode="decimal" min="0" step="any" disabled={!editable}
+          value={value.rate} onChange={event => onChange({ rate: event.target.value })} className={input} />
+      </label>
+      <div className="space-y-1 text-xs text-gray-400">
+        <span className="block">Сумма, BYN</span>
+        <output className="flex min-h-11 items-center px-3 text-sm tabular-nums text-gray-100">{money(personWorkAmount(value))}</output>
+      </div>
+    </>}
+  </div>;
+}
+
 export interface StaffTemplate { id: string; name: string; personnel_ids: string[] }
 export function EventPeoplePanel({ people, personnel, assigned, works, editable, error, onChange, budgets = [], selectedBudgetId = '', onBudgetChange, customWorks = [], onCustomWorksChange, workOrder = emptyWorkOrder, onWorkOrderChange, loadingWorks = false, catalogWorks = [], showPrices = true, eventDate = '', transport = [], onTransportChange, manualCategoryPrices = false, addCategoryRequest, templates = [], onSaveTemplate }: {
   people: ProjectPerson[]; personnel: PeopleDirectoryEntry[]; assigned: Pick<Personnel, 'id' | 'full_name' | 'employment_type'>[]; works: BudgetPeopleWork[];
@@ -54,6 +94,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
   const [copyTarget, setCopyTarget] = useState<PeopleWork | null>(null);
   const [editingPeriod, setEditingPeriod] = useState(false);
   const [hours, setHours] = useState('');
+  const [road, setRoad] = useState(emptyRoad);
   const [useHours, setUseHours] = useState(true);
   const [manualDriver, setManualDriver] = useState(false);
   const [tripEditor, setTripEditor] = useState<ProjectPerson | null>(null);
@@ -195,9 +236,13 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     installationBudget?.budgetAmount ?? 0,
   );
   const enteringHours = useHours && hasInstallation && installationSubworkIndex(work?.name || '') >= 0;
+  const enteringRoad = isRoadWork(work?.name || '');
+  const validCalculation = enteringRoad
+    ? personWorkQuantity(road) > 0 && (!showPrices || (road.rate.trim() !== '' && Number.isFinite(Number(road.rate)) && Number(road.rate) >= 0))
+    : enteringHours ? validHours : validPeriod;
   const automatic = assigned.filter(person => !people.some(row => row.personnel_id === person.id));
   const patch = (id: string, updates: Partial<ProjectPerson>) => onChange(people.map(person => person.id === id ? { ...person, ...updates } : person));
-  const open = useCallback((selectedWork: PeopleWork | null = null) => { setWork(selectedWork); setTab('staff'); setSelected(new Set()); setSearch(''); setNewWorkId(''); setPeriod(emptyPeriod); setHours(''); setUseHours(true); setActiveDate(null); setEditingPeriod(false); setManualDriver(false); setTemplateName(''); setTemplateError(''); setAdding(true); }, []);
+  const open = useCallback((selectedWork: PeopleWork | null = null) => { setWork(selectedWork); setTab('staff'); setSelected(new Set()); setSearch(''); setNewWorkId(''); setPeriod(emptyPeriod); setHours(''); setRoad(emptyRoad); setUseHours(true); setActiveDate(null); setEditingPeriod(false); setManualDriver(false); setTemplateName(''); setTemplateError(''); setAdding(true); }, []);
   const handledCategoryRequest = useRef<number>();
   useEffect(() => {
     if (!editable || addCategoryRequest === undefined || handledCategoryRequest.current === addCategoryRequest) return;
@@ -205,8 +250,8 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     open();
   }, [addCategoryRequest, editable, open]);
   const addSelected = () => {
-    if (!work || !selected.size || !editable || !(enteringHours ? validHours : validPeriod)) return;
-    onChange(addWorkPeople(people, personnel.filter(person => selected.has(person.id)), work, newProjectId, enteringHours ? { hours } : period));
+    if (!work || !selected.size || !editable || !validCalculation) return;
+    onChange(addWorkPeople(people, personnel.filter(person => selected.has(person.id)), work, newProjectId, enteringRoad ? road : enteringHours ? { hours } : period));
     setExpanded(current => new Set(current).add(work.id)); setAdding(false);
   };
   const addTrip = (trip: ProjectTrip, rate: string, name: string) => {
@@ -221,7 +266,8 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     setAdding(false);
   };
   const copyTo = (target: PeopleWork, tripDetails?: { trip: ProjectTrip; rate: string }) => {
-    const source = copySource ? groups.get(copySource)?.rows ?? [] : [];
+    const sourceGroup = copySource ? groups.get(copySource) : undefined;
+    const source = sourceGroup?.rows ?? [];
     const eligible = source.filter(row => !row.personnel_id || personnel.find(person => person.id === row.personnel_id)?.show_in_budgets !== false);
     const delivery = deliveryCategory(target.name);
     const copied = copyPeopleToWork(people, eligible, target, newProjectId).slice(people.length);
@@ -230,12 +276,15 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
       return;
     }
     onChange([...people, ...copied.map(row => {
-      if (delivery && !row.trip && tripDetails) return { ...row, ...tripDetails, hours: undefined, starts_at: undefined, ends_at: undefined };
+      if (delivery && !row.trip && tripDetails) return { ...row, ...tripDetails, hours: undefined, days: undefined, starts_at: undefined, ends_at: undefined };
+      if (isRoadWork(target.name)) return { ...row, ...emptyRoad, trip: undefined };
       const person = personnel.find(entry => entry.id === row.personnel_id);
-      if (!delivery && row.trip) {
-        return { ...row, trip: undefined, hours: '', rate: person ? peopleWorkRate(person, target.name) : '' };
+      if (!delivery && (row.trip || isRoadWork(sourceGroup?.name || ''))) {
+        return { ...row, ...emptyRoad, trip: undefined, rate: person ? peopleWorkRate(person, target.name) : '' };
       }
-      if (person && hasInstallation && isInstallationGroupWork(target.name)) return { ...row, rate: peopleWorkRate(person, target.name) };
+      if (person && (sameName(target.name, 'Склад') || (hasInstallation && isInstallationGroupWork(target.name)))) {
+        return { ...row, rate: peopleWorkRate(person, target.name) };
+      }
       return row;
     })]);
     setExpanded(current => new Set(current).add(target.id));
@@ -253,6 +302,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
   };
   const renderGroup = ([key, group]: typeof orderedGroups[number]) => {
       const category = deliveryCategory(group.name);
+      const roadWork = isRoadWork(group.name);
       const inInstallation = isInstallationGroup(group);
       const vehicles = transport.filter(row => transportGroup(row) === key);
       const payouts = transport.flatMap(row => {
@@ -311,7 +361,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
             <select aria-label="Сотрудник" value={person.personnel_id} onChange={event => {
               const next = personnel.find(row => row.id === event.target.value);
               if (!next) { patch(person.id, { personnel_id: '' }); return; }
-              patch(person.id, { personnel_id: next.id, name: next.full_name, group: next.employment_type === 'freelance' ? 'freelance' : 'team', rate: person.trip ? person.rate : peopleWorkRate(next, person.work_name || '') });
+              patch(person.id, { personnel_id: next.id, name: next.full_name, group: next.employment_type === 'freelance' ? 'freelance' : 'team', rate: person.trip || roadWork ? person.rate : peopleWorkRate(next, group.name) });
             }} className={`${input} block`}><option value="">Указать вручную</option>{person.personnel_id && !personnel.some(row => row.id === person.personnel_id) && <option value={person.personnel_id}>{person.name}</option>}{personnel.filter(row => row.id === person.personnel_id || (isAssignablePersonnel(row) && !group.rows.some(existing => existing.personnel_id === row.id))).map(row => <option key={row.id} value={row.id}>{row.full_name} — {row.employment_type === 'freelance' ? 'Фриланс' : 'Штат'}</option>)}</select>
           </label>{!person.personnel_id && <input aria-label="ФИО вручную" placeholder="ФИО вручную" value={person.name} onChange={event => patch(person.id, { name: event.target.value })} className={input} />}</div> : <p className="text-sm text-gray-200">{person.name}</p>}
           {editable && <button type="button" aria-label={`Удалить ${person.name} из работы ${group.name}`} onClick={() => onChange(people.filter(row => row.id !== person.id))} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg p-2 text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4" /></button>}
@@ -319,7 +369,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
           {person.trip ? <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-300">
             <span>{person.trip.kilometers} км{person.trip.own_car && ' · Своя машина'}{person.trip.own_fuel && ' · Своё топливо'}{showPrices && ` · ${money(personWorkAmount(person))} BYN`}</span>
             {editable && <button type="button" onClick={() => setTripEditor(person)} className="min-h-11 rounded-lg px-2 text-accent-400 hover:bg-gray-800">Изменить поездку</button>}
-          </div> : <>
+          </div> : roadWork ? <RoadWorkFields value={person} onChange={change => patch(person.id, change)} editable={editable} showPrices={showPrices} /> : <>
           {inInstallation && !person.starts_at && !person.ends_at ? <label className="relative block min-w-0">
             <span className={insetLabel}>Часы</span>
             <input type="number" inputMode="decimal" min="0" step="any" disabled={!editable} value={person.hours ?? ''}
@@ -399,7 +449,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
       <EventDriverTrip initial={tripEditor.trip} initialRate={tripEditor.rate} showPrices={showPrices} saveLabel="Сохранить поездку"
         onSave={(trip, rate) => { patch(tripEditor.id, { trip, rate }); setTripEditor(null); }} />
     </PeoplePicker>}
-    {editable && adding && <PeoplePicker onClose={() => setAdding(false)} title={editingPeriod ? (deliveryCategory(work?.name || '') ? 'Расчёт поездки' : 'Время работы') : work ? work.name : 'Выберите работу'}>
+    {editable && adding && <PeoplePicker onClose={() => setAdding(false)} title={editingPeriod ? (enteringRoad ? 'Расчёт дороги' : deliveryCategory(work?.name || '') ? 'Расчёт поездки' : 'Время работы') : work ? work.name : 'Выберите работу'}>
       {work && deliveryCategory(work.name) && (manualDriver || editingPeriod) ? <>
         {!manualDriver && <button type="button" onClick={() => setEditingPeriod(false)} className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К выбору сотрудников</button>}
         <EventDriverTrip manual={manualDriver} showPrices={showPrices} saveLabel={manualDriver ? 'Добавить водителя' : `Добавить выбранных (${selected.size})`} onSave={addTrip} />
@@ -407,19 +457,19 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
         <button type="button" onClick={() => setEditingPeriod(false)} className="inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К выбору сотрудников</button>
         <p className="text-sm text-gray-300">{work.name} · Выбрано сотрудников: {selected.size}</p>
         {hasInstallation && installationSubworkIndex(work.name) >= 0 && <button type="button" className="min-h-11 text-sm text-accent-400" onClick={() => setUseHours(current => !current)}>{enteringHours ? 'Указать начало и окончание' : 'Ввести часы'}</button>}
-        {enteringHours ? <label className="block space-y-1 text-xs text-gray-400">Часы
+        {enteringRoad ? <RoadWorkFields value={road} onChange={change => setRoad(current => ({ ...current, ...change }))} showPrices={showPrices} /> : enteringHours ? <label className="block space-y-1 text-xs text-gray-400">Часы
           <input type="number" inputMode="decimal" min="0" step="any" required value={hours} onChange={event => setHours(event.target.value)} className={input} />
         </label> : <>
           {dateField('shared:start', 'С', 'С — общее начало работы', period.starts_at, starts_at => setPeriod(current => ({ ...current, starts_at })), true)}
           {dateField('shared:end', 'По', 'По — общее окончание работы', period.ends_at, ends_at => setPeriod(current => ({ ...current, ends_at })), true)}
           {period.starts_at && period.ends_at && !validPeriod && <p role="alert" className="text-sm text-red-300">Окончание должно быть позже начала. Для ночной смены укажите следующую дату.</p>}
         </>}
-        <button type="submit" disabled={!(enteringHours ? validHours : validPeriod)} className="w-full min-h-11 rounded-lg bg-accent-500 px-4 py-3 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40">Добавить выбранных ({selected.size})</button>
+        <button type="submit" disabled={!validCalculation} className="w-full min-h-11 rounded-lg bg-accent-500 px-4 py-3 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40">Добавить выбранных ({selected.size})</button>
       </form> : work ? <>
         <button type="button" onClick={() => { setWork(null); setSelected(new Set()); setSearch(''); }} className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К списку работ</button>
         <div role="tablist" aria-label="Тип сотрудников" className="mb-3 flex gap-2">{(['staff', 'freelance'] as const).map(type => <button type="button" key={type} role="tab" aria-selected={tab === type} onClick={() => setTab(type)} className={`min-h-11 rounded-lg px-4 py-2 text-sm ${tab === type ? 'bg-accent-500 text-gray-950' : 'bg-gray-800 text-gray-400'}`}>{type === 'staff' ? 'Штат' : 'Фриланс'}</button>)}</div>
         <input aria-label="Поиск сотрудника" placeholder="Поиск по ФИО" {...searchInputProps} value={search} onChange={event => setSearch(event.target.value)} className={`${input} mb-3`} />
-        <div className="max-h-[40dvh] overflow-y-auto">{personnel.filter(person => isAssignablePersonnel(person) && (person.employment_type || 'staff') === tab && person.full_name.toLowerCase().includes(search.toLowerCase())).map(person => { const exists = people.some(row => row.personnel_id === person.id && (row.work_id === work.id || sameName(row.work_name || '', work.name))); return <label key={person.id} className="flex min-h-12 items-center gap-3 border-b border-gray-800 py-3 text-sm text-gray-200"><input type="checkbox" disabled={exists} checked={exists || selected.has(person.id)} onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(person.id); else next.delete(person.id); return next; })} className="h-4 w-4 accent-accent-500" /><span className="min-w-0 flex-1 break-words">{person.full_name}</span>{(exists || showPrices) && <span className="shrink-0 text-xs text-gray-500">{exists ? 'Добавлен' : deliveryCategory(work.name) ? '' : `${peopleWorkRate(person, work.name)} BYN/час`}</span>}</label>; })}{!personnel.some(person => isAssignablePersonnel(person) && (person.employment_type || 'staff') === tab && person.full_name.toLowerCase().includes(search.toLowerCase())) && <p className="py-6 text-center text-sm text-gray-500">Сотрудники не найдены</p>}</div>
+        <div className="max-h-[40dvh] overflow-y-auto">{personnel.filter(person => isAssignablePersonnel(person) && (person.employment_type || 'staff') === tab && person.full_name.toLowerCase().includes(search.toLowerCase())).map(person => { const exists = people.some(row => row.personnel_id === person.id && (row.work_id === work.id || sameName(row.work_name || '', work.name))); return <label key={person.id} className="flex min-h-12 items-center gap-3 border-b border-gray-800 py-3 text-sm text-gray-200"><input type="checkbox" disabled={exists} checked={exists || selected.has(person.id)} onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(person.id); else next.delete(person.id); return next; })} className="h-4 w-4 accent-accent-500" /><span className="min-w-0 flex-1 break-words">{person.full_name}</span>{(exists || showPrices) && <span className="shrink-0 text-xs text-gray-500">{exists ? 'Добавлен' : deliveryCategory(work.name) || enteringRoad ? '' : `${peopleWorkRate(person, work.name)} BYN/час`}</span>}</label>; })}{!personnel.some(person => isAssignablePersonnel(person) && (person.employment_type || 'staff') === tab && person.full_name.toLowerCase().includes(search.toLowerCase())) && <p className="py-6 text-center text-sm text-gray-500">Сотрудники не найдены</p>}</div>
         {(templates.length > 0 || onSaveTemplate) && <div className="mt-3 space-y-2 border-t border-gray-800 pt-3">
           {templates.length > 0 && <label className="block space-y-1 text-xs text-gray-400">Выбрать шаблон
             <select className={input} value="" onChange={event => {

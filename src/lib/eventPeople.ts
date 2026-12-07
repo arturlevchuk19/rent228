@@ -5,24 +5,28 @@ import type { BudgetItem, Event } from './events';
 import { roundBudgetPrice, ceilCurrencyUnit, calcCombinedUnitPrice, calcDay1UnitPrice, isPersonnelDeliveryWorkName } from './budgetPricing';
 import { lineEstimate, workDurationMinutes } from './employeeClaimMath';
 import { journeyDrivers, type ProjectPerson, type ProjectTransport } from './eventProject';
-import { installationSubworks, installationWorkName, isCombinedInstallationWork, isInstallationBudgetWork, isInstallationGroupWork, workNameKey } from './installationWork';
+import { installationSubworks, installationWorkName, isCombinedInstallationWork, isInstallationBudgetWork, isInstallationGroupWork, usesHandlingRate, workNameKey } from './installationWork';
 
 export type PeopleDirectoryEntry = Pick<Personnel, 'id' | 'full_name' | 'employment_type' | 'show_in_budgets' | 'warehouse_rate' | 'warehouse_work_rate' | 'installation_rate'>;
 
 export interface PeopleWork { id: string; name: string; budgetAmount?: number; }
 const normalized = (name: string) => name.trim().toLocaleLowerCase('ru-RU');
+export const isRoadWork = (name: string) => normalized(name) === 'дорога';
 export function orderedPeopleWorks(works: WorkItem[]): PeopleWork[] {
   const first = ['Монтаж', 'Демонтаж'].map((name, index) => works.find(work => normalized(work.name) === normalized(name)) || { id: `default-work-${index}`, name });
   return [...first, ...works.filter(work => !first.some(row => row.id === work.id)).sort((a, b) => a.name.localeCompare(b.name, 'ru'))];
 }
 export function peopleWorkRate(person: PeopleDirectoryEntry, workName: string): string {
-  return String(/загрузка|разгрузка/i.test(workName) ? person.warehouse_rate ?? 0 : /склад/i.test(workName) ? person.warehouse_work_rate ?? 10 : person.installation_rate ?? 0);
+  if (isRoadWork(workName)) return '';
+  return String(usesHandlingRate(workName) ? person.warehouse_rate ?? 0 : /склад/i.test(workName) ? person.warehouse_work_rate ?? 10 : person.installation_rate ?? 0);
 }
-export function addWorkPeople(current: ProjectPerson[], selected: PeopleDirectoryEntry[], work: PeopleWork, id: () => string, timing: Pick<ProjectPerson, 'starts_at' | 'ends_at' | 'hours'> = { hours: '' }): ProjectPerson[] {
+type WorkPeriod = Pick<ProjectPerson, 'hours' | 'starts_at' | 'ends_at'>;
+type WorkQuantity = WorkPeriod & Pick<ProjectPerson, 'days'>;
+export function addWorkPeople(current: ProjectPerson[], selected: PeopleDirectoryEntry[], work: PeopleWork, id: () => string, calculation: WorkQuantity & { rate?: string } = { hours: '' }): ProjectPerson[] {
   return [...current, ...selected.filter(person => isAssignablePersonnel(person) && !current.some(row => row.personnel_id === person.id && (row.work_id === work.id || workNameKey(row.work_name || '') === workNameKey(work.name)))).map(person => ({
     id: id(), personnel_id: person.id, name: person.full_name,
     group: person.employment_type === 'freelance' ? 'freelance' as const : 'team' as const,
-    work_id: work.id, work_name: work.name, rate: peopleWorkRate(person, work.name), ...timing,
+    work_id: work.id, work_name: work.name, ...calculation, rate: calculation.rate ?? peopleWorkRate(person, work.name),
   }))];
 }
 
@@ -59,16 +63,20 @@ export function deliveryWorksAfterTransport(works: BudgetPeopleWork[], transport
   }
   return works.map(work => deductions.has(work.id) ? { ...work, transportAmount: moneyRound(deductions.get(work.id)!) } : work);
 }
-type WorkPeriod = Pick<ProjectPerson, 'hours' | 'starts_at' | 'ends_at'>;
 export function personWorkHours(person: WorkPeriod): number {
   if (person.starts_at || person.ends_at) return workDurationMinutes(person.starts_at, person.ends_at) / 60;
   const hours = Number((person.hours || '').replace(',', '.'));
   return Number.isFinite(hours) && hours >= 0 ? hours : 0;
 }
-export function personWorkAmount(person: WorkPeriod & Pick<ProjectPerson, 'rate' | 'trip'>): number {
+export function personWorkQuantity(person: WorkQuantity): number {
+  if (person.days === undefined) return personWorkHours(person);
+  const days = Number(person.days.replace(',', '.'));
+  return Number.isFinite(days) && days >= 0 ? days : 0;
+}
+export function personWorkAmount(person: WorkQuantity & Pick<ProjectPerson, 'rate' | 'trip'>): number {
   if (person.trip) return lineEstimate({ kind: 'trip', kilometers: person.trip.kilometers, rate: person.rate }, null, { driver_rate: 0, car_rate: 0, fuel_rate: 0 }, true).amount;
-  const rate = Number((person.rate || '').replace(',', '.')), hours = personWorkHours(person);
-  return Number.isFinite(rate) && Number.isFinite(hours) && rate >= 0 && hours >= 0 ? moneyRound(rate * hours) : 0;
+  const rate = Number((person.rate || '').replace(',', '.'));
+  return Number.isFinite(rate) && rate >= 0 ? moneyRound(rate * personWorkQuantity(person)) : 0;
 }
 export function peopleWorkBalance(people: ProjectPerson[], budgetAmount: number, transportAmount = 0) {
   const amount = moneyRound(people.reduce((sum, person) => sum + personWorkAmount(person), transportAmount));

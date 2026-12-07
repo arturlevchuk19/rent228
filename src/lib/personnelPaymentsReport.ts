@@ -2,7 +2,7 @@ import { getEffectiveBudgetItems } from './budgetCoefficientGroups';
 import { budgetLineAmount, calcCombinedUnitPrice, ceilCurrencyUnit, getPersonnelDeliveryNonCashMultiplier, roundBudgetPrice, roundBudgetTotalDown } from './budgetPricing';
 import { minskInput, minskInstant, sumClaimAmounts } from './employeeClaimMath';
 import type { ClaimLine, EmployeeClaim } from './employeeClaims';
-import { deliveryCategory, driverMileagePayout, personWorkAmount, personWorkHours, rateForWorkAmount, vehiclePayout } from './eventPeople';
+import { deliveryCategory, driverMileagePayout, personWorkAmount, personWorkHours, personWorkQuantity, rateForWorkAmount, vehiclePayout } from './eventPeople';
 import { journeyDrivers, normalizeProjectDetails, type ProjectPerson } from './eventProject';
 import type { EventBudget } from './eventBudgets';
 import type { BudgetItem, Event } from './events';
@@ -30,6 +30,7 @@ export interface PayoutRow {
   work: string;
   amount: number;
   hours?: number;
+  days?: number;
   warehouse?: boolean;
   workDate?: string;
   rate?: string;
@@ -119,7 +120,7 @@ function budgetReport(event: ReportEvent) {
 function matchesAssignment(line: ClaimLine, assignment: ProjectPerson, personId: string) {
   if (assignment.personnel_id !== personId || reportWorkKey(assignment.work_name || '') !== reportWorkKey(line.work_name || '')) return false;
   if (line.kind === 'trip') return !!assignment.trip && amount(assignment.trip.kilometers) === amount(line.kilometers);
-  if (line.kind !== 'time' || assignment.trip) return false;
+  if (line.kind !== 'time' || assignment.trip || assignment.days !== undefined) return false;
   if (assignment.starts_at || assignment.ends_at) {
     if (!assignment.starts_at || !assignment.ends_at || !line.starts_at || !line.ends_at) return false;
     try {
@@ -183,7 +184,10 @@ export function buildPersonnelReport({ events, claims }: PersonnelReportData, ra
         id: `person:${person.id}`, eventId: event.id, date: event.event_date, personKey: person.personnel_id || person.name,
         name: person.name, work: person.work_name || 'Работа', amount: personWorkAmount(person),
         payment, paid: false, direct: false, expense: false, assignment: person, workDate: workDay(person.starts_at),
-        ...(person.trip ? {} : { hours: personWorkHours(person), rate: person.rate }),
+        ...(person.trip ? {} : {
+          ...(person.days === undefined ? { hours: personWorkHours(person) } : { days: personWorkQuantity(person) }),
+          rate: person.rate,
+        }),
       }];
     });
     for (const trip of project.transport) {
@@ -220,5 +224,5 @@ export function buildPersonnelReport({ events, claims }: PersonnelReportData, ra
 
 export function rateForReportAmount(person: ProjectPerson, value: number) {
   if (person.trip || value > 1_000_000_000) return null;
-  return rateForWorkAmount(value, String(personWorkHours(person)));
+  return rateForWorkAmount(value, String(personWorkQuantity(person)));
 }

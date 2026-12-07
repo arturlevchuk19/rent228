@@ -55,6 +55,13 @@ assert.equal(rateForReportAmount(person, 0), '0');
 assert.equal(rateForReportAmount({ ...person, ends_at: person.starts_at }, 100), null);
 assert.equal(buildPersonnelReport({ events: [event], claims }, { start: 1, end: 7 }).rows.length, 0);
 
+const roadPay = { ...person, id: 'road-daily', work_name: 'Дорога', days: '1.5', rate: '80', starts_at: undefined, ends_at: undefined };
+const roadHourly = { ...roadPay, id: 'road-hourly', days: undefined, hours: '2.5', rate: '12.5' };
+const roadReport = buildPersonnelReport({ events: [{ ...event, details: { people: [roadPay, roadHourly] } }], claims: [] });
+assert.deepEqual(roadReport.rows.map(row => [row.hours, row.days, row.amount]), [[undefined, 1.5, 120], [2.5, undefined, 31.25]]);
+assert.equal(roadReport.events[0].cost, 151.25);
+assert.equal(rateForReportAmount(roadPay, 90), '60');
+
 const installationEvent = {
   ...event, budgets: [{ ...event.budgets[0], settings: { budget_payment_mode: 'usd', budget_exchange_rate: 3 } }],
   items: [{ ...event.items[0], work_item: { name: 'Монтаж и демонтаж' } }],

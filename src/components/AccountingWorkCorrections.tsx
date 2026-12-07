@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { driverMileagePayout, driverMileageRate, passengerMileageRate, personWorkAmount, personWorkHours, vehiclePayout } from '../lib/eventPeople';
+import { driverMileagePayout, driverMileageRate, passengerMileageRate, personWorkAmount, personWorkHours, personWorkQuantity, vehiclePayout } from '../lib/eventPeople';
 import type { ProjectPerson, ProjectTransport, TransportDriver } from '../lib/eventProject';
 import { getErrorMessage } from '../lib/errors';
 import { supabase } from '../lib/supabase';
@@ -32,7 +32,7 @@ function workHoursLabel(hours: number) {
   return [wholeHours ? `${wholeHours} ч` : '', minutes % 60 ? `${minutes % 60} мин` : ''].filter(Boolean).join(' ') || '0 ч';
 }
 
-function unitCalculation(quantity: string, rate: number, unit: 'ч' | 'км', amount: number) {
+function unitCalculation(quantity: string, rate: number, unit: 'ч' | 'день' | 'км', amount: number) {
   return `${quantity} × ${money(rate)} BYN/${unit} = ${money(amount)} BYN`;
 }
 
@@ -50,9 +50,9 @@ function assignmentCalculation(row: Assignment) {
     return `${money(row.item.trip_price ?? 0)} BYN × ${row.item.employment_type === 'freelance' ? '100%' : '60%'} = ${money(amount)} BYN`;
   }
   const rate = Number(row.item.rate.replace(',', '.'));
-  return row.item.trip
-    ? mileageCalculation(Number(row.item.trip.kilometers), rate, amount)
-    : unitCalculation(workHoursLabel(personWorkHours(row.item)), rate, 'ч', amount);
+  if (row.item.trip) return mileageCalculation(Number(row.item.trip.kilometers), rate, amount);
+  if (row.item.days !== undefined) return unitCalculation(`${personWorkQuantity(row.item).toLocaleString('ru-RU')} дн.`, rate, 'день', amount);
+  return unitCalculation(workHoursLabel(personWorkHours(row.item)), rate, 'ч', amount);
 }
 
 function claimCalculation(line: ClaimLine) {
@@ -150,12 +150,13 @@ export function PersonalAccountingWork({ refresh, month, search, claims, events,
 function ProposalForm({ assignment: row, onClose, onSaved }: { assignment: Assignment; onClose: () => void; onSaved: () => void }) {
   const person = row.kind === 'person' ? row.item : undefined;
   const trip = row.kind === 'driver' || (row.kind === 'owner' && row.item.category === 'passenger') || Boolean(person?.trip);
-  const timed = Boolean(person && !trip && (person.starts_at || person.ends_at || !person.hours));
+  const daily = person?.days !== undefined;
+  const timed = Boolean(person && !trip && !daily && (person.starts_at || person.ends_at || !person.hours));
   const initialKm = row.kind === 'driver' ? row.part.kilometers : row.kind === 'owner' ? row.item.journey?.kilometers : person?.trip?.kilometers;
   const [km, setKm] = useState(initialKm?.toString() ?? '');
   const [start, setStart] = useState(person?.starts_at ?? '');
   const [end, setEnd] = useState(person?.ends_at ?? '');
-  const [hours, setHours] = useState(person?.hours ?? '');
+  const [quantity, setQuantity] = useState(person?.days ?? person?.hours ?? '');
   const [amount, setAmount] = useState(row.kind === 'owner' && !trip ? String(row.item.trip_price ?? 0) : '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -168,7 +169,7 @@ function ProposalForm({ assignment: row, onClose, onSaved }: { assignment: Assig
         const { error } = await supabase.rpc('accounting_submit_work_correction', {
           p_event: row.event_id, p_kind: row.kind, p_target: row.target_id,
           p_original: row.kind === 'driver' ? row.part : row.item,
-          p_proposal: { ...(trip ? { kilometers: km } : timed ? { starts_at: start, ends_at: end } : person ? { hours } : {}),
+          p_proposal: { ...(trip ? { kilometers: km } : timed ? { starts_at: start, ends_at: end } : person ? { [daily ? 'days' : 'hours']: quantity } : {}),
             ...(amount.trim() !== '' ? { amount } : {}) },
         });
         if (error) throw error;
@@ -180,7 +181,8 @@ function ProposalForm({ assignment: row, onClose, onSaved }: { assignment: Assig
       {trip && <label className="block text-sm">Километраж, км<input type="number" min="0.01" step="any" required className={input} value={km} onChange={e => setKm(e.target.value)} /></label>}
       {timed && <><label className="block text-sm">Начало<input type="datetime-local" required className={input} value={start} onChange={e => setStart(e.target.value)} /></label>
         <label className="block text-sm">Окончание<input type="datetime-local" required className={input} value={end} onChange={e => setEnd(e.target.value)} /></label></>}
-      {person && !trip && !timed && <label className="block text-sm">Часы<input type="number" min="0.01" step="any" required className={input} value={hours} onChange={e => setHours(e.target.value)} /></label>}
+      {person && !trip && !timed && <label className="block text-sm">{daily ? 'Количество дней' : 'Часы'}
+        <input type="number" min="0.01" step="any" required className={input} value={quantity} onChange={e => setQuantity(e.target.value)} /></label>}
       {(person || !trip) && <label className="block text-sm">{person ? 'Предлагаемая сумма, BYN (необязательно)' : 'Стоимость поездки, BYN'}
         <input type="number" min="0" step="0.01" required={!person} className={input} value={amount} onChange={e => setAmount(e.target.value)} /></label>}
       {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
@@ -190,7 +192,7 @@ function ProposalForm({ assignment: row, onClose, onSaved }: { assignment: Assig
 }
 
 const states = { submitted: 'На проверке', approved: 'Утверждена', rejected: 'Отклонена' };
-const proposalLabels: Record<string, string> = { amount: 'Сумма', description: 'Назначение', starts_at: 'Начало', ends_at: 'Окончание', hours: 'Часы', kilometers: 'Километраж', rate: 'Ставка', trip_price: 'Стоимость поездки' };
+const proposalLabels: Record<string, string> = { amount: 'Сумма', description: 'Назначение', starts_at: 'Начало', ends_at: 'Окончание', hours: 'Часы', days: 'Дни', kilometers: 'Километраж', rate: 'Ставка', trip_price: 'Стоимость поездки' };
 
 export function AccountingWorkCorrections({ review, canReview = false, archived, month, onChanged }: {
   review: boolean; canReview?: boolean; archived: boolean; month?: string; onChanged: () => void;

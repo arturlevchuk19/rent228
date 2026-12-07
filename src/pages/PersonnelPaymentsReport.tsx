@@ -114,7 +114,7 @@ export default function PersonnelPaymentsReport() {
     const value = /^\d+(?:\.\d{1,2})?$/.test(raw) ? Number(raw) : NaN;
     const rate = rateForReportAmount(editing.row.assignment, value);
     if (rate === null) {
-      setSaveError('Укажите сумму в BYN с точностью до копеек. Для расчёта нужны часы работы.');
+      setSaveError('Укажите сумму в BYN с точностью до копеек и проверьте количество часов или дней.');
       return;
     }
     const event = data.events.find(row => row.id === editing.row.eventId);
@@ -154,7 +154,8 @@ export default function PersonnelPaymentsReport() {
 
   const renderWork = (entry: PayoutRow) => {
     const isEditing = editing?.row.eventId === entry.eventId && editing?.row.id === entry.id;
-    const editable = canEdit && entry.assignment && (entry.hours ?? 0) > 0;
+    const quantity = entry.days ?? entry.hours;
+    const editable = canEdit && entry.assignment && (quantity ?? 0) > 0;
     return <div key={entry.id} className="flex flex-col items-end py-0.5">
       {isEditing ? <div className="inline-flex items-center gap-0.5">
         <input autoFocus inputMode="decimal" aria-label={`Сумма за ${entry.work}, ${entry.name}`} value={editing.value} disabled={saving}
@@ -170,7 +171,7 @@ export default function PersonnelPaymentsReport() {
         className="inline-flex min-h-8 items-center gap-1 rounded px-1 font-medium text-[#705000] hover:bg-[#fff2cc]">
         {money.format(entry.amount)}<Pencil aria-hidden="true" className="h-3 w-3" />
       </button> : <span className="font-medium">{money.format(entry.amount)}</span>}
-      {entry.hours !== undefined && <span className="text-[11px] text-[#4e5054]">{number.format(entry.hours)} ч × {entry.rate ? number.format(Number(entry.rate.replace(',', '.'))) : '—'}</span>}
+      {quantity !== undefined && <span className="text-[11px] text-[#4e5054]">{number.format(quantity)} {entry.days === undefined ? 'ч' : 'дн.'} × {entry.rate ? number.format(Number(entry.rate.replace(',', '.'))) : '—'}</span>}
     </div>;
   };
   const sheetCell = 'border border-[#c9cbd0] px-2.5 py-1.5';

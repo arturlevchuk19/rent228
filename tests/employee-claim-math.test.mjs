@@ -13,8 +13,8 @@ assert.equal(lineEstimate({kind:'trip',kilometers:100,own_car:true,own_fuel:true
 const night={kind:'time',work_name:'Монтаж',starts_at:'2026-11-02T18:30',ends_at:'2026-11-03T01:00',break_minutes:0};
 assert.deepEqual(lineEstimate(night,person,rates),{rate:15,minutes:390,amount:97.5});
 assert.deepEqual(lineEstimate({...night,break_minutes:30},person,rates),{rate:15,minutes:390,amount:97.5});
-for(const work_name of ['Загрузка', 'Разгрузка', 'Склад/Загрузка(монтаж)', 'Разгрузка(монтаж)', 'Загрузка(демонтаж)', 'Разгрузка/склад(демонтаж)']){
- assert.deepEqual(lineEstimate({...night,work_name},person,rates,false,{[work_name]:100}),{amount:65,minutes:390,rate:10});
+for(const work_name of ['Склад', 'Загрузка', 'Разгрузка', 'Склад/Загрузка(монтаж)', 'Разгрузка(монтаж)', 'Загрузка(демонтаж)', 'Разгрузка/склад(демонтаж)']){
+ assert.deepEqual(lineEstimate({...night,work_name},{...person,warehouse_work_rate:17},rates,false,{[work_name]:100}),{amount:65,minutes:390,rate:10});
  assert.equal(lineEstimate({...night,work_name,ends_at:'2026-11-02T19:30'},person,rates).amount,10);
 }
 assert.deepEqual(lineEstimate({...night,work_name:'Светорежиссёр'},person,rates,false,{'Светорежиссёр':100}),{amount:100,minutes:390,rate:15.38});

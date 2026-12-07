@@ -7,8 +7,15 @@ assert.deepEqual(orderedPeopleWorks(works).slice(0,2).map(x=>x.name),['Монт�
 const staff={id:'one',full_name:'Иван',installation_rate:15,warehouse_rate:10};const freelance={id:'two',full_name:'Пётр',employment_type:'freelance',installation_rate:20,warehouse_rate:12};
 let id=0;const next=()=>String(++id);const rows=addWorkPeople([], [staff,freelance],{id:'inst',name:'Монтаж'},next);
 assert.deepEqual(rows.map(row=>[row.group,row.rate,row.hours]),[['team','15',''],['freelance','20','']]);assert.equal(peopleWorkRate(staff,'Работа на складе'),'10');assert.equal(peopleWorkRate({...staff,warehouse_work_rate:17},'Работа на складе'),'17');assert.equal(peopleWorkRate({...staff,warehouse_work_rate:17},'Загрузка'),'10');assert.equal(peopleWorkRate({...staff,warehouse_work_rate:17},'Разгрузка'),'10');assert.equal(peopleWorkRate(staff,'Демонтаж'),'15');
+assert.equal(peopleWorkRate({...staff, warehouse_work_rate:17}, '  Склад '), '10');
+const roadWork = { id: 'road', name: 'Дорога' };
+assert.equal(addWorkPeople([], [staff], roadWork, next)[0].rate, '');
+const roadEntry = addWorkPeople([], [staff], roadWork, next, { days: '1.5', rate: '80' })[0];
+assert.equal(peopleAPI.personWorkAmount(roadEntry), 120);
 assert.equal(addWorkPeople(rows,[staff],{id:'inst',name:'Монтаж'},next).length,2,'Never duplicate the same person in one job');assert.equal(addWorkPeople(rows,[staff],{id:'dem',name:'Демонтаж'},next).length,3,'Same person may do multiple jobs');
 const {normalizeProjectDetails,validateProjectDetails}=load('src/lib/eventProject.ts');const project=normalizeProjectDetails({people:rows.map(row=>({...row,hours:'3.5'}))});assert.deepEqual(project.people,rows.map(row=>({...row,hours:'3.5'})));assert.equal(validateProjectDetails(project,'',''),null);assert(validateProjectDetails({...project,people:[{...project.people[0],hours:'-1'}]},'',''));assert(validateProjectDetails({...project,people:[{...project.people[0],hours:'NaN'}]},'',''));
+assert.deepEqual(normalizeProjectDetails({ people: [roadEntry] }).people, [roadEntry]);
+assert.match(validateProjectDetails({ ...project, people: [{ ...roadEntry, days: '-1' }] }, '', ''), /дней/);
 // Exercise the actual two-stage picker with React state and JSX rendered as plain records.
 let states=[],index=0,currentRows=[],customWorks=[],savedOrder;const exports={};const jsx=(type,props)=>({type,props});
 new Function('exports','require',ts.transpile(fs.readFileSync('src/components/EventPeoplePanel.tsx','utf8'),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}))(exports,name=>{

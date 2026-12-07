@@ -30,6 +30,10 @@ export function isInstallationGroupWork(name: string) {
   return isInstallationBudgetWork(name) || ['загрузка', 'разгрузка'].includes(workNameKey(name));
 }
 
+export function usesHandlingRate(name: string) {
+  return workNameKey(name) === 'склад' || /загрузка|разгрузка/i.test(name);
+}
+
 export function isHourlyClaimWork(name: string) {
   return !isCombinedInstallationWork(name) && (isInstallationGroupWork(name) || /склад/i.test(name));
 }

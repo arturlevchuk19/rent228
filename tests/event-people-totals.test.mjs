@@ -25,6 +25,8 @@ for (const budget_payment_mode of ['usd', 'byn_noncash', 'byn_cash']) {
   }).map(row=>row.budgetAmount),[8]);
 }
 assert.equal(personWorkAmount({rate:'15',hours:'3.5'}),52.5);assert.equal(personWorkAmount({rate:'12,5',hours:'2'}),25);assert.equal(personWorkAmount({rate:'bad',hours:'2'}),0);
+assert.deepEqual(peopleWorkBalance([{rate:'12.50',hours:'2.5'}, {rate:'80',days:'1.5'}], 200),
+  { amount: 151.25, budgetAmount: 200, difference: 48.75 });
 assert.deepEqual(peopleWorkBalance([{rate:'10',hours:'3'}],50),{amount:30,budgetAmount:50,difference:20});assert.equal(peopleWorkBalance([{rate:'10',hours:'6'}],50).difference,-10);
 const all=[item('x','Работа A',10),item('y','Работа B',100,{budget_id:'b'}),item('legacy','Работа legacy',2,{budget_id:null})];assert.deepEqual(documentPeopleWorks(all,{id:'a',is_primary:true,settings:{}}).map(x=>x.name),['Работа A','Работа legacy']);assert.deepEqual(documentPeopleWorks(all,{id:'b',is_primary:false,settings:{}}).map(x=>x.name),['Работа B']);
 const {normalizeProjectDetails}=load('src/lib/eventProject.ts');const details={people_budget_id:'b',people_works:[{id:'custom',name:'Особая работа'}]};const normalized=normalizeProjectDetails(details);assert.equal(normalized.people_budget_id,'b');assert.deepEqual(normalized.people_works,details.people_works);
