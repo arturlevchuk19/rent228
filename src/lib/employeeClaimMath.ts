@@ -1,4 +1,5 @@
 import type { ClaimLine,ClaimPerson,ClaimRates } from './employeeClaims';
+import { isHourlyClaimWork } from './installationWork';
 const number=(value:unknown)=>Number(String(value??0).replace(',','.'));
 const round=(value:number)=>Math.round((value+Number.EPSILON*Math.max(1,Math.abs(value)))*100)/100;
 export function minskToday(now=new Date()){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);}
@@ -17,7 +18,7 @@ export function lineEstimate(line:ClaimLine,person:ClaimPerson|null,rates:ClaimR
  if(line.kind==='time'||line.kind==='warehouse'){
   try{minutes=(+new Date(minskInstant(line.ends_at||''))- +new Date(minskInstant(line.starts_at||'')))/60000;}catch{minutes=0;}
   rate=snapshot&&line.rate!==undefined?number(line.rate):line.kind==='warehouse'?number(person?.warehouse_work_rate??10):/загрузка|разгрузка/i.test(line.work_name||'')?number(person?.warehouse_rate):/склад/i.test(line.work_name||'')?number(person?.warehouse_work_rate??10):number(person?.installation_rate);
-  if(line.kind!=='warehouse'&&((snapshot&&line.calculation==='fixed')||(!snapshot&&!/^(монтаж|демонтаж|загрузка|разгрузка)$|склад/i.test((line.work_name||'').trim())))){
+  if(line.kind!=='warehouse'&&((snapshot&&line.calculation==='fixed')||(!snapshot&&!isHourlyClaimWork(line.work_name||'')))){
    amount=round(snapshot?number(line.amount):fixedRates[line.work_name||'']??NaN);rate=minutes>0?round(amount*60/minutes):0;
   }else{rate=round(rate);amount=round(rate*Math.max(0,minutes)/60);}
  }else if(line.kind==='trip'){rate=snapshot&&line.rate!==undefined?number(line.rate):tripRate(rates,line.own_car,line.own_fuel);rate=round(rate);amount=round(number(line.kilometers)*rate);}

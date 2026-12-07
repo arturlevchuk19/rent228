@@ -5,6 +5,7 @@ import { isAssignablePersonnel, type Personnel } from '../lib/personnel';
 import type { EventBudget } from '../lib/eventBudgets';
 import { journeyDrivers, newProjectId, type ProjectPerson, type ProjectTransport, type ProjectTrip } from '../lib/eventProject';
 import { addWorkPeople, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, peopleWorkPriority, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
+import { installationSubworkIndex, installationWorkName, isCombinedInstallationWork, isInstallationGroupWork, workNameKey } from '../lib/installationWork';
 import { dayNumber } from '../lib/calendar';
 import { EventDeliveryVehicleForm } from './EventDeliveryVehicleForm';
 import { EventDriverTrip } from './EventDriverTrip';
@@ -16,7 +17,7 @@ const emptyPeriod = { starts_at: '', ends_at: '' };
 const insetInput = `${input} block min-h-14 pt-6 pb-1.5`;
 const insetLabel = 'pointer-events-none absolute inset-x-3 top-1.5 truncate text-xs text-gray-400';
 const money = (value: number) => value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase('ru-RU') === b.trim().toLocaleLowerCase('ru-RU');
+const sameName = (a: string, b: string) => workNameKey(a) === workNameKey(b);
 export interface StaffTemplate { id: string; name: string; personnel_ids: string[] }
 export function EventPeoplePanel({ people, personnel, assigned, works, editable, error, onChange, budgets = [], selectedBudgetId = '', onBudgetChange, customWorks = [], onCustomWorksChange, loadingWorks = false, catalogWorks = [], showPrices = true, eventDate = '', transport = [], onTransportChange, manualCategoryPrices = false, addCategoryRequest, templates = [], onSaveTemplate }: {
   people: ProjectPerson[]; personnel: PeopleDirectoryEntry[]; assigned: Pick<Personnel, 'id' | 'full_name' | 'employment_type'>[]; works: BudgetPeopleWork[];
@@ -46,6 +47,8 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
   const [copySource, setCopySource] = useState<string | null>(null);
   const [copyTarget, setCopyTarget] = useState<PeopleWork | null>(null);
   const [editingPeriod, setEditingPeriod] = useState(false);
+  const [hours, setHours] = useState('');
+  const [useHours, setUseHours] = useState(true);
   const [manualDriver, setManualDriver] = useState(false);
   const [tripEditor, setTripEditor] = useState<ProjectPerson | null>(null);
   const [period, setPeriod] = useState(emptyPeriod);
@@ -75,12 +78,15 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     </label>;
   };
   const validPeriod = personWorkHours(period) > 0;
+  const validHours = Number.isFinite(Number(hours)) && Number(hours) > 0;
   const availableWorks = [...works, ...customWorks.filter(custom => !works.some(row => sameName(row.name, custom.name))).map(row => ({ ...row, budgetAmount: row.budgetAmount ?? 0 }))];
   if ((onTransportChange || transport.length > 0) && !availableWorks.some(row => deliveryCategory(row.name) === 'cargo')) {
     availableWorks.push({ id: 'delivery-equipment', name: 'Доставка оборудования', budgetAmount: 0 });
   }
   const equipment = availableWorks.find(row => deliveryCategory(row.name) === 'cargo');
   const passenger = availableWorks.find(row => deliveryCategory(row.name) === 'passenger');
+  const installationBudget = availableWorks.find(row => isCombinedInstallationWork(row.name));
+  const hasInstallation = Boolean(installationBudget);
   const workOptions = withLoadingWorks(deliveryWorksAfterTransport(availableWorks, transport));
   const groups = new Map<string, { name: string; rows: ProjectPerson[]; budgetAmount: number; transportAmount?: number; inBudget: boolean }>();
   for (const option of workOptions) groups.set(option.id, { name: option.name, rows: [], budgetAmount: option.budgetAmount || 0, transportAmount: option.transportAmount, inBudget: works.some(row => row.id === option.id) });
@@ -93,12 +99,19 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     const group = groups.get(key) || { name: person.work_name || 'Ранее добавленные участники', rows: [], budgetAmount: 0, inBudget: false };
     group.rows.push(person); groups.set(key, group);
   }
-  const orderedGroups = [...groups].sort((a, b) => {
-    return peopleWorkPriority(a[1].name) - peopleWorkPriority(b[1].name) || a[1].name.localeCompare(b[1].name, 'ru');
-  });
+  const isInstallationGroup = (group: { name: string }) => hasInstallation && isInstallationGroupWork(group.name);
+  const installationGroups = [...groups].filter(([, group]) => isInstallationGroup(group));
+  const otherGroups = [...groups].filter(([, group]) => !isInstallationGroup(group));
+  otherGroups.sort((a, b) => peopleWorkPriority(a[1].name) - peopleWorkPriority(b[1].name) || a[1].name.localeCompare(b[1].name, 'ru'));
+  const orderedGroups = [...installationGroups, ...otherGroups];
+  const installationTotals = peopleWorkBalance(
+    installationGroups.flatMap(([, group]) => group.rows),
+    installationBudget?.budgetAmount ?? 0,
+  );
+  const enteringHours = useHours && hasInstallation && installationSubworkIndex(work?.name || '') >= 0;
   const automatic = assigned.filter(person => !people.some(row => row.personnel_id === person.id));
   const patch = (id: string, updates: Partial<ProjectPerson>) => onChange(people.map(person => person.id === id ? { ...person, ...updates } : person));
-  const open = useCallback((selectedWork: PeopleWork | null = null) => { setWork(selectedWork); setTab('staff'); setSelected(new Set()); setSearch(''); setNewWorkId(''); setPeriod(emptyPeriod); setActiveDate(null); setEditingPeriod(false); setManualDriver(false); setTemplateName(''); setTemplateError(''); setAdding(true); }, []);
+  const open = useCallback((selectedWork: PeopleWork | null = null) => { setWork(selectedWork); setTab('staff'); setSelected(new Set()); setSearch(''); setNewWorkId(''); setPeriod(emptyPeriod); setHours(''); setUseHours(true); setActiveDate(null); setEditingPeriod(false); setManualDriver(false); setTemplateName(''); setTemplateError(''); setAdding(true); }, []);
   const handledCategoryRequest = useRef<number>();
   useEffect(() => {
     if (!editable || addCategoryRequest === undefined || handledCategoryRequest.current === addCategoryRequest) return;
@@ -106,8 +119,8 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     open();
   }, [addCategoryRequest, editable, open]);
   const addSelected = () => {
-    if (!work || !selected.size || !editable || !validPeriod) return;
-    onChange(addWorkPeople(people, personnel.filter(person => selected.has(person.id)), work, newProjectId, period));
+    if (!work || !selected.size || !editable || !(enteringHours ? validHours : validPeriod)) return;
+    onChange(addWorkPeople(people, personnel.filter(person => selected.has(person.id)), work, newProjectId, enteringHours ? { hours } : period));
     setExpanded(current => new Set(current).add(work.id)); setAdding(false);
   };
   const addTrip = (trip: ProjectTrip, rate: string, name: string) => {
@@ -132,10 +145,11 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     }
     onChange([...people, ...copied.map(row => {
       if (delivery && !row.trip && tripDetails) return { ...row, ...tripDetails, hours: undefined, starts_at: undefined, ends_at: undefined };
+      const person = personnel.find(entry => entry.id === row.personnel_id);
       if (!delivery && row.trip) {
-        const person = personnel.find(entry => entry.id === row.personnel_id);
         return { ...row, trip: undefined, hours: '', rate: person ? peopleWorkRate(person, target.name) : '' };
       }
+      if (person && hasInstallation && isInstallationGroupWork(target.name)) return { ...row, rate: peopleWorkRate(person, target.name) };
       return row;
     })]);
     setExpanded(current => new Set(current).add(target.id));
@@ -148,15 +162,12 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     const existing = workOptions.find(row => row.id === chosen.id || sameName(row.name, chosen.name));
     const next = existing || { id: chosen.id, name: chosen.name, ...(manualCategoryPrices ? { budgetAmount: Number(newWorkAmount) } : {}) };
     if (!existing) onCustomWorksChange([...customWorks, next]);
-    setWork(next); setSelected(new Set()); setNewWorkId(''); setNewWorkAmount('');
+    setWork(isCombinedInstallationWork(next.name) ? null : next);
+    setSelected(new Set()); setNewWorkId(''); setNewWorkAmount('');
   };
-  const content = <>
-    {budgets.length > 1 && <label className="mb-4 block space-y-1 text-xs text-gray-400">{showPrices ? 'Смета для сравнения' : 'Смета для списка работ'}<select aria-label="Смета для сравнения работ" disabled={!editable || loadingWorks} value={selectedBudgetId} onChange={event => onBudgetChange?.(event.target.value)} className={input}>{budgets.map(budget => <option key={budget.id} value={budget.id}>{budget.name}</option>)}</select></label>}
-    {error && <p role="alert" className="mb-3 text-xs text-amber-400">{error}</p>}
-    {loadingWorks && <p role="status" className="mb-3 text-xs text-gray-500">Загрузка работ из сметы…</p>}
-    {showPrices && <p className="mb-3 text-xs text-gray-500">Затраты на людей и транспорт / сумма в смете (остаток). Все суммы в BYN.</p>}
-    <div className="space-y-3">{orderedGroups.map(([key, group]) => {
+  const renderGroup = ([key, group]: typeof orderedGroups[number]) => {
       const category = deliveryCategory(group.name);
+      const inInstallation = isInstallationGroup(group);
       const vehicles = transport.filter(row => transportGroup(row) === key);
       const payouts = transport.flatMap(row => {
         const journey = row.journey;
@@ -174,8 +185,8 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
       return <div key={key} className="overflow-hidden rounded-xl border border-gray-800">
         <div className="flex items-stretch bg-gray-800/60">
         <button type="button" aria-expanded={expanded.has(key)} onClick={() => setExpanded(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; })} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-3 py-3 text-left text-sm font-semibold text-gray-200">
-          <span className="min-w-0">{group.name} · {group.rows.length}{showPrices && !group.inBudget && <span className="ml-2 text-xs font-normal text-gray-500">Вне выбранной сметы</span>}</span>
-          <span className="ml-auto flex flex-wrap items-center justify-end gap-1 text-xs tabular-nums">{totals && <span>{money(totals.amount)} / {loadingWorks ? '…' : money(totals.budgetAmount)} BYN</span>}{totals && !loadingWorks && <span className={totals.difference > 0 ? 'text-emerald-400' : totals.difference < 0 ? 'text-red-400' : 'text-gray-400'}>({totals.difference > 0 ? '+' : ''}{money(totals.difference)})</span>}<ChevronDown aria-hidden="true" className={`ml-1 h-4 w-4 shrink-0 transition-transform ${expanded.has(key) ? 'rotate-180' : ''}`} /></span>
+          <span className="min-w-0 break-words">{group.name} · {group.rows.length}{showPrices && !group.inBudget && !inInstallation && <span className="ml-2 text-xs font-normal text-gray-500">Вне выбранной сметы</span>}</span>
+          <span className="ml-auto flex flex-wrap items-center justify-end gap-1 text-xs tabular-nums">{totals && <span>{money(totals.amount)}{!inInstallation && ` / ${loadingWorks ? '…' : money(totals.budgetAmount)}`} BYN</span>}{totals && !inInstallation && !loadingWorks && <span className={totals.difference > 0 ? 'text-emerald-400' : totals.difference < 0 ? 'text-red-400' : 'text-gray-400'}>({totals.difference > 0 ? '+' : ''}{money(totals.difference)})</span>}<ChevronDown aria-hidden="true" className={`ml-1 h-4 w-4 shrink-0 transition-transform ${expanded.has(key) ? 'rotate-180' : ''}`} /></span>
         </button>
         {editable && <button type="button" aria-label={`Скопировать людей из работы ${group.name}`} title="Скопировать людей в другую работу" disabled={!group.rows.length || orderedGroups.length < 2} onClick={() => setCopySource(key)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg px-3 text-gray-300 hover:bg-gray-700/50 disabled:opacity-30"><Copy className="h-4 w-4" /></button>}
         </div>
@@ -221,10 +232,15 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
             <span>{person.trip.kilometers} км{person.trip.own_car && ' · Своя машина'}{person.trip.own_fuel && ' · Своё топливо'}{showPrices && ` · ${money(personWorkAmount(person))} BYN`}</span>
             {editable && <button type="button" onClick={() => setTripEditor(person)} className="min-h-11 rounded-lg px-2 text-accent-400 hover:bg-gray-800">Изменить поездку</button>}
           </div> : <>
-          <div className="grid grid-cols-1 gap-2 min-[540px]:grid-cols-2">
+          {inInstallation && !person.starts_at && !person.ends_at ? <label className="relative block min-w-0">
+            <span className={insetLabel}>Часы</span>
+            <input type="number" inputMode="decimal" min="0" step="any" disabled={!editable} value={person.hours ?? ''}
+              onChange={event => patch(person.id, { hours: event.target.value, starts_at: undefined, ends_at: undefined })} className={insetInput} />
+          </label> : <div className="grid grid-cols-1 gap-2 min-[540px]:grid-cols-2">
             {dateField(`${person.id}:start`, 'С', 'С — начало работы', person.starts_at || '', starts_at => patch(person.id, { starts_at, hours: undefined }))}
             {dateField(`${person.id}:end`, 'По', 'По — окончание работы', person.ends_at || '', ends_at => patch(person.id, { ends_at, hours: undefined }))}
-          </div>
+            {inInstallation && <p className="text-xs tabular-nums text-gray-400">Часы: {hours.toLocaleString('ru-RU')}</p>}
+          </div>}
           {showPrices && <div className="grid grid-cols-2 gap-2">
             <label className="relative block min-w-0"><span className={insetLabel}>Ставка, BYN/час</span><input type="number" inputMode="decimal" min="0" step="any" disabled={!editable} value={person.rate} onChange={event => patch(person.id, { rate: event.target.value })} className={insetInput} /></label>
             <label className="relative block min-w-0"><span className={insetLabel}>Сумма, BYN</span><input
@@ -246,7 +262,24 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
           </>}
         </div>})}{editable && <div className="flex flex-wrap gap-3">{category && onTransportChange && <button type="button" onClick={() => setVehicleForm({ work: { id: key, name: group.name } })} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-700 px-3 py-2 text-xs text-accent-400"><Truck className="h-4 w-4" />Добавить автомобиль</button>}<button type="button" onClick={() => open({ id: key, name: group.name })} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-700 px-3 py-2 text-xs text-accent-400"><Plus className="h-4 w-4" />Добавить людей</button><button type="button" onClick={() => { if (deliveryCategory(group.name)) { open({ id: key, name: group.name }); setManualDriver(true); return; } onChange([...people, { id: newProjectId(), personnel_id: '', name: '', group: 'external', rate: '', hours: '', work_id: key, work_name: group.name }]); }} className="min-h-11 rounded-lg border border-gray-700 px-3 py-2 text-xs text-gray-300 hover:bg-gray-800">{deliveryCategory(group.name) ? 'Добавить водителя вручную' : 'Добавить строку'}</button></div>}</div>}
       </div>;
-    })}</div>
+  };
+  const content = <>
+    {budgets.length > 1 && <label className="mb-4 block space-y-1 text-xs text-gray-400">{showPrices ? 'Смета для сравнения' : 'Смета для списка работ'}<select aria-label="Смета для сравнения работ" disabled={!editable || loadingWorks} value={selectedBudgetId} onChange={event => onBudgetChange?.(event.target.value)} className={input}>{budgets.map(budget => <option key={budget.id} value={budget.id}>{budget.name}</option>)}</select></label>}
+    {error && <p role="alert" className="mb-3 text-xs text-amber-400">{error}</p>}
+    {loadingWorks && <p role="status" className="mb-3 text-xs text-gray-500">Загрузка работ из сметы…</p>}
+    {showPrices && <p className="mb-3 text-xs text-gray-400">Затраты на людей и транспорт / сумма в смете (остаток). Все суммы в BYN.</p>}
+    <div className="space-y-3">
+      {hasInstallation && <section aria-label={installationWorkName} className="space-y-3 rounded-xl border border-gray-800 p-3">
+        <h4 className="text-sm font-semibold text-gray-100">{installationWorkName}</h4>
+        {showPrices && <dl className="flex flex-wrap gap-x-5 gap-y-2 pb-1 text-xs tabular-nums">
+          <div><dt className="text-gray-400">По смете</dt><dd className="mt-1 text-gray-200">{money(installationTotals.budgetAmount)} BYN</dd></div>
+          <div><dt className="text-gray-400">Начислено</dt><dd className="mt-1 text-gray-200">{money(installationTotals.amount)} BYN</dd></div>
+          <div><dt className="text-gray-400">Остаток</dt><dd className={`mt-1 ${installationTotals.difference < 0 ? 'text-red-400' : 'text-gray-200'}`}>{money(installationTotals.difference)} BYN</dd></div>
+        </dl>}
+        {installationGroups.map(renderGroup)}
+      </section>}
+      {otherGroups.map(renderGroup)}
+    </div>
     {!orderedGroups.length && !automatic.length && !loadingWorks && <p className="text-sm text-gray-500">{editable ? 'В смете нет работ. Добавьте свою работу через кнопку «Добавить».' : 'Назначенных работ пока нет.'}</p>}
     {!!automatic.length && <div className="mt-4 space-y-2"><h4 className="text-xs text-gray-500">Назначения из сметы</h4>{automatic.map(person => <p key={person.id} className="text-sm text-gray-300">{person.full_name} <span className="text-xs text-gray-500">{person.employment_type === 'freelance' ? 'Фриланс' : 'Штат'}</span></p>)}</div>}
     {onTransportChange && vehicleForm && <EventDeliveryVehicleForm
@@ -281,10 +314,15 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
       </> : work && editingPeriod ? <form className="space-y-3" onSubmit={event => { event.preventDefault(); event.stopPropagation(); addSelected(); }}>
         <button type="button" onClick={() => setEditingPeriod(false)} className="inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К выбору сотрудников</button>
         <p className="text-sm text-gray-300">{work.name} · Выбрано сотрудников: {selected.size}</p>
-        {dateField('shared:start', 'С', 'С — общее начало работы', period.starts_at, starts_at => setPeriod(current => ({ ...current, starts_at })), true)}
-        {dateField('shared:end', 'По', 'По — общее окончание работы', period.ends_at, ends_at => setPeriod(current => ({ ...current, ends_at })), true)}
-        {period.starts_at && period.ends_at && !validPeriod && <p role="alert" className="text-sm text-red-300">Окончание должно быть позже начала. Для ночной смены укажите следующую дату.</p>}
-        <button type="submit" disabled={!validPeriod} className="w-full min-h-11 rounded-lg bg-accent-500 px-4 py-3 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40">Добавить выбранных ({selected.size})</button>
+        {hasInstallation && installationSubworkIndex(work.name) >= 0 && <button type="button" className="min-h-11 text-sm text-accent-400" onClick={() => setUseHours(current => !current)}>{enteringHours ? 'Указать начало и окончание' : 'Ввести часы'}</button>}
+        {enteringHours ? <label className="block space-y-1 text-xs text-gray-400">Часы
+          <input type="number" inputMode="decimal" min="0" step="any" required value={hours} onChange={event => setHours(event.target.value)} className={input} />
+        </label> : <>
+          {dateField('shared:start', 'С', 'С — общее начало работы', period.starts_at, starts_at => setPeriod(current => ({ ...current, starts_at })), true)}
+          {dateField('shared:end', 'По', 'По — общее окончание работы', period.ends_at, ends_at => setPeriod(current => ({ ...current, ends_at })), true)}
+          {period.starts_at && period.ends_at && !validPeriod && <p role="alert" className="text-sm text-red-300">Окончание должно быть позже начала. Для ночной смены укажите следующую дату.</p>}
+        </>}
+        <button type="submit" disabled={!(enteringHours ? validHours : validPeriod)} className="w-full min-h-11 rounded-lg bg-accent-500 px-4 py-3 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40">Добавить выбранных ({selected.size})</button>
       </form> : work ? <>
         <button type="button" onClick={() => { setWork(null); setSelected(new Set()); setSearch(''); }} className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К списку работ</button>
         <div role="tablist" aria-label="Тип сотрудников" className="mb-3 flex gap-2">{(['staff', 'freelance'] as const).map(type => <button type="button" key={type} role="tab" aria-selected={tab === type} onClick={() => setTab(type)} className={`min-h-11 rounded-lg px-4 py-2 text-sm ${tab === type ? 'bg-accent-500 text-gray-950' : 'bg-gray-800 text-gray-400'}`}>{type === 'staff' ? 'Штат' : 'Фриланс'}</button>)}</div>
@@ -315,9 +353,9 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
         </div>}
         <button type="button" disabled={!selected.size} onClick={() => setEditingPeriod(true)} className="mt-4 w-full min-h-11 rounded-lg bg-accent-500 px-4 py-3 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40">Далее ({selected.size})</button>
       </> : <div className="space-y-3">
-        {loadingWorks ? <p className="text-sm text-gray-400">Загрузка работ…</p> : workOptions.map(row => <button type="button" key={row.id} onClick={() => { setWork(row); setSelected(new Set()); }} className="flex w-full items-center justify-between gap-2 rounded-xl border border-gray-700 px-4 py-3 text-left text-sm text-gray-200 hover:border-accent-600"><span>{row.name}</span>{showPrices && <span className="text-xs text-gray-500">{money(row.budgetAmount || 0)} BYN</span>}</button>)}
+        {loadingWorks ? <p className="text-sm text-gray-400">Загрузка работ…</p> : workOptions.map(row => <button type="button" key={row.id} onClick={() => { setWork(row); setSelected(new Set()); }} className="flex w-full items-center justify-between gap-2 rounded-xl border border-gray-700 px-4 py-3 text-left text-sm text-gray-200 hover:border-accent-600"><span>{row.name}</span>{showPrices && !(hasInstallation && isInstallationGroupWork(row.name)) && <span className="text-xs text-gray-500">{money(row.budgetAmount || 0)} BYN</span>}</button>)}
         {!workOptions.length && !loadingWorks && <p className="text-sm text-gray-500">В выбранной смете нет работ.</p>}
-        {onCustomWorksChange && <div className="space-y-2 border-t border-gray-700 pt-3"><label className="block space-y-1 text-xs text-gray-400">Добавить работу из справочника<select aria-label="Работа из справочника" value={newWorkId} onChange={event => setNewWorkId(event.target.value)} className={input}><option value="">Выберите работу</option>{catalogWorks.filter(row => !workOptions.some(existing => existing.id === row.id || sameName(existing.name, row.name))).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>{manualCategoryPrices && <label className="block space-y-1 text-xs text-gray-400">Сумма категории, BYN
+        {onCustomWorksChange && <div className="space-y-2 border-t border-gray-700 pt-3"><label className="block space-y-1 text-xs text-gray-400">Добавить работу из справочника<select aria-label="Работа из справочника" value={newWorkId} onChange={event => setNewWorkId(event.target.value)} className={input}><option value="">Выберите работу</option>{catalogWorks.filter(row => !(hasInstallation && isInstallationGroupWork(row.name)) && !workOptions.some(existing => existing.id === row.id || sameName(existing.name, row.name))).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>{manualCategoryPrices && <label className="block space-y-1 text-xs text-gray-400">Сумма категории, BYN
           <input type="number" min="0" step="0.01" value={newWorkAmount} onChange={event => setNewWorkAmount(event.target.value)} className={input} />
         </label>}<button type="button" disabled={!newWorkId || (manualCategoryPrices && (!Number.isFinite(Number(newWorkAmount)) || Number(newWorkAmount) < 0))} onClick={createCustomWork} className="min-h-11 rounded-lg bg-gray-800 px-3 py-2 text-sm text-accent-400 disabled:opacity-40">Добавить работу</button></div>}
       </div>}

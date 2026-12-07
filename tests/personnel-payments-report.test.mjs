@@ -55,6 +55,26 @@ assert.equal(rateForReportAmount(person, 0), '0');
 assert.equal(rateForReportAmount({ ...person, ends_at: person.starts_at }, 100), null);
 assert.equal(buildPersonnelReport({ events: [event], claims }, { start: 1, end: 7 }).rows.length, 0);
 
+const installationEvent = {
+  ...event, budgets: [{ ...event.budgets[0], settings: { budget_payment_mode: 'usd', budget_exchange_rate: 3 } }],
+  items: [{ ...event.items[0], work_item: { name: 'Монтаж и демонтаж' } }],
+  details: { people: [
+    { ...person, id: 'loading', work_name: 'Склад/Загрузка(монтаж)', hours: '1.5', starts_at: undefined, ends_at: undefined, rate: '10' },
+    { ...person, id: 'unloading', work_name: 'Разгрузка / склад (демонтаж)', hours: '2', starts_at: undefined, ends_at: undefined, rate: '10' },
+    { ...person, id: 'legacy', work_name: 'Загрузка', hours: '1', starts_at: undefined, ends_at: undefined, rate: '10' },
+    person,
+  ] },
+};
+const installationReport = buildPersonnelReport({ events: [installationEvent], claims: [claims[0]] });
+assert.deepEqual(installationReport.events[0].metrics, [{ name: 'Монтаж/демонтаж', budget: 300, cost: 195 }]);
+assert.equal(installationReport.rows.length, 4, 'Retain the detailed payout lines and count the paid installation just once');
+const separateInstallation = { ...installationEvent, items: [
+  { ...event.items[0], price: 60 },
+  { ...event.items[0], id: 'dismantle', work_item: { name: 'Демонтаж' }, price: 40 },
+] };
+assert.deepEqual(buildPersonnelReport({ events: [separateInstallation], claims: [claims[0]] }).events[0].metrics,
+  [{ name: 'Монтаж/демонтаж', budget: 300, cost: 195 }]);
+
 const deliveryEvent = {
   ...event, details: { people: [], transport: [] },
   items: [{ ...event.items[0], work_item: { name: 'Доставка тех. персонала' } }],

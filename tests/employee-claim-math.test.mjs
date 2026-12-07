@@ -1,5 +1,11 @@
 import fs from 'node:fs';import ts from 'typescript';import assert from 'node:assert/strict';
-const out={};new Function('exports',ts.transpileModule(fs.readFileSync('src/lib/employeeClaimMath.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(out);
+const load = (name, dependencies = {}) => {
+ const exports = {};
+ const source = fs.readFileSync(`src/lib/${name}.ts`, 'utf8');
+ new Function('exports', 'require', ts.transpileModule(source, {compilerOptions: {module: ts.ModuleKind.CommonJS}}).outputText)(exports, dependency => dependencies[dependency]);
+ return exports;
+};
+const out = load('employeeClaimMath', {'./installationWork': load('installationWork')});
 const {tripRate,lineEstimate,minskToday,minskInput,minskInstant,claimLineError}=out;
 const rates={driver_rate:.25,car_rate:.25,fuel_rate:.30},person={installation_rate:15,warehouse_rate:10};
 assert.equal(tripRate(rates),.25);assert.equal(tripRate(rates,true),.50);assert.equal(tripRate(rates,false,true),.55);assert.equal(tripRate(rates,true,true),.80);
@@ -7,7 +13,7 @@ assert.equal(lineEstimate({kind:'trip',kilometers:100,own_car:true,own_fuel:true
 const night={kind:'time',work_name:'Монтаж',starts_at:'2026-11-02T18:30',ends_at:'2026-11-03T01:00',break_minutes:0};
 assert.deepEqual(lineEstimate(night,person,rates),{rate:15,minutes:390,amount:97.5});
 assert.deepEqual(lineEstimate({...night,break_minutes:30},person,rates),{rate:15,minutes:390,amount:97.5});
-for(const work_name of ['Загрузка','Разгрузка']){
+for(const work_name of ['Загрузка', 'Разгрузка', 'Склад/Загрузка(монтаж)', 'Разгрузка(монтаж)', 'Загрузка(демонтаж)', 'Разгрузка/склад(демонтаж)']){
  assert.deepEqual(lineEstimate({...night,work_name},person,rates,false,{[work_name]:100}),{amount:65,minutes:390,rate:10});
  assert.equal(lineEstimate({...night,work_name,ends_at:'2026-11-02T19:30'},person,rates).amount,10);
 }

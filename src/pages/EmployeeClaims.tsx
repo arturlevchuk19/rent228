@@ -16,6 +16,7 @@ import { ClaimPersonPicker } from '../components/ClaimPersonPicker';
 import { personWorkAmount, personWorkHours } from '../lib/eventPeople';
 import { dayNumber, eventOverlapsMonth } from '../lib/calendar';
 import { searchInputProps } from '../lib/searchInput';
+import { isHourlyClaimWork } from '../lib/installationWork';
 const input='min-h-11 w-full min-w-0 rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100 focus:border-accent-500';
 const primary='min-h-11 rounded-lg bg-accent-500 px-4 py-2 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40';
 const secondary='min-h-11 rounded-lg border border-gray-700 px-3 py-2 text-sm text-gray-200 hover:bg-gray-800 disabled:opacity-40';
@@ -279,7 +280,7 @@ function ClaimEditor({claim,initialKind,boot,manager,onClose,onSaved}:{claim:Emp
  useEffect(()=>{if(!eventId){setWorks([]);setFixedRates({});return;}let active=true;setLoadingWorks(true);claimWorks(eventId).then(data=>{if(active){setWorks(data.works);setFixedRates(data.fixed_rates);}}).catch(caught=>{if(active)setError(getErrorMessage(caught));}).finally(()=>{if(active)setLoadingWorks(false);});return()=>{active=false;};},[eventId]);
  const patch=(index:number,updates:Partial<ClaimDraftLine>)=>{setDirty(true);setLines(current=>current.map((line,i)=>i===index?{...line,...updates}:line));};
  const add=(kind:ClaimKind)=>{setDirty(true);setLines(current=>[...current,{kind,work_name:kind==='warehouse'?'Работа на складе':kind==='trip'?works.find(name=>/доставк/i.test(name)):kind==='time'?works.find(name=>!/доставк/i.test(name)):undefined,break_minutes:0,kilometers:'',description:'',amount:''}]);};
- const isFixed=(line:ClaimLine)=>line.kind==='time'&&!/^(монтаж|демонтаж|загрузка|разгрузка)$|склад/i.test((line.work_name||'').trim());
+ const isFixed=(line:ClaimLine)=>line.kind==='time'&&!isHourlyClaimWork(line.work_name||'');
  const estimate=(line:ClaimLine, employee = person)=>{const calculated=lineEstimate(line,employee,boot.settings,!editable||((manager||proposing)&&(isFixed(line)?line.calculation==='fixed':line.rate!==undefined)),fixedRates);return !editable&&line.amount!==undefined?{...calculated,amount:Number(line.amount),minutes:line.minutes??calculated.minutes}:calculated;};
  const recipients = manager && !claim ? selectedPeople : [person];
  const workTotal = sumClaimAmounts(recipients.flatMap(employee => lines.filter(line => ['time','trip','warehouse'].includes(line.kind)).map(line => estimate(line, employee).amount)));

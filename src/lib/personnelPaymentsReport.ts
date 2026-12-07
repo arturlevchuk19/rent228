@@ -6,6 +6,7 @@ import { deliveryCategory, driverMileagePayout, personWorkAmount, personWorkHour
 import { journeyDrivers, normalizeProjectDetails, type ProjectPerson } from './eventProject';
 import type { EventBudget } from './eventBudgets';
 import type { BudgetItem, Event } from './events';
+import { installationWorkName, isCombinedInstallationWork, isInstallationBudgetWork, isInstallationGroupWork, workNameKey } from './installationWork';
 
 type ReportBudget = Pick<EventBudget, 'id' | 'is_primary' | 'settings' | 'budget_personnel_delivery_markup'>;
 export interface ReportEvent {
@@ -39,7 +40,7 @@ export interface PayoutRow {
   assignment?: ProjectPerson;
 }
 
-export const reportWorkKey = (work: string) => work.trim().toLocaleLowerCase('ru-RU');
+export const reportWorkKey = (work: string) => isCombinedInstallationWork(work) ? workNameKey(installationWorkName) : workNameKey(work);
 const amount = (value: unknown) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -98,12 +99,15 @@ function budgetReport(event: ReportEvent) {
     else fixed += line;
     if (item.item_type === 'work') {
       const name = reportWorkKey(item.work_item?.name || item.name || 'Работа');
-      const add = (key: string, value: number) => work.set(key, roundBudgetPrice((work.get(key) ?? 0) + value));
-      if (/^монтаж\s*(?:\/|\\|и|[-–—])\s*демонтаж$/i.test(name)) {
-        const installation = roundBudgetPrice(valueBYN * 0.6);
-        add('монтаж', installation);
-        add('демонтаж', valueBYN - installation);
-      } else add(name, valueBYN);
+      work.set(name, roundBudgetPrice((work.get(name) ?? 0) + valueBYN));
+    }
+  }
+  const installationKey = reportWorkKey(installationWorkName);
+  if ([...work.keys()].some(isInstallationBudgetWork)) {
+    for (const [name, value] of work) {
+      if (name === installationKey || !isInstallationGroupWork(name)) continue;
+      work.set(installationKey, roundBudgetPrice((work.get(installationKey) ?? 0) + value));
+      work.delete(name);
     }
   }
   const discount = (settings.discount_enabled ? 1 - amount(settings.discount_percent) / 100 : 1) *
@@ -196,9 +200,10 @@ export function buildPersonnelReport({ events, claims }: PersonnelReportData, ra
     rows.push(...related.flatMap(claim => claimRows(claim, event, matchedLines.get(claim.id))));
     const totals = budgetReport(event);
     const metrics = new Map<string, { name: string; budget: number; cost: number }>();
-    for (const [name, budget] of totals.work) metrics.set(name, { name, budget, cost: 0 });
+    const installationKey = reportWorkKey(installationWorkName);
+    for (const [name, budget] of totals.work) metrics.set(name, { name: name === installationKey ? installationWorkName : name, budget, cost: 0 });
     for (const row of rows.filter(row => !row.expense)) {
-      const key = reportWorkKey(row.work);
+      const key = totals.work.has(installationKey) && isInstallationGroupWork(row.work) ? installationKey : reportWorkKey(row.work);
       const metric = metrics.get(key) ?? { name: row.work, budget: 0, cost: 0 };
       metric.cost = sumClaimAmounts([metric.cost, row.amount]);
       metrics.set(key, metric);

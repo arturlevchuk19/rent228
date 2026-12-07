@@ -3,7 +3,7 @@ import ts from 'typescript';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require=createRequire(import.meta.url);
-const load=path=>{const exports={};new Function('exports','require',ts.transpile(fs.readFileSync(path,'utf8'),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}))(exports,name=>name==='./employeeClaimMath'?load('src/lib/employeeClaimMath.ts'):name==='./calendar'?load('src/lib/calendar.ts'):require(name));return exports;};
+const load=path=>{const exports={};new Function('exports','require',ts.transpile(fs.readFileSync(path,'utf8'),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}))(exports,name=>name==='./employeeClaimMath'?load('src/lib/employeeClaimMath.ts'):name==='./installationWork'?load('src/lib/installationWork.ts'):name==='./calendar'?load('src/lib/calendar.ts'):require(name));return exports;};
 const api=load('src/lib/eventProject.ts');
 const initial=api.normalizeProjectDetails(null);
 assert.deepEqual(api.normalizeProjectDetails({schedule:'bad',people:[null],transport:undefined}),initial);
@@ -47,7 +47,7 @@ assert.match(api.validateProjectDetails({...periodProject,people:[{...periodProj
 
 const resolvePeopleDependency = (name) => {
   if (name === './eventProject') return api;
-  if (name === './employeeClaimMath' || name === './budgetPricing') return load(`src/lib/${name.slice(2)}.ts`);
+  if (name === './employeeClaimMath' || name === './budgetPricing' || name === './installationWork') return load(`src/lib/${name.slice(2)}.ts`);
   if (name === './personnel' || name === './budgetCoefficientGroups') return {};
   return require(name);
 };

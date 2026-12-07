@@ -1,8 +1,8 @@
 import fs from 'node:fs';import ts from 'typescript';import assert from 'node:assert/strict';
-const load=path=>{const exports={};new Function('exports','require',ts.transpile(fs.readFileSync(path,'utf8'),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}))(exports,name=>name==='./personnel'?{isAssignablePersonnel:person=>person.show_in_budgets!==false}:name==='./employeeClaimMath'?load('src/lib/employeeClaimMath.ts'):name==='./budgetPricing'?load('src/lib/budgetPricing.ts'):({dayNumber:()=>null}));return exports;};
+const load=path=>{const exports={};new Function('exports','require',ts.transpile(fs.readFileSync(path,'utf8'),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}))(exports,name=>name==='./personnel'?{isAssignablePersonnel:person=>person.show_in_budgets!==false}:name==='./employeeClaimMath'?load('src/lib/employeeClaimMath.ts'):name==='./installationWork'?load('src/lib/installationWork.ts'):name==='./budgetPricing'?load('src/lib/budgetPricing.ts'):({dayNumber:()=>null}));return exports;};
 const peopleAPI=load('src/lib/eventPeople.ts');
 const {orderedPeopleWorks,peopleWorkRate,addWorkPeople}=peopleAPI;
-const works=[{id:'warehouse',name:'Работа на складе'},{id:'other',name:'Звукорежиссёр'},{id:'dem',name:'Демонтаж'},{id:'inst',name:'Монтаж'}];
+let works=[{id:'warehouse',name:'Работа на складе'},{id:'other',name:'Звукорежиссёр'},{id:'dem',name:'Демонтаж'},{id:'inst',name:'Монтаж'}];
 assert.deepEqual(orderedPeopleWorks(works).slice(0,2).map(x=>x.name),['Монтаж','Демонтаж']);assert.deepEqual(orderedPeopleWorks([]).map(x=>x.name),['Монтаж','Демонтаж']);
 const staff={id:'one',full_name:'Иван',installation_rate:15,warehouse_rate:10};const freelance={id:'two',full_name:'Пётр',employment_type:'freelance',installation_rate:20,warehouse_rate:12};
 let id=0;const next=()=>String(++id);const rows=addWorkPeople([], [staff,freelance],{id:'inst',name:'Монтаж'},next);
@@ -16,7 +16,7 @@ new Function('exports','require',ts.transpile(fs.readFileSync('src/components/Ev
  if(name.endsWith('/personnel'))return {isAssignablePersonnel:person=>person.show_in_budgets!==false};
  if(name.endsWith('/calendar'))return {dayNumber:value=>value==='2026-11-22'?1:null};
  if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};if(name==='react-dom')return {createPortal:x=>x};
- if(name.endsWith('eventPeople'))return peopleAPI;if(name.endsWith('eventProject'))return {newProjectId:next};return {};
+ if(name.endsWith('installationWork'))return load('src/lib/installationWork.ts');if(name.endsWith('eventPeople'))return peopleAPI;if(name.endsWith('eventProject'))return {newProjectId:next};return {};
 });
 const render=(showPrices=true,editable=true)=>{index=0;return exports.EventPeoplePanel({people:currentRows,eventDate:'2026-11-22',personnel:[staff,freelance,{...staff,id:'office',full_name:'Бухгалтер',show_in_budgets:false}],assigned:[],works,catalogWorks:[{id:'catalog-new',name:'Новая работа'}],editable,showPrices,error:'',onChange:rows=>currentRows=rows,customWorks,onCustomWorksChange:rows=>customWorks=rows});};
 const nodes=n=>Array.isArray(n)?n.flatMap(nodes):n&&typeof n==='object'?[n,...nodes(n.props?.children),...nodes(n.props?.titleActions)]:[];
@@ -96,3 +96,23 @@ assert(tree.some(node=>node.type==='button'&&node.props['aria-expanded']===false
 assert(tree.some(node=>node.type==='button'&&node.props['aria-expanded']===false&&text(node).startsWith('Звукорежиссёр')));
 assert(!tree.some(node=>text(node).includes('BYN')));
 console.log('PASS: unassigned estimate jobs stay visible for a read-only lead without prices');
+
+states = [];
+currentRows = [];
+works = [{ id: 'combined', name: 'Монтаж/демонтаж', budgetAmount: 300 }];
+const loading = 'Склад/Загрузка(монтаж)';
+for (const [name, hours] of [[loading, '2.5'], ['Монтаж', '3']]) {
+  nodes(render()).find(node => node.type === 'button' && text(node) === 'Добавить').props.onClick();
+  nodes(render()).find(node => node.type === 'button' && text(node) === name).props.onClick();
+  nodes(render()).find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  nodes(render()).find(node => node.type === 'button' && text(node).startsWith('Далее')).props.onClick();
+  tree = nodes(render());
+  assert.equal(tree.find(node => node.props?.type === 'submit').props.disabled, true);
+  const form = tree.find(node => node.type === 'form');
+  const hoursField = nodes(form).find(node => node.type === 'label' && text(node) === 'Часы');
+  nodes(hoursField).find(node => node.type === 'input').props.onChange({ target: { value: hours } });
+  nodes(render()).find(node => node.type === 'form').props.onSubmit({ preventDefault() {}, stopPropagation() {} });
+}
+assert.deepEqual(currentRows.map(row => [row.work_name, row.hours, row.rate]), [[loading, '2.5', '10'], ['Монтаж', '3', '15']]);
+assert.deepEqual(nodes(render()).filter(node => node.type === 'dd').map(node => text(node).replace(/\s/g, '')),
+  ['300,00BYN', '70,00BYN', '230,00BYN']);

@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/authContext';
 import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import { getErrorMessage } from '../lib/errors';
 import { buildPersonnelReport, rateForReportAmount, reportWeeks, reportWorkKey, reportBudget, type PayoutRow, type PersonnelReportData, type ReportEvent } from '../lib/personnelPaymentsReport';
+import { installationSubworks, installationWorkName, isInstallationGroupWork } from '../lib/installationWork';
 import { canAccess } from '../lib/roles';
 import { supabase } from '../lib/supabase';
 
@@ -68,10 +69,24 @@ export default function PersonnelPaymentsReport() {
   }
   const warehouseDates = [...new Set(rows.filter(row => row.warehouse && !row.eventId).map(row => row.workDate || row.date))].sort();
   const groups = (report?.events ?? []).map(({ event, metrics }) => {
-    const work = new Map(metrics.map(metric => [reportWorkKey(metric.name), metric.name]));
-    const eventRows = rows.filter(row => row.eventId === event.id);
+    const work = new Map<string, string>();
+    const eventRows = rows.filter(row => row.eventId === event.id && !row.expense);
+    for (const metric of metrics) {
+      if (metric.name === installationWorkName) {
+        const parts = new Map(eventRows.filter(row => isInstallationGroupWork(row.work)).map(row => [reportWorkKey(row.work), row.work]));
+        if (parts.size) {
+          for (const part of installationSubworks) {
+            const key = reportWorkKey(part.name);
+            if (parts.delete(key)) work.set(key, part.name);
+          }
+          for (const [key, name] of parts) work.set(key, name);
+          continue;
+        }
+      }
+      work.set(reportWorkKey(metric.name), metric.name);
+    }
     const columns = [...work].flatMap<ReportColumn>(([key, name]) => {
-      const matches = eventRows.filter(row => !row.expense && reportWorkKey(row.work) === key);
+      const matches = eventRows.filter(row => reportWorkKey(row.work) === key);
       const dates = [...new Set(matches.map(row => row.workDate ?? ''))].sort();
       return dates.length > 1 ? dates.map(date => ({ key, name, date })) : [{ key, name, date: undefined }];
     });

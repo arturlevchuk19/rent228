@@ -5,6 +5,7 @@ import type { BudgetItem, Event } from './events';
 import { roundBudgetPrice, ceilCurrencyUnit, calcCombinedUnitPrice, calcDay1UnitPrice, isPersonnelDeliveryWorkName } from './budgetPricing';
 import { lineEstimate, workDurationMinutes } from './employeeClaimMath';
 import { journeyDrivers, type ProjectPerson, type ProjectTransport } from './eventProject';
+import { installationSubworks, installationWorkName, isCombinedInstallationWork, isInstallationBudgetWork, isInstallationGroupWork, workNameKey } from './installationWork';
 
 export type PeopleDirectoryEntry = Pick<Personnel, 'id' | 'full_name' | 'employment_type' | 'show_in_budgets' | 'warehouse_rate' | 'warehouse_work_rate' | 'installation_rate'>;
 
@@ -17,11 +18,11 @@ export function orderedPeopleWorks(works: WorkItem[]): PeopleWork[] {
 export function peopleWorkRate(person: PeopleDirectoryEntry, workName: string): string {
   return String(/загрузка|разгрузка/i.test(workName) ? person.warehouse_rate ?? 0 : /склад/i.test(workName) ? person.warehouse_work_rate ?? 10 : person.installation_rate ?? 0);
 }
-export function addWorkPeople(current: ProjectPerson[], selected: PeopleDirectoryEntry[], work: PeopleWork, id: () => string, period?: Required<Pick<ProjectPerson, 'starts_at' | 'ends_at'>>): ProjectPerson[] {
-  return [...current, ...selected.filter(person => isAssignablePersonnel(person) && !current.some(row => row.personnel_id === person.id && (row.work_id === work.id || (!row.work_id && row.work_name === work.name)))).map(person => ({
+export function addWorkPeople(current: ProjectPerson[], selected: PeopleDirectoryEntry[], work: PeopleWork, id: () => string, timing: Pick<ProjectPerson, 'starts_at' | 'ends_at' | 'hours'> = { hours: '' }): ProjectPerson[] {
+  return [...current, ...selected.filter(person => isAssignablePersonnel(person) && !current.some(row => row.personnel_id === person.id && (row.work_id === work.id || workNameKey(row.work_name || '') === workNameKey(work.name)))).map(person => ({
     id: id(), personnel_id: person.id, name: person.full_name,
     group: person.employment_type === 'freelance' ? 'freelance' as const : 'team' as const,
-    work_id: work.id, work_name: work.name, rate: peopleWorkRate(person, work.name), ...(period || { hours: '' }),
+    work_id: work.id, work_name: work.name, rate: peopleWorkRate(person, work.name), ...timing,
   }))];
 }
 
@@ -60,7 +61,7 @@ export function deliveryWorksAfterTransport(works: BudgetPeopleWork[], transport
 }
 type WorkPeriod = Pick<ProjectPerson, 'hours' | 'starts_at' | 'ends_at'>;
 export function personWorkHours(person: WorkPeriod): number {
-  if (person.starts_at !== undefined || person.ends_at !== undefined) return workDurationMinutes(person.starts_at, person.ends_at) / 60;
+  if (person.starts_at || person.ends_at) return workDurationMinutes(person.starts_at, person.ends_at) / 60;
   const hours = Number((person.hours || '').replace(',', '.'));
   return Number.isFinite(hours) && hours >= 0 ? hours : 0;
 }
@@ -88,23 +89,23 @@ export function budgetPeopleWorks(items: BudgetItem[], settings: Partial<Event>)
     const previous = totals.get(key);
     totals.set(key, { id: previous?.id || id, name: previous?.name || name, budgetAmount: moneyRound((previous?.budgetAmount || 0) + amount) });
   };
-  let combined = 0;
   for (const item of getEffectiveBudgetItems(items, settings)) {
     if (item.item_type !== 'work') continue;
     const name = (item.work_item?.name || item.name || 'Работа').trim();
-    const amount = budgetWorkAmountBYN(item, settings);
-    if (/^монтаж\s*(?:\/|\\|и|[-–—])\s*демонтаж$/i.test(name)) combined += amount;
-    else add(item.work_item_id || item.id, name, amount);
+    add(item.work_item_id || item.id, isCombinedInstallationWork(name) ? installationWorkName : name, budgetWorkAmountBYN(item, settings));
   }
-  if (combined) {
-    const installation = moneyRound(combined * 0.6);
-    add('default-work-0', 'Монтаж', installation);
-    add('default-work-1', 'Демонтаж', moneyRound(combined - installation));
-  } else if (items.some(item => item.item_type === 'work' && /^монтаж\s*(?:\/|\\|и|[-–—])\s*демонтаж$/i.test((item.work_item?.name || item.name || '').trim()))) {
-    add('default-work-0', 'Монтаж', 0); add('default-work-1', 'Демонтаж', 0);
+  const firstInstallationWork = totals.get(normalized(installationWorkName)) ??
+    [...totals.values()].find(work => isInstallationBudgetWork(work.name));
+  if (firstInstallationWork) {
+    let budgetAmount = 0;
+    for (const [key, work] of totals) {
+      if (!isInstallationGroupWork(work.name)) continue;
+      budgetAmount = moneyRound(budgetAmount + work.budgetAmount);
+      totals.delete(key);
+    }
+    totals.set(normalized(installationWorkName), { id: firstInstallationWork.id, name: installationWorkName, budgetAmount });
   }
-  const priority = (name: string) => normalized(name) === 'монтаж' ? 0 : normalized(name) === 'демонтаж' ? 1 : 2;
-  return [...totals.values()].sort((a, b) => priority(a.name) - priority(b.name) || a.name.localeCompare(b.name, 'ru'));
+  return [...totals.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 }
 
 export function documentPeopleWorks(items: BudgetItem[], budget: Pick<EventBudget, 'id' | 'is_primary' | 'settings'>): BudgetPeopleWork[] {
@@ -125,6 +126,13 @@ export function peopleWorkPriority(name: string): number {
 }
 /** Operational jobs have no estimate allowance unless explicitly quoted. */
 export function withLoadingWorks(works: BudgetPeopleWork[]): BudgetPeopleWork[] {
+  if (works.some(work => isCombinedInstallationWork(work.name))) {
+    return [
+      ...installationSubworks.map(work => ({ ...work, budgetAmount: 0 })),
+      ...works.filter(work => !isInstallationGroupWork(work.name))
+        .sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+    ];
+  }
   const result = [...works];
   if (works.some(work => normalized(work.name) === 'монтаж') && !works.some(work => normalized(work.name) === 'загрузка')) result.push({ id: 'operational-loading', name: 'Загрузка', budgetAmount: 0 });
   if (works.some(work => normalized(work.name) === 'демонтаж') && !works.some(work => normalized(work.name) === 'разгрузка')) result.push({ id: 'operational-unloading', name: 'Разгрузка', budgetAmount: 0 });
@@ -133,7 +141,7 @@ export function withLoadingWorks(works: BudgetPeopleWork[]): BudgetPeopleWork[] 
 export function copyPeopleToWork(current: ProjectPerson[], source: ProjectPerson[], target: PeopleWork, id: () => string): ProjectPerson[] {
   const result = [...current];
   for (const person of source) {
-    const exists = result.some(row => (row.work_id === target.id || normalized(row.work_name || '') === normalized(target.name)) &&
+    const exists = result.some(row => (row.work_id === target.id || workNameKey(row.work_name || '') === workNameKey(target.name)) &&
       (person.personnel_id ? row.personnel_id === person.personnel_id : !row.personnel_id && normalized(row.name) === normalized(person.name)));
     if (exists) continue;
     result.push({ ...person, id: id(), work_id: target.id, work_name: target.name });
