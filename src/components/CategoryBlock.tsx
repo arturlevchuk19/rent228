@@ -3,7 +3,8 @@ import { BUDGET_MARKER_COLORS, DEFAULT_DYNAMIC_COEFFICIENT, type BudgetCoefficie
 import { BudgetNoteDialog } from './BudgetNoteDialog';
 import { budgetEquipmentDisplayName } from '../lib/budgetDisplayName';
 import { BudgetConsumption } from './BudgetConsumption';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, Pencil, Check, X, GripVertical, Users, Trash2, Copy, MessageSquarePlus, Highlighter } from 'lucide-react';
 import { BudgetItem } from '../lib/events';
 import { EQUIPMENT_UNITS } from '../lib/equipment';
@@ -124,7 +125,63 @@ export function CategoryBlock({
   };
 
   const [noteEditorsOpen, setNoteEditorsOpen] = useState<Record<string, boolean>>({});
-  const [openUnitDropdownId, setOpenUnitDropdownId] = useState<string | null>(null);
+  const [unitDropdown, setUnitDropdown] = useState<{ itemId: string; trigger: HTMLButtonElement } | null>(null);
+  const unitMenuRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const menu = unitMenuRef.current;
+    if (!unitDropdown || !menu) return;
+
+    const { trigger } = unitDropdown;
+    const viewport = window.visualViewport;
+    const positionMenu = () => {
+      const anchor = trigger.getBoundingClientRect();
+      const gap = 4;
+      const margin = 8;
+      const viewportTop = (viewport?.offsetTop ?? 0) + margin;
+      const viewportBottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? document.documentElement.clientHeight) - margin;
+      const viewportLeft = (viewport?.offsetLeft ?? 0) + margin;
+      const viewportRight = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? document.documentElement.clientWidth) - margin;
+      const spaceBelow = viewportBottom - anchor.bottom - gap;
+      const spaceAbove = anchor.top - viewportTop - gap;
+      const naturalHeight = menu.scrollHeight + menu.offsetHeight - menu.clientHeight;
+      const opensAbove = naturalHeight > spaceBelow && spaceAbove > spaceBelow;
+      const maxHeight = Math.max(0, opensAbove ? spaceAbove : spaceBelow);
+
+      menu.style.maxHeight = `${maxHeight}px`;
+      menu.style.top = `${opensAbove ? anchor.top - gap - menu.offsetHeight : anchor.bottom + gap}px`;
+      const centeredLeft = (anchor.left + anchor.right - menu.offsetWidth) / 2;
+      menu.style.left = `${Math.max(viewportLeft, Math.min(centeredLeft, viewportRight - menu.offsetWidth))}px`;
+    };
+
+    const openingAnchor = trigger.getBoundingClientRect();
+    const closeOnScroll = (event: Event) => {
+      if (event.target === menu) return;
+      const anchor = trigger.getBoundingClientRect();
+      if (anchor.top !== openingAnchor.top || anchor.left !== openingAnchor.left) setUnitDropdown(null);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setUnitDropdown(null);
+      trigger.focus({ preventScroll: true });
+    };
+
+    positionMenu();
+    menu.querySelector('button')?.focus({ preventScroll: true });
+    window.addEventListener('scroll', closeOnScroll, true);
+    window.addEventListener('resize', positionMenu);
+    window.addEventListener('keydown', closeOnEscape, true);
+    viewport?.addEventListener('resize', positionMenu);
+    viewport?.addEventListener('scroll', positionMenu);
+    return () => {
+      window.removeEventListener('scroll', closeOnScroll, true);
+      window.removeEventListener('resize', positionMenu);
+      window.removeEventListener('keydown', closeOnEscape, true);
+      viewport?.removeEventListener('resize', positionMenu);
+      viewport?.removeEventListener('scroll', positionMenu);
+    };
+  }, [unitDropdown]);
   const [openMarkerDropdownId, setOpenMarkerDropdownId] = useState<string | null>(null);
   const [editingCoefficientId, setEditingCoefficientId] = useState<string | null>(null);
   const categoryItemIds = groupSelection ? items.map(item => item.id) : [];
@@ -527,38 +584,46 @@ export function CategoryBlock({
                       </> : itemName}
                     </div>
 
-                    <div data-mobile-label="Ед. изм." className="relative flex justify-center">
+                    <div data-mobile-label="Ед. изм." className="flex justify-center">
                       <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenUnitDropdownId(openUnitDropdownId === item.id ? null : item.id);
+                        type="button"
+                        aria-expanded={unitDropdown?.itemId === item.id}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setUnitDropdown(unitDropdown?.itemId === item.id ? null : { itemId: item.id, trigger: event.currentTarget });
                         }}
                         className="text-xs text-gray-400 hover:text-gray-200 hover:bg-gray-700 px-1 rounded transition-colors"
                       >
                         {item.unit || item.equipment?.unit || item.work_item?.unit || 'шт.'}
                       </button>
-                      {openUnitDropdownId === item.id && (
+                      {unitDropdown?.itemId === item.id && createPortal(
                         <>
-                          <div 
-                            className="fixed inset-0 z-40" 
-                            onClick={() => setOpenUnitDropdownId(null)}
+                          <div
+                            className="fixed inset-0 z-[65]"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setUnitDropdown(null);
+                            }}
                           />
-                          <div className="absolute top-full mt-1 z-50 bg-gray-800 border border-gray-700 rounded shadow-lg py-1 min-w-[60px]">
-                            {EQUIPMENT_UNITS.map((u) => (
+                          <div ref={unitMenuRef} className="fixed z-[65] min-w-[60px] overflow-y-auto overscroll-contain rounded border border-gray-700 bg-gray-800 py-1 shadow-lg">
+                            {EQUIPMENT_UNITS.map((unit) => (
                               <button
-                                key={u}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onUpdateItem(item.id, { unit: u });
-                                  setOpenUnitDropdownId(null);
+                                key={unit}
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  onUpdateItem(item.id, { unit });
+                                  setUnitDropdown(null);
+                                  unitDropdown.trigger.focus({ preventScroll: true });
                                 }}
-                                className="w-full text-left px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 hover:text-white transition-colors"
+                                className="block w-full px-2 py-1 text-left text-xs text-gray-300 transition-colors hover:bg-gray-700 hover:text-white"
                               >
-                                {u}
+                                {unit}
                               </button>
                             ))}
                           </div>
-                        </>
+                        </>,
+                        document.body,
                       )}
                     </div>
 
