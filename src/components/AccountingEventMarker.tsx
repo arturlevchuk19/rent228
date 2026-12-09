@@ -43,7 +43,7 @@ export function AccountingEventMarker({ color, onSave }: {
     }
   }
 
-  return <div className="relative z-10 shrink-0"
+  return <div className={`relative shrink-0 ${open ? 'z-20' : 'z-10'}`}
     onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }}
