@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { driverMileagePayout, driverMileageRate, passengerMileageRate, personWorkAmount, personWorkHours, personWorkQuantity, vehiclePayout } from '../lib/eventPeople';
+import { driverMileagePayout, driverMileageRate, passengerMileageRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, vehiclePayout } from '../lib/eventPeople';
 import type { ProjectPerson, ProjectTransport, TransportDriver } from '../lib/eventProject';
 import { getErrorMessage } from '../lib/errors';
 import { supabase } from '../lib/supabase';
@@ -151,12 +151,13 @@ function ProposalForm({ assignment: row, onClose, onSaved }: { assignment: Assig
   const person = row.kind === 'person' ? row.item : undefined;
   const trip = row.kind === 'driver' || (row.kind === 'owner' && row.item.category === 'passenger') || Boolean(person?.trip);
   const daily = person?.days !== undefined;
-  const timed = Boolean(person && !trip && !daily && (person.starts_at || person.ends_at || !person.hours));
+  const timed = Boolean(person && !trip && !daily);
+  const period = personWorkPeriod(person ?? {}, row.event_date);
   const initialKm = row.kind === 'driver' ? row.part.kilometers : row.kind === 'owner' ? row.item.journey?.kilometers : person?.trip?.kilometers;
   const [km, setKm] = useState(initialKm?.toString() ?? '');
-  const [start, setStart] = useState(person?.starts_at ?? '');
-  const [end, setEnd] = useState(person?.ends_at ?? '');
-  const [quantity, setQuantity] = useState(person?.days ?? person?.hours ?? '');
+  const [start, setStart] = useState(period.starts_at);
+  const [end, setEnd] = useState(period.ends_at);
+  const [quantity, setQuantity] = useState(person?.days ?? '');
   const [amount, setAmount] = useState(row.kind === 'owner' && !trip ? String(row.item.trip_price ?? 0) : '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -169,7 +170,7 @@ function ProposalForm({ assignment: row, onClose, onSaved }: { assignment: Assig
         const { error } = await supabase.rpc('accounting_submit_work_correction', {
           p_event: row.event_id, p_kind: row.kind, p_target: row.target_id,
           p_original: row.kind === 'driver' ? row.part : row.item,
-          p_proposal: { ...(trip ? { kilometers: km } : timed ? { starts_at: start, ends_at: end } : person ? { [daily ? 'days' : 'hours']: quantity } : {}),
+          p_proposal: { ...(trip ? { kilometers: km } : timed ? { starts_at: start, ends_at: end } : person ? { days: quantity } : {}),
             ...(amount.trim() !== '' ? { amount } : {}) },
         });
         if (error) throw error;
@@ -179,9 +180,9 @@ function ProposalForm({ assignment: row, onClose, onSaved }: { assignment: Assig
     }}>
       <p className="text-sm text-gray-300">{row.event_name} · {row.work_name}</p>
       {trip && <label className="block text-sm">Километраж, км<input type="number" min="0.01" step="any" required className={input} value={km} onChange={e => setKm(e.target.value)} /></label>}
-      {timed && <><label className="block text-sm">Начало<input type="datetime-local" required className={input} value={start} onChange={e => setStart(e.target.value)} /></label>
-        <label className="block text-sm">Окончание<input type="datetime-local" required className={input} value={end} onChange={e => setEnd(e.target.value)} /></label></>}
-      {person && !trip && !timed && <label className="block text-sm">{daily ? 'Количество дней' : 'Часы'}
+      {timed && <><label className="block text-sm">С<input aria-label="С — начало работы" type="datetime-local" required className={input} value={start} onChange={e => setStart(e.target.value)} /></label>
+        <label className="block text-sm">По<input aria-label="По — окончание работы" type="datetime-local" required className={input} value={end} onChange={e => setEnd(e.target.value)} /></label></>}
+      {person && !trip && daily && <label className="block text-sm">Количество дней
         <input type="number" min="0.01" step="any" required className={input} value={quantity} onChange={e => setQuantity(e.target.value)} /></label>}
       {(person || !trip) && <label className="block text-sm">{person ? 'Предлагаемая сумма, BYN (необязательно)' : 'Стоимость поездки, BYN'}
         <input type="number" min="0" step="0.01" required={!person} className={input} value={amount} onChange={e => setAmount(e.target.value)} /></label>}

@@ -1,3 +1,4 @@
+import { dateFromDay, dayNumber } from './calendar';
 import { getEffectiveBudgetItems } from './budgetCoefficientGroups';
 import { isAssignablePersonnel, type Personnel, type WorkItem } from './personnel';
 import type { EventBudget } from './eventBudgets';
@@ -67,6 +68,17 @@ export function personWorkHours(person: WorkPeriod): number {
   if (person.starts_at || person.ends_at) return workDurationMinutes(person.starts_at, person.ends_at) / 60;
   const hours = Number((person.hours || '').replace(',', '.'));
   return Number.isFinite(hours) && hours >= 0 ? hours : 0;
+}
+export function personWorkPeriod(person: WorkPeriod, eventDate: string): { starts_at: string; ends_at: string } {
+  const starts_at = person.starts_at || '';
+  const ends_at = person.ends_at || '';
+  if (starts_at || ends_at) return { starts_at, ends_at };
+  const day = dayNumber(eventDate);
+  const minutes = Math.round(personWorkHours(person) * 60);
+  if (day === null || minutes <= 0) return { starts_at: '', ends_at: '' };
+  const end = new Date(dateFromDay(day).getTime() + minutes * 60_000);
+  if (!Number.isFinite(end.getTime()) || end.getUTCFullYear() > 9999) return { starts_at: '', ends_at: '' };
+  return { starts_at: `${eventDate}T00:00`, ends_at: end.toISOString().slice(0, 16) };
 }
 export function personWorkQuantity(person: WorkQuantity): number {
   if (person.days === undefined) return personWorkHours(person);

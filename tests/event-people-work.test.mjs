@@ -1,5 +1,5 @@
 import fs from 'node:fs';import ts from 'typescript';import assert from 'node:assert/strict';
-const load=path=>{const exports={};new Function('exports','require',ts.transpile(fs.readFileSync(path,'utf8'),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}))(exports,name=>name==='./personnel'?{isAssignablePersonnel:person=>person.show_in_budgets!==false}:name==='./employeeClaimMath'?load('src/lib/employeeClaimMath.ts'):name==='./installationWork'?load('src/lib/installationWork.ts'):name==='./budgetPricing'?load('src/lib/budgetPricing.ts'):({dayNumber:()=>null}));return exports;};
+const load=path=>{const exports={};new Function('exports','require',ts.transpile(fs.readFileSync(path,'utf8'),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}))(exports,name=>name==='./personnel'?{isAssignablePersonnel:person=>person.show_in_budgets!==false}:name==='./employeeClaimMath'?load('src/lib/employeeClaimMath.ts'):name==='./installationWork'?load('src/lib/installationWork.ts'):name==='./budgetPricing'?load('src/lib/budgetPricing.ts'):name==='./calendar'?load('src/lib/calendar.ts'):({}));return exports;};
 const peopleAPI=load('src/lib/eventPeople.ts');
 const {orderedPeopleWorks,peopleWorkRate,addWorkPeople}=peopleAPI;
 let works=[{id:'warehouse',name:'Работа на складе'},{id:'other',name:'Звукорежиссёр'},{id:'dem',name:'Демонтаж'},{id:'inst',name:'Монтаж'}];
@@ -8,6 +8,15 @@ const staff={id:'one',full_name:'Иван',installation_rate:15,warehouse_rate:1
 let id=0;const next=()=>String(++id);const rows=addWorkPeople([], [staff,freelance],{id:'inst',name:'Монтаж'},next);
 assert.deepEqual(rows.map(row=>[row.group,row.rate,row.hours]),[['team','15',''],['freelance','20','']]);assert.equal(peopleWorkRate(staff,'Работа на складе'),'10');assert.equal(peopleWorkRate({...staff,warehouse_work_rate:17},'Работа на складе'),'17');assert.equal(peopleWorkRate({...staff,warehouse_work_rate:17},'Загрузка'),'10');assert.equal(peopleWorkRate({...staff,warehouse_work_rate:17},'Разгрузка'),'10');assert.equal(peopleWorkRate(staff,'Демонтаж'),'15');
 assert.equal(peopleWorkRate({...staff, warehouse_work_rate:17}, '  Склад '), '10');
+assert.deepEqual(peopleAPI.personWorkPeriod({ hours: '7' }, '2026-11-22'), {
+  starts_at: '2026-11-22T00:00', ends_at: '2026-11-22T07:00',
+});
+assert.deepEqual(peopleAPI.personWorkPeriod({ hours: '25,5' }, '2026-12-31'), {
+  starts_at: '2026-12-31T00:00', ends_at: '2027-01-01T01:30',
+});
+assert.deepEqual(peopleAPI.personWorkPeriod({ hours: '7', starts_at: '2026-11-22T10:00', ends_at: '2026-11-22T17:00' }, '2026-11-22'), {
+  starts_at: '2026-11-22T10:00', ends_at: '2026-11-22T17:00',
+});
 const roadWork = { id: 'road', name: 'Дорога' };
 assert.equal(addWorkPeople([], [staff], roadWork, next)[0].rate, '');
 const roadEntry = addWorkPeople([], [staff], roadWork, next, { days: '1.5', rate: '80' })[0];
@@ -109,19 +118,18 @@ states = [];
 currentRows = [];
 works = [{ id: 'combined', name: 'Монтаж/демонтаж', budgetAmount: 300 }];
 const loading = 'Склад/Загрузка(монтаж)';
-for (const [name, hours] of [[loading, '2.5'], ['Монтаж', '3']]) {
+for (const [name, end] of [[loading, '2026-11-22T02:30'], ['Монтаж', '2026-11-22T03:00']]) {
   nodes(render()).find(node => node.type === 'button' && text(node) === 'Добавить').props.onClick();
   nodes(render()).find(node => node.type === 'button' && text(node) === name).props.onClick();
   nodes(render()).find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
   nodes(render()).find(node => node.type === 'button' && text(node).startsWith('Далее')).props.onClick();
   tree = nodes(render());
   assert.equal(tree.find(node => node.props?.type === 'submit').props.disabled, true);
-  const form = tree.find(node => node.type === 'form');
-  const hoursField = nodes(form).find(node => node.type === 'label' && text(node) === 'Часы');
-  nodes(hoursField).find(node => node.type === 'input').props.onChange({ target: { value: hours } });
+  tree.find(node => node.props?.['aria-label'] === 'С — общее начало работы').props.onChange({ target: { value: '2026-11-22T00:00' } });
+  nodes(render()).find(node => node.props?.['aria-label'] === 'По — общее окончание работы').props.onChange({ target: { value: end } });
   nodes(render()).find(node => node.type === 'form').props.onSubmit({ preventDefault() {}, stopPropagation() {} });
 }
-assert.deepEqual(currentRows.map(row => [row.work_name, row.hours, row.rate]), [[loading, '2.5', '10'], ['Монтаж', '3', '15']]);
+assert.deepEqual(currentRows.map(row => [row.work_name, peopleAPI.personWorkHours(row), row.rate]), [[loading, 2.5, '10'], ['Монтаж', 3, '15']]);
 assert.deepEqual(nodes(render()).filter(node => node.type === 'dd').map(node => text(node).replace(/\s/g, '')),
   ['300,00BYN', '70,00BYN', '230,00BYN']);
 
@@ -138,4 +146,19 @@ assert.deepEqual(savedOrder.installation, [before[0], before[2], before[1], ...b
 assert.deepEqual(orderOf('item', false), savedOrder.installation);
 assert.deepEqual(orderOf('category', false), savedOrder.categories);
 assert(!nodes(render(true, false)).some(node => node.props?.draggable));
-assert.deepEqual(currentRows.map(row => [row.work_name, row.hours, row.rate]), [[loading, '2.5', '10'], ['Монтаж', '3', '15']]);
+assert.deepEqual(currentRows.map(row => [row.work_name, peopleAPI.personWorkHours(row), row.rate]), [[loading, 2.5, '10'], ['Монтаж', 3, '15']]);
+
+// Editing either date of a legacy duration keeps the displayed other endpoint.
+currentRows = currentRows.map(row => row.work_name === 'Монтаж'
+  ? { ...row, starts_at: undefined, ends_at: undefined, hours: '7' } : row);
+const rowsBefore = currentRows;
+const legacyFields = nodes(render()).filter(node => node.props?.['aria-label'] === 'По — окончание работы');
+const legacyEnd = legacyFields.find(node => node.props.value === '2026-11-22T07:00');
+assert(legacyEnd);
+assert.equal(currentRows, rowsBefore, 'Rendering does not backfill saved hours');
+legacyEnd.props.onChange({ target: { value: '2026-11-22T08:30' } });
+const updated = currentRows.find(row => row.work_name === 'Монтаж');
+assert.equal(updated.starts_at, '2026-11-22T00:00');
+assert.equal(updated.ends_at, '2026-11-22T08:30');
+assert.equal(updated.hours, undefined);
+assert.equal(peopleAPI.personWorkHours(updated), 8.5);

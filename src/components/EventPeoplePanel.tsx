@@ -4,8 +4,8 @@ import { Plus, Trash2, ArrowLeft, Copy, ChevronDown, GripVertical, Truck } from 
 import { isAssignablePersonnel, type Personnel } from '../lib/personnel';
 import type { EventBudget } from '../lib/eventBudgets';
 import { journeyDrivers, newProjectId, type PeopleWorkOrder, type ProjectPerson, type ProjectTransport, type ProjectTrip } from '../lib/eventProject';
-import { addWorkPeople, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, isRoadWork, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, personWorkQuantity, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, peopleWorkPriority, orderWorkIds, moveWorkId, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
-import { installationSubworkIndex, installationWorkName, isCombinedInstallationWork, isInstallationGroupWork, workNameKey } from '../lib/installationWork';
+import { addWorkPeople, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, isRoadWork, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, peopleWorkPriority, orderWorkIds, moveWorkId, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
+import { installationWorkName, isCombinedInstallationWork, isInstallationGroupWork, workNameKey } from '../lib/installationWork';
 import { dayNumber } from '../lib/calendar';
 import { EventDeliveryVehicleForm } from './EventDeliveryVehicleForm';
 import { EventDriverTrip } from './EventDriverTrip';
@@ -24,31 +24,40 @@ const orderKey = { category: 'categories', item: 'installation' } as const;
 const emptyWorkOrder: PeopleWorkOrder = { categories: [], installation: [] };
 type DragType = BudgetDragSource['type'];
 type RoadCalculation = Pick<ProjectPerson, 'hours' | 'days' | 'rate' | 'starts_at' | 'ends_at'>;
-const emptyRoad: RoadCalculation = { starts_at: undefined, ends_at: undefined, hours: '', days: undefined, rate: '' };
+const emptyRoad: RoadCalculation = { ...emptyPeriod, hours: undefined, days: undefined, rate: '' };
 
-function RoadWorkFields({ value, onChange, editable = true, showPrices }: {
-  value: RoadCalculation; onChange: (change: Partial<RoadCalculation>) => void; editable?: boolean; showPrices: boolean;
+function RoadWorkFields({ value, onChange, eventDate, editable = true, showPrices }: {
+  value: RoadCalculation; onChange: (change: Partial<RoadCalculation>) => void; eventDate: string; editable?: boolean; showPrices: boolean;
 }) {
   const daily = value.days !== undefined;
   const quantityKey = daily ? 'days' : 'hours';
+  const period = personWorkPeriod(value, eventDate);
   return <div className="grid grid-cols-2 gap-2">
     <label className="block min-w-0 space-y-1 text-xs text-gray-400">
       Тип ставки
       <select value={quantityKey} disabled={!editable} className={input}
         onChange={event => onChange({
           starts_at: undefined, ends_at: undefined,
-          hours: event.target.value === 'hours' ? '' : undefined,
+          hours: undefined,
           days: event.target.value === 'days' ? '' : undefined,
         })}>
         <option value="hours">Почасовая</option><option value="days">Дневная</option>
       </select>
     </label>
-    <label className="block min-w-0 space-y-1 text-xs text-gray-400">
-      {daily ? 'Количество дней' : 'Количество часов'}
-      <input type="number" inputMode="decimal" min="0" step="any" disabled={!editable}
-        value={value[quantityKey] ?? (value.starts_at && value.ends_at ? String(personWorkHours(value)) : '')}
-        onChange={event => onChange({ [quantityKey]: event.target.value, starts_at: undefined, ends_at: undefined })} className={input} />
-    </label>
+    {daily ? <label className="block min-w-0 space-y-1 text-xs text-gray-400">
+      Количество дней
+      <input type="number" inputMode="decimal" min="0" step="any" disabled={!editable} value={value.days ?? ''}
+        onChange={event => onChange({ days: event.target.value })} className={input} />
+    </label> : <div className="col-span-2 grid min-w-0 gap-2 min-[540px]:grid-cols-2">
+      <label className="block min-w-0 space-y-1 text-xs text-gray-400">С
+        <input aria-label="С — начало дороги" type="datetime-local" disabled={!editable} value={period.starts_at}
+          onChange={event => onChange({ ...period, starts_at: event.target.value, hours: undefined })} className={input} />
+      </label>
+      <label className="block min-w-0 space-y-1 text-xs text-gray-400">По
+        <input aria-label="По — окончание дороги" type="datetime-local" disabled={!editable} value={period.ends_at}
+          onChange={event => onChange({ ...period, ends_at: event.target.value, hours: undefined })} className={input} />
+      </label>
+    </div>}
     {showPrices && <>
       <label className="block min-w-0 space-y-1 text-xs text-gray-400">
         {daily ? 'Ставка, BYN/день' : 'Ставка, BYN/час'}
@@ -93,9 +102,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
   const [copySource, setCopySource] = useState<string | null>(null);
   const [copyTarget, setCopyTarget] = useState<PeopleWork | null>(null);
   const [editingPeriod, setEditingPeriod] = useState(false);
-  const [hours, setHours] = useState('');
   const [road, setRoad] = useState(emptyRoad);
-  const [useHours, setUseHours] = useState(true);
   const [manualDriver, setManualDriver] = useState(false);
   const [tripEditor, setTripEditor] = useState<ProjectPerson | null>(null);
   const [period, setPeriod] = useState(emptyPeriod);
@@ -128,7 +135,6 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     </label>;
   };
   const validPeriod = personWorkHours(period) > 0;
-  const validHours = Number.isFinite(Number(hours)) && Number(hours) > 0;
   const availableWorks = [...works, ...customWorks.filter(custom => !works.some(row => sameName(row.name, custom.name))).map(row => ({ ...row, budgetAmount: row.budgetAmount ?? 0 }))];
   if ((onTransportChange || transport.length > 0) && !availableWorks.some(row => deliveryCategory(row.name) === 'cargo')) {
     availableWorks.push({ id: 'delivery-equipment', name: 'Доставка оборудования', budgetAmount: 0 });
@@ -235,14 +241,13 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     installationGroups.flatMap(([, group]) => group.rows),
     installationBudget?.budgetAmount ?? 0,
   );
-  const enteringHours = useHours && hasInstallation && installationSubworkIndex(work?.name || '') >= 0;
   const enteringRoad = isRoadWork(work?.name || '');
   const validCalculation = enteringRoad
     ? personWorkQuantity(road) > 0 && (!showPrices || (road.rate.trim() !== '' && Number.isFinite(Number(road.rate)) && Number(road.rate) >= 0))
-    : enteringHours ? validHours : validPeriod;
+    : validPeriod;
   const automatic = assigned.filter(person => !people.some(row => row.personnel_id === person.id));
   const patch = (id: string, updates: Partial<ProjectPerson>) => onChange(people.map(person => person.id === id ? { ...person, ...updates } : person));
-  const open = useCallback((selectedWork: PeopleWork | null = null) => { setWork(selectedWork); setTab('staff'); setSelected(new Set()); setSearch(''); setNewWorkId(''); setPeriod(emptyPeriod); setHours(''); setRoad(emptyRoad); setUseHours(true); setActiveDate(null); setEditingPeriod(false); setManualDriver(false); setTemplateName(''); setTemplateError(''); setAdding(true); }, []);
+  const open = useCallback((selectedWork: PeopleWork | null = null) => { setWork(selectedWork); setTab('staff'); setSelected(new Set()); setSearch(''); setNewWorkId(''); setPeriod(emptyPeriod); setRoad(emptyRoad); setActiveDate(null); setEditingPeriod(false); setManualDriver(false); setTemplateName(''); setTemplateError(''); setAdding(true); }, []);
   const handledCategoryRequest = useRef<number>();
   useEffect(() => {
     if (!editable || addCategoryRequest === undefined || handledCategoryRequest.current === addCategoryRequest) return;
@@ -251,7 +256,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
   }, [addCategoryRequest, editable, open]);
   const addSelected = () => {
     if (!work || !selected.size || !editable || !validCalculation) return;
-    onChange(addWorkPeople(people, personnel.filter(person => selected.has(person.id)), work, newProjectId, enteringRoad ? road : enteringHours ? { hours } : period));
+    onChange(addWorkPeople(people, personnel.filter(person => selected.has(person.id)), work, newProjectId, enteringRoad ? road : period));
     setExpanded(current => new Set(current).add(work.id)); setAdding(false);
   };
   const addTrip = (trip: ProjectTrip, rate: string, name: string) => {
@@ -355,6 +360,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
           </div>)}
           {group.rows.map(person => {
           const hours = personWorkHours(person);
+          const personPeriod = personWorkPeriod(person, eventDate);
           return <div key={person.id} className="space-y-2 rounded-lg border border-gray-800 p-3">
           <div className="flex items-start gap-2">
           {editable ? <div className="min-w-0 flex-1 space-y-2"><label className="relative block">
@@ -369,16 +375,12 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
           {person.trip ? <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-300">
             <span>{person.trip.kilometers} км{person.trip.own_car && ' · Своя машина'}{person.trip.own_fuel && ' · Своё топливо'}{showPrices && ` · ${money(personWorkAmount(person))} BYN`}</span>
             {editable && <button type="button" onClick={() => setTripEditor(person)} className="min-h-11 rounded-lg px-2 text-accent-400 hover:bg-gray-800">Изменить поездку</button>}
-          </div> : roadWork ? <RoadWorkFields value={person} onChange={change => patch(person.id, change)} editable={editable} showPrices={showPrices} /> : <>
-          {inInstallation && !person.starts_at && !person.ends_at ? <label className="relative block min-w-0">
-            <span className={insetLabel}>Часы</span>
-            <input type="number" inputMode="decimal" min="0" step="any" disabled={!editable} value={person.hours ?? ''}
-              onChange={event => patch(person.id, { hours: event.target.value, starts_at: undefined, ends_at: undefined })} className={insetInput} />
-          </label> : <div className="grid grid-cols-1 gap-2 min-[540px]:grid-cols-2">
-            {dateField(`${person.id}:start`, 'С', 'С — начало работы', person.starts_at || '', starts_at => patch(person.id, { starts_at, hours: undefined }))}
-            {dateField(`${person.id}:end`, 'По', 'По — окончание работы', person.ends_at || '', ends_at => patch(person.id, { ends_at, hours: undefined }))}
-            {inInstallation && <p className="text-xs tabular-nums text-gray-400">Часы: {hours.toLocaleString('ru-RU')}</p>}
-          </div>}
+          </div> : roadWork ? <RoadWorkFields value={person} eventDate={eventDate} onChange={change => patch(person.id, change)} editable={editable} showPrices={showPrices} /> : <>
+          <div className="grid grid-cols-1 gap-2 min-[540px]:grid-cols-2">
+            {dateField(`${person.id}:start`, 'С', 'С — начало работы', personPeriod.starts_at, starts_at => patch(person.id, { ...personPeriod, starts_at, hours: undefined }))}
+            {dateField(`${person.id}:end`, 'По', 'По — окончание работы', personPeriod.ends_at, ends_at => patch(person.id, { ...personPeriod, ends_at, hours: undefined }))}
+          </div>
+          <p className="text-xs tabular-nums text-gray-400">Часы: {hours.toLocaleString('ru-RU')}</p>
           {showPrices && <div className="grid grid-cols-2 gap-2">
             <label className="relative block min-w-0"><span className={insetLabel}>Ставка, BYN/час</span><input type="number" inputMode="decimal" min="0" step="any" disabled={!editable} value={person.rate} onChange={event => patch(person.id, { rate: event.target.value })} className={insetInput} /></label>
             <label className="relative block min-w-0"><span className={insetLabel}>Сумма, BYN</span><input
@@ -398,7 +400,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
             /></label>
           </div>}
           </>}
-        </div>})}{editable && <div className="flex flex-wrap gap-3">{category && onTransportChange && <button type="button" onClick={() => setVehicleForm({ work: { id: key, name: group.name } })} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-700 px-3 py-2 text-xs text-accent-400"><Truck className="h-4 w-4" />Добавить автомобиль</button>}<button type="button" onClick={() => open({ id: key, name: group.name })} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-700 px-3 py-2 text-xs text-accent-400"><Plus className="h-4 w-4" />Добавить людей</button><button type="button" onClick={() => { if (deliveryCategory(group.name)) { open({ id: key, name: group.name }); setManualDriver(true); return; } onChange([...people, { id: newProjectId(), personnel_id: '', name: '', group: 'external', rate: '', hours: '', work_id: key, work_name: group.name }]); }} className="min-h-11 rounded-lg border border-gray-700 px-3 py-2 text-xs text-gray-300 hover:bg-gray-800">{deliveryCategory(group.name) ? 'Добавить водителя вручную' : 'Добавить строку'}</button></div>}</div>}
+        </div>})}{editable && <div className="flex flex-wrap gap-3">{category && onTransportChange && <button type="button" onClick={() => setVehicleForm({ work: { id: key, name: group.name } })} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-700 px-3 py-2 text-xs text-accent-400"><Truck className="h-4 w-4" />Добавить автомобиль</button>}<button type="button" onClick={() => open({ id: key, name: group.name })} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-700 px-3 py-2 text-xs text-accent-400"><Plus className="h-4 w-4" />Добавить людей</button><button type="button" onClick={() => { if (deliveryCategory(group.name)) { open({ id: key, name: group.name }); setManualDriver(true); return; } onChange([...people, { id: newProjectId(), personnel_id: '', name: '', group: 'external', rate: '', ...emptyPeriod, work_id: key, work_name: group.name }]); }} className="min-h-11 rounded-lg border border-gray-700 px-3 py-2 text-xs text-gray-300 hover:bg-gray-800">{deliveryCategory(group.name) ? 'Добавить водителя вручную' : 'Добавить строку'}</button></div>}</div>}
       </div>;
   };
   const content = <>
@@ -456,10 +458,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
       </> : work && editingPeriod ? <form className="space-y-3" onSubmit={event => { event.preventDefault(); event.stopPropagation(); addSelected(); }}>
         <button type="button" onClick={() => setEditingPeriod(false)} className="inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К выбору сотрудников</button>
         <p className="text-sm text-gray-300">{work.name} · Выбрано сотрудников: {selected.size}</p>
-        {hasInstallation && installationSubworkIndex(work.name) >= 0 && <button type="button" className="min-h-11 text-sm text-accent-400" onClick={() => setUseHours(current => !current)}>{enteringHours ? 'Указать начало и окончание' : 'Ввести часы'}</button>}
-        {enteringRoad ? <RoadWorkFields value={road} onChange={change => setRoad(current => ({ ...current, ...change }))} showPrices={showPrices} /> : enteringHours ? <label className="block space-y-1 text-xs text-gray-400">Часы
-          <input type="number" inputMode="decimal" min="0" step="any" required value={hours} onChange={event => setHours(event.target.value)} className={input} />
-        </label> : <>
+        {enteringRoad ? <RoadWorkFields value={road} eventDate={eventDate} onChange={change => setRoad(current => ({ ...current, ...change }))} showPrices={showPrices} /> : <>
           {dateField('shared:start', 'С', 'С — общее начало работы', period.starts_at, starts_at => setPeriod(current => ({ ...current, starts_at })), true)}
           {dateField('shared:end', 'По', 'По — общее окончание работы', period.ends_at, ends_at => setPeriod(current => ({ ...current, ends_at })), true)}
           {period.starts_at && period.ends_at && !validPeriod && <p role="alert" className="text-sm text-red-300">Окончание должно быть позже начала. Для ночной смены укажите следующую дату.</p>}
