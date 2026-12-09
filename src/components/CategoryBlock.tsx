@@ -188,7 +188,7 @@ export function CategoryBlock({
   const categorySelection = groupSelection?.state(categoryItemIds);
   const selectCategory = groupSelection ? () => groupSelection.toggle(categoryItemIds) : onSelect;
   const showCoefficient = Boolean(coefficientGroupsByItem) || budgetDays > 1;
-  const tableRowClass = "grid grid-cols-[0.75rem_minmax(0,1fr)_4.25rem] items-center gap-1 px-1.5 py-0.5";
+  const tableRowClass = "grid grid-cols-[var(--budget-drag-column,0.75rem)_minmax(0,1fr)_4.25rem] items-center gap-1 px-1.5 py-0.5";
   const tableTemplateColumns = showCoefficient
     ? 'minmax(0,1fr) 60px 65px 58px 56px 90px'
     : 'minmax(0,1fr) 60px 65px 58px 90px';
@@ -556,14 +556,13 @@ export function CategoryBlock({
                     draggable
                     data-budget-drag-type="item"
                     data-budget-drag-id={item.id}
-                    data-budget-drag-label={budgetEquipmentDisplayName(item.equipment?.name) || item.work_item?.name || 'Без названия'}
+                    data-budget-drag-label={budgetEquipmentDisplayName(item.equipment?.name) || item.work_item?.name || item.name || 'Без названия'}
                     title="Перетащить позицию"
                     onDragStart={(e) => {
                       e.stopPropagation();
                       onDragStart?.(e, 'item', item.id);
                     }}
-                    className="w-3 text-gray-600 hover:text-gray-400 cursor-move opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0 flex justify-center"
-
+                    className="w-3 text-gray-600 hover:text-gray-400 cursor-move opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0 flex justify-center items-center self-stretch"
                   >
                     <GripVertical className="w-3 h-3" />
                   </div>

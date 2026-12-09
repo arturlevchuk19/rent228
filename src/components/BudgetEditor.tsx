@@ -10,6 +10,7 @@ import { useBudgetTouchDrag } from '../lib/useBudgetTouchDrag';
 import { flushSync } from 'react-dom';
 import { useBudgetAutosave } from '../lib/useBudgetAutosave';
 import { MobileBudgetNavigation, MobileBudgetSettings, type MobileBudgetTab } from './MobileBudgetNavigation';
+import { BudgetPanelDivider } from './BudgetPanelDivider';
 import { BudgetScope } from './BudgetScope';
 import { getBudgetEvent, updateBudgetEvent } from '../lib/eventBudgets';
 import { useAuth } from '../contexts/authContext';
@@ -99,6 +100,7 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
   const [generatingPDF, setGeneratingPDF] = useState(false);
   const [selectedItemType, setSelectedItemType] = useState<string>('Оборудование');
   const [mobileTab, setMobileTab] = useState<MobileBudgetTab>('estimate');
+  const [estimateShare, setEstimateShare] = useState(60);
   const [showNominalConsumption, setShowNominalConsumption] = useState(false);
   const [showMaxConsumption, setShowMaxConsumption] = useState(false);
   const [showNetWeight, setShowNetWeight] = useState(false);
@@ -2106,7 +2108,31 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
         .custom-scrollbar::-webkit-scrollbar-thumb:hover {
           background: var(--color-border-strong);
         }
+        .mobile-budget-page [data-budget-drag-type] {
+          touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab;
+        }
+        @media (any-pointer: coarse) {
+          .mobile-budget-page .budget-category {
+            --budget-drag-column: 44px;
+          }
+          .mobile-budget-page [data-budget-drag-type] {
+            display: flex; align-items: center; justify-content: center;
+            width: 44px; min-height: 44px; opacity: 1;
+          }
+          .mobile-budget-page [data-budget-drag-type] svg { width: 18px; height: 18px; }
+        }
         @media (max-width: 767px) {
+          .mobile-budget-page .budget-mobile-navigation {
+            position: relative; z-index: 30; max-height: 360px; overflow: visible; opacity: 1;
+            transition: max-height 220ms ease, opacity 180ms ease;
+          }
+          .mobile-budget-page.budget-is-dragging .budget-mobile-navigation { max-height: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+          .mobile-budget-page.budget-is-dragging { user-select: none; }
+          @media (prefers-reduced-motion: reduce) {
+            .mobile-budget-page .budget-mobile-navigation { transition: none; }
+          }
+        }
+        @container budget-estimate (max-width: 580px) {
           .mobile-budget-page .budget-items-heading { display: none; }
           .mobile-budget-page [data-budget-selected="true"] > .budget-location-header {
             outline: 2px solid var(--color-accent); outline-offset: -2px; border-radius: 12px;
@@ -2120,7 +2146,11 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
           .mobile-budget-page .budget-category[data-budget-selected="true"] > .budget-category-header {
             border-color: var(--color-accent); background-color: var(--color-accent-soft); box-shadow: none;
           }
-          .mobile-budget-page [data-budget-drag-type] { touch-action: none; user-select: none; -webkit-user-select: none; opacity: 1; display: flex; align-items: center; justify-content: center; min-width: 32px; min-height: 44px; }
+          .mobile-budget-page [data-budget-drag-type] {
+            opacity: 1; display: flex; align-items: center; justify-content: center;
+            width: 44px; min-height: 44px; flex-shrink: 0;
+          }
+          .mobile-budget-page [data-budget-drag-type] svg { width: 18px; height: 18px; }
           .mobile-budget-page .budget-category-title {
             display: flex; align-items: center; grid-column: 1 / -1; min-width: 0;
           }
@@ -2134,7 +2164,7 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
           .mobile-budget-page .budget-category-actions > button {
             display: grid; place-items: center; flex: 0 0 32px; width: 32px; min-height: 40px;
           }
-          .mobile-budget-page .budget-category-header svg { width: 14px; height: 14px; }
+          .mobile-budget-page .budget-category-header :not([data-budget-drag-type]) > svg { width: 14px; height: 14px; }
           .mobile-budget-page .budget-category-actions { display: flex; grid-area: 2 / 2; justify-self: end; }
           .mobile-budget-page .budget-category-summary {
             display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; min-width: 0; padding: 2px 4px;
@@ -2142,32 +2172,23 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
           }
           .mobile-budget-page .budget-category-summary > div { margin-left: 0; text-align: left; overflow-wrap: anywhere; }
           .mobile-budget-page .budget-item-row {
-            --budget-item-action-width: 32px;
+            --budget-item-action-width: clamp(24px, 9cqw, 32px);
             --budget-item-actions-width: calc(3 * var(--budget-item-action-width));
             position: relative; display: flex; padding: 4px 8px; margin: 4px 0;
             border: 1px solid var(--color-border); border-radius: 12px; background-color: var(--color-surface);
           }
-          .mobile-budget-page .budget-item-row > [draggable] {
-            position: absolute; left: 0; top: 4px; width: 32px;
-          }
-          .mobile-budget-page .budget-mobile-navigation {
-            position: relative; z-index: 30; max-height: 360px; overflow: visible; opacity: 1;
-            transition: max-height 220ms ease, opacity 180ms ease;
-          }
-          .mobile-budget-page.budget-is-dragging .budget-mobile-navigation { max-height: 0; overflow: hidden; opacity: 0; pointer-events: none; }
-          .mobile-budget-page.budget-is-dragging { user-select: none; }
-          @media (prefers-reduced-motion: reduce) {
-            .mobile-budget-page .budget-mobile-navigation { transition: none; }
+          .mobile-budget-page .budget-item-row > [data-budget-drag-type] {
+            position: absolute; left: 0; top: 4px;
           }
           .mobile-budget-page .budget-item-fields,
           .mobile-budget-page .budget-item-fields-with-coefficient {
             min-width: 0;
-            grid-template-columns: minmax(80px, 1.1fr) minmax(32px, .55fr) minmax(64px, 1fr) minmax(0, 1.5fr) !important;
+            grid-template-columns: minmax(64px, 1.1fr) minmax(28px, .55fr) minmax(52px, 1fr) minmax(0, 1.5fr) !important;
             gap: 0 4px;
           }
           .mobile-budget-page .budget-item-fields > :first-child {
             display: flex; align-items: center; grid-column: 1 / -1; min-height: 44px;
-            padding: 2px var(--budget-item-actions-width) 2px 24px;
+            padding: 2px var(--budget-item-actions-width) 2px 36px;
             font-size: 15px; font-weight: 600; overflow-wrap: anywhere;
           }
           .mobile-budget-page [data-mobile-label] {
@@ -2250,7 +2271,8 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
         {/* Main content */}
         <div className={`${mobileTab === 'total' ? 'hidden' : 'flex'} flex-1 min-h-0 overflow-hidden md:flex`}>
           {/* Left column */}
-          <div className={`${mobileTab === 'estimate' ? 'flex' : 'hidden'} w-full min-w-0 flex-col md:flex md:w-3/5 md:border-r md:border-gray-800`}>
+          <div className={`${mobileTab === 'estimate' ? 'flex' : 'hidden'} w-full min-w-0 flex-col [container:budget-estimate/inline-size] md:w-0 ${estimateShare === 0 ? 'md:hidden' : 'md:flex'}`}
+            style={{ flexGrow: estimateShare }}>
             {/* Toolbar */}
             <div className="hidden bg-gray-900/80 border-b border-gray-800 px-3 py-2 flex-shrink-0 md:block">
               <div className="relative category-dropdown-container">
@@ -2583,8 +2605,11 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
             </div>
           </div>
 
+          <BudgetPanelDivider value={estimateShare} onChange={setEstimateShare} />
+
           {/* Right column */}
-          <div className={`${mobileTab === 'equipment' || mobileTab === 'personnel' || mobileTab === 'groups' ? 'flex' : 'hidden'} w-full min-w-0 flex-col md:flex md:w-2/5 md:bg-gray-900/30`}>
+          <div className={`${mobileTab === 'equipment' || mobileTab === 'personnel' || mobileTab === 'groups' ? 'flex' : 'hidden'} w-full min-w-0 flex-col md:w-0 md:bg-gray-900/30 ${estimateShare === 100 ? 'md:hidden' : 'md:flex'}`}
+            style={{ flexGrow: 100 - estimateShare }}>
             <div className="p-3 border-b border-gray-800 space-y-2 flex-shrink-0">
               {!showGroups && <input
                 type="text"
