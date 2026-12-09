@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, Pencil, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, Pencil, X } from 'lucide-react';
+import { PeoplePicker } from '../components/PeoplePicker';
 import { PersonnelPaymentsHistory } from '../components/PersonnelPaymentsHistory';
 import { useAuth } from '../contexts/authContext';
 import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
@@ -11,6 +12,7 @@ import { supabase } from '../lib/supabase';
 
 type ReportColumn = { key: string; name: string; date?: string };
 
+const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const money = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const profitLabel = (balance: number | null) => `Прибыль: ${balance === null ? '—' : `${money.format(balance)} BYN`}`;
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
@@ -30,6 +32,7 @@ export default function PersonnelPaymentsReport() {
   const canEdit = canAccess(user, 'personnel-report', 2) && canAccess(user, 'payments', 2);
   const [month, setMonth] = useState(() => minskToday().slice(0, 7));
   const [week, setWeek] = useState<number | null>(null);
+  const [periodDraft, setPeriodDraft] = useState<{ month: string; week: number | null } | null>(null);
   const [data, setData] = useState<PersonnelReportData>();
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -56,7 +59,22 @@ export default function PersonnelPaymentsReport() {
   }, [month, reload, user?.id]);
 
   const weeks = reportWeeks(month);
-  const report = data && buildPersonnelReport(data, week === null ? undefined : weeks[week], month);
+  const selectedWeek = week === null ? undefined : weeks[week];
+  const report = data && buildPersonnelReport(data, selectedWeek, month);
+  const monthLabel = monthFormat.format(new Date(`${month}-01T00:00:00Z`));
+  const periodLabel = selectedWeek ? `${monthLabel}, ${selectedWeek.start}–${selectedWeek.end}` : monthLabel;
+
+  const applyPeriod = () => {
+    if (!periodDraft || saving) return;
+    if (periodDraft.month !== month || periodDraft.week !== week) {
+      setMonth(periodDraft.month);
+      setWeek(periodDraft.week);
+      setPerson('');
+      setEditing(undefined);
+      setSaveError('');
+    }
+    setPeriodDraft(null);
+  };
   const payoutRows = (report?.rows ?? []).filter(row => !row.direct);
   const people = new Map(payoutRows.filter(row => row.personKey).map(row => [row.personKey, row.name]));
   const rows = payoutRows.filter(row => !person || row.personKey === person);
@@ -181,13 +199,16 @@ export default function PersonnelPaymentsReport() {
 
   return <div className="space-y-4">
     <div className="flex flex-wrap items-end gap-3">
-      <label className="grid gap-1 text-xs font-medium text-gray-400">Месяц
-        <input type="month" value={month} disabled={saving} onChange={event => {
-          if (!/^\d{4}-\d{2}$/.test(event.target.value)) return;
-          setWeek(null);
-          setMonth(event.target.value);
-        }} className={control} />
-      </label>
+      <div className="grid gap-1">
+        <span className="text-xs font-medium text-gray-400">Период</span>
+        <button type="button" className={`${control} inline-flex items-center gap-2 text-left`} disabled={saving}
+          aria-label={`Период отчёта: ${periodLabel}`} aria-haspopup="dialog"
+          onClick={() => setPeriodDraft({ month, week })}>
+          <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0" />
+          <span>{periodLabel}</span>
+          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0" />
+        </button>
+      </div>
       <label className="grid gap-1 text-xs font-medium text-gray-400">Сотрудник
         <select value={person} disabled={saving} onChange={event => { setPerson(event.target.value); setEditing(undefined); }} className={control}>
           <option value="">Все сотрудники</option>
@@ -196,14 +217,28 @@ export default function PersonnelPaymentsReport() {
       </label>
       <button type="button" className={control} disabled={saving} onClick={() => setReload(value => value + 1)}>Обновить</button>
     </div>
-    <div role="group" aria-label="Период отчёта" className="flex flex-wrap gap-1.5">
-      <button type="button" className={`${control} ${week === null ? 'border-accent-600 text-accent-300' : ''}`}
-        disabled={saving} aria-pressed={week === null} onClick={() => { setWeek(null); setPerson(''); setEditing(undefined); setSaveError(''); }}>Весь месяц</button>
-      {weeks.map(({ start, end }, index) => <button key={start} type="button" className={`${control} ${week === index ? 'border-accent-600 text-accent-300' : ''}`}
-        disabled={saving} aria-pressed={week === index} onClick={() => { setWeek(index); setPerson(''); setEditing(undefined); setSaveError(''); }}>
-        {index + 1} неделя <span className="text-xs text-gray-400">{start === end ? end : `${start}–${end}`}</span>
-      </button>)}
-    </div>
+    {periodDraft && <PeoplePicker title="Период отчёта" closeLabel="Закрыть выбор периода" onClose={() => setPeriodDraft(null)}>
+      <form className="space-y-3" onSubmit={event => { event.preventDefault(); applyPeriod(); }}>
+        <label className="grid gap-1 text-xs font-medium text-gray-400">Месяц
+          <input type="month" value={periodDraft.month} className={`${control} min-w-0`} onChange={event => {
+            const value = event.target.value;
+            if (/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(value)) setPeriodDraft({ month: value, week: null });
+          }} />
+        </label>
+        <label className="grid gap-1 text-xs font-medium text-gray-400">Неделя
+          <select aria-label="Неделя" value={periodDraft.week ?? ''} className={control} onChange={event => {
+            const value = event.target.value;
+            setPeriodDraft({ ...periodDraft, week: value === '' ? null : Number(value) });
+          }}>
+            <option value="">Весь месяц</option>
+            {reportWeeks(periodDraft.month).map(({ start, end }, index) => <option key={start} value={index}>
+              {index + 1} неделя ({start === end ? end : `${start}–${end}`})
+            </option>)}
+          </select>
+        </label>
+        <button type="submit" className="min-h-11 w-full rounded-lg bg-accent-500 px-4 text-sm font-semibold text-gray-950 hover:bg-accent-400">Применить</button>
+      </form>
+    </PeoplePicker>}
 
     {error ? <p role="alert" className="rounded-lg border border-red-800 bg-gray-900 px-3 py-2 text-sm text-red-300">{error}</p> :
       !report ? <p role="status" className="text-sm text-gray-400">Загрузка отчёта…</p> : <>
