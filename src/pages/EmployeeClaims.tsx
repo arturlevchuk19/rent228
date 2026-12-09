@@ -5,7 +5,7 @@ import { AccountingWorkCorrections, PersonalAccountingWork } from '../components
 import { TripFields } from '../components/TripFields';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Receipt, X, Trash2, History, Settings, ChevronDown, Search } from 'lucide-react';
+import { Plus, Receipt, X, Trash2, History, Settings, ChevronDown, Search, Copy } from 'lucide-react';
 import { useAuth } from '../contexts/authContext';
 import { canAccess } from '../lib/roles';
 import { getErrorMessage } from '../lib/errors';
@@ -15,7 +15,7 @@ import { Calendar } from './Calendar';
 import { PeoplePicker } from '../components/PeoplePicker';
 import { ClaimPersonPicker } from '../components/ClaimPersonPicker';
 import { personWorkAmount, personWorkHours } from '../lib/eventPeople';
-import { dayNumber, eventOverlapsMonth } from '../lib/calendar';
+import { dateFromDay, dayNumber, eventOverlapsMonth } from '../lib/calendar';
 import { searchInputProps } from '../lib/searchInput';
 import { isHourlyClaimWork } from '../lib/installationWork';
 const input='min-h-11 w-full min-w-0 rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100 focus:border-accent-500';
@@ -26,7 +26,7 @@ const date=(value:string)=>new Date(value).toLocaleString('ru-RU',{timeZone:'Eur
 const eventLabel = (venue: string | null | undefined, name: string, eventDate: string) =>
   [venue?.trim() || name, dayNumber(eventDate) === null ? '' : eventDate.split('-').reverse().join('/')].filter(Boolean).join(' ');
 const lineNames:Record<ClaimKind,string>={warehouse:'Работа на складе',time:'Рабочее время',trip:'Поездка (водитель)',expense:'Хозрасход с чеком',allowance:'Расходы / другие выплаты'};
-type ClaimDraftLine = ClaimLine & { employeeReceipts?: Record<string, string> };
+type ClaimDraftLine = ClaimLine & { employeeReceipts?: Record<string, string>; copyDatePending?: boolean };
 type AccountingWork = ClaimAssignment & { warehouse?: boolean; note?: string };
 
 const accountingClaimKinds = [
@@ -292,9 +292,33 @@ function ClaimEditor({claim,initialKind,boot,manager,onClose,onSaved}:{claim:Emp
  const patch=(index:number,updates:Partial<ClaimDraftLine>)=>{setDirty(true);setLines(current=>current.map((line,i)=>i===index?{...line,...updates}:line));};
  const add=(kind:ClaimKind)=>{setDirty(true);setLines(current=>[...current,{kind,work_name:kind==='warehouse'?'Работа на складе':kind==='trip'?works.find(name=>/доставк/i.test(name)):kind==='time'?works.find(name=>!/доставк/i.test(name)):undefined,break_minutes:0,kilometers:'',description:'',amount:''}]);};
  const isFixed=(line:ClaimLine)=>line.kind==='time'&&!isHourlyClaimWork(line.work_name||'');
+ const duplicateWork = (index: number) => {
+   setDirty(true);
+   setLines(current => {
+     const copy = { ...current[index], id: undefined, copyDatePending: true };
+     return [...current.slice(0, index + 1), copy, ...current.slice(index + 1)];
+   });
+   requestAnimationFrame(() => dialog.current?.querySelector<HTMLInputElement>(`[data-claim-copy-date="${index + 1}"]`)?.focus());
+ };
+ const changeCopyDate = (index: number, line: ClaimDraftLine, date: string) => {
+   const { starts_at, ends_at } = line;
+   if (!starts_at || !ends_at) return;
+   const startDay = dayNumber(starts_at.slice(0, 10));
+   const endDay = dayNumber(ends_at.slice(0, 10));
+   const targetDay = dayNumber(date);
+   if (startDay === null || endDay === null || targetDay === null) return;
+   if (targetDay === startDay) { setError('Выберите дату, отличную от исходной'); return; }
+   setError('');
+   patch(index, {
+     starts_at: date + starts_at.slice(10),
+     ends_at: dateFromDay(targetDay + endDay - startDay).toISOString().slice(0, 10) + ends_at.slice(10),
+     copyDatePending: false,
+   });
+ };
+
  const estimate=(line:ClaimLine, employee = person)=>{const calculated=lineEstimate(line,employee,boot.settings,!editable||((manager||proposing)&&(isFixed(line)?line.calculation==='fixed':line.rate!==undefined)),fixedRates);return !editable&&line.amount!==undefined?{...calculated,amount:Number(line.amount),minutes:line.minutes??calculated.minutes}:calculated;};
  const recipients = manager && !claim ? selectedPeople : [person];
- const workTotal = sumClaimAmounts(recipients.flatMap(employee => lines.filter(line => ['time','trip','warehouse'].includes(line.kind)).map(line => estimate(line, employee).amount)));
+ const workTotal = sumClaimAmounts(recipients.flatMap(employee => lines.filter(line => !line.copyDatePending && ['time','trip','warehouse'].includes(line.kind)).map(line => estimate(line, employee).amount)));
  const expenseTotal = sumClaimAmounts(recipients.flatMap(employee => lines.filter(line => ['expense','allowance'].includes(line.kind)).map(line => estimate(line, employee).amount)));
  const perform=async(action:()=>Promise<unknown>)=>{if(busy)return;setBusy(true);setError('');try{await action();onSaved();}catch(caught){setError(getErrorMessage(caught));}finally{setBusy(false);}};
  const save = (submit: boolean) => void perform(async () => {
@@ -312,9 +336,10 @@ function ClaimEditor({claim,initialKind,boot,manager,onClose,onSaved}:{claim:Emp
    const payloads = recipients.flatMap(employee => {
      const id = employee?.id ?? '';
      if (savedPeople.current.has(id)) return [];
-     const employeeLines = lines.map(({ employeeReceipts, ...line }) => ({
-       ...line, receipt_path: manager && !claim ? employeeReceipts?.[id] : line.receipt_path,
-     }));
+     const employeeLines = lines.map(({ employeeReceipts, copyDatePending, ...line }) => {
+       if (copyDatePending) throw Error('Выберите другую дату для каждой копии работы');
+       return { ...line, receipt_path: manager && !claim ? employeeReceipts?.[id] : line.receipt_path };
+     });
      for (const line of employeeLines) {
        const invalid = claimLineError(line);
        if (invalid) throw Error(isBatch && employee ? `${employee.full_name}: ${invalid}` : invalid);
@@ -395,10 +420,18 @@ function ClaimEditor({claim,initialKind,boot,manager,onClose,onSaved}:{claim:Emp
    {lines.some(line=>line.kind==='warehouse')&&<p className="text-xs text-gray-400">Работа на складе подаётся отдельно от мероприятий. Укажите время и выполненную работу; сумма рассчитывается по ставке сотрудника за работу на складе.</p>}
    {expired && !manager && <p className="text-sm text-accent-300">Мероприятие вне периода подачи заявок. Обратитесь в бухгалтерию.</p>}
    {loadingWorks&&<p role="status" className="text-xs text-gray-400">Загрузка работ мероприятия…</p>}
-   <div className="space-y-3">{lines.map((line,index)=>{const calc=estimate(line);return <fieldset key={index} disabled={!editable||busy} className="min-w-0 space-y-3 rounded-xl border border-gray-700 p-3">
+   <div className="space-y-3">{lines.map((line,index)=>{
+    const calc=estimate(line);
+    const canDuplicate = manager && !claim && savedCount === 0 && !line.copyDatePending &&
+      (line.kind === 'warehouse' || (line.kind === 'time' && Boolean(line.work_name) && !isFixed(line)));
+    return <fieldset key={index} disabled={!editable||busy} className="min-w-0 space-y-3 rounded-xl border border-gray-700 p-3">
     <div className="flex items-center justify-between"><h3 className="font-semibold">{index+1}. {lineNames[line.kind]}</h3>{editable&&!proposing&&((initialKind!=='expense'&&initialKind!=='allowance')||lines.length>1)&&<button type="button" aria-label={`Удалить позицию ${index+1}`} onClick={()=>{setLines(current=>current.filter((_,i)=>i!==index));setDirty(true);}} className="flex h-11 w-11 items-center justify-center rounded-lg text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4"/></button>}</div>
-    {(line.kind==='time'||line.kind==='trip')&&<label className="block space-y-1 text-xs text-gray-400">Работа<select aria-label={`Работа позиции ${index+1}`} disabled={proposing} value={line.work_name||''} onChange={event=>patch(index,{work_name:event.target.value,kind:/доставк/i.test(event.target.value)?'trip':'time',rate:undefined,amount:undefined,calculation:undefined})} className={input}><option value="">Выберите работу</option>{line.work_name&&!works.includes(line.work_name)&&<option>{line.work_name}</option>}{works.map(name=><option key={name}>{name}</option>)}</select></label>}
-    {(line.kind==='time'||line.kind==='warehouse')&&<><div className="grid min-w-0 gap-3 sm:grid-cols-2"><label className="block min-w-0 space-y-1 text-xs text-gray-400">С<input aria-label={`Начало работы ${index+1}`} type="datetime-local" value={line.starts_at||''} onChange={event=>patch(index,{starts_at:event.target.value})} className={input}/></label><label className="block min-w-0 space-y-1 text-xs text-gray-400">По<input aria-label={`Окончание работы ${index+1}`} type="datetime-local" value={line.ends_at||''} onChange={event=>patch(index,{ends_at:event.target.value})} className={input}/></label></div></>}
+    {(line.kind==='time'||line.kind==='trip')&&<label className="block space-y-1 text-xs text-gray-400">Работа<select aria-label={`Работа позиции ${index+1}`} disabled={proposing || line.copyDatePending} value={line.work_name||''} onChange={event=>patch(index,{work_name:event.target.value,kind:/доставк/i.test(event.target.value)?'trip':'time',rate:undefined,amount:undefined,calculation:undefined})} className={input}><option value="">Выберите работу</option>{line.work_name&&!works.includes(line.work_name)&&<option>{line.work_name}</option>}{works.map(name=><option key={name}>{name}</option>)}</select></label>}
+    {line.copyDatePending && <label className="block space-y-1 text-xs text-gray-400">Дата копии работы
+      <input type="date" aria-label={`Дата копии работы ${index + 1}`} data-claim-copy-date={index}
+        value="" max={today} onChange={event => changeCopyDate(index, line, event.target.value)} className={input} />
+    </label>}
+    {(line.kind==='time'||line.kind==='warehouse')&&<><div className="grid min-w-0 gap-3 sm:grid-cols-2"><label className="block min-w-0 space-y-1 text-xs text-gray-400">С<input aria-label={`Начало работы ${index+1}`} type="datetime-local" disabled={line.copyDatePending} value={line.starts_at||''} onChange={event=>patch(index,{starts_at:event.target.value})} className={input}/></label><label className="block min-w-0 space-y-1 text-xs text-gray-400">По<input aria-label={`Окончание работы ${index+1}`} type="datetime-local" disabled={line.copyDatePending} value={line.ends_at||''} onChange={event=>patch(index,{ends_at:event.target.value})} className={input}/></label></div></>}
     {line.kind==='warehouse'&&<label className="block space-y-1 text-xs text-gray-400">Выполненная работа<textarea aria-label={`Выполненная работа на складе ${index+1}`} required maxLength={2000} value={line.description||''} onChange={event=>patch(index,{description:event.target.value})} className={input}/></label>}
     {line.kind==='trip'&&proposing&&<label className="block text-xs text-gray-400">Километраж, км<input className={input} type="number" min="0.01" step="any" value={line.kilometers??''} onChange={event=>patch(index,{kilometers:event.target.value})} /></label>}
     {line.kind==='trip'&&!proposing&&<TripFields value={line} kilometersLabel={`Километраж позиции ${index+1}`} inputClass={input} onChange={updates=>patch(index,{...updates,...('kilometers' in updates?{}:{rate:undefined})})}/>}
@@ -413,6 +446,10 @@ function ClaimEditor({claim,initialKind,boot,manager,onClose,onSaved}:{claim:Emp
         <span>{employee.full_name}</span><strong>{money(estimate(line, employee).amount)} BYN</strong>
       </li>)}
     </ul> : <p className="text-right text-sm tabular-nums text-gray-100">{(line.kind==='time'||line.kind==='warehouse')?`${Math.floor(Math.max(0,calc.minutes)/60)} ч ${Math.round(Math.max(0,calc.minutes)%60)} мин${isFixed(line)?(manager?` · ${money(calc.rate)} BYN/час · фиксированно `:' · за работу '):` × ${money(calc.rate)} BYN/час = `}`:line.kind==='trip'?manager?`${line.kilometers||0} км × ${money(calc.rate)} BYN/км = `:`${line.kilometers||0} км · Итого `:''}<strong>{money(calc.amount)} BYN</strong></p>}
+    {canDuplicate && <button type="button" className={`${secondary} inline-flex items-center gap-2`}
+      disabled={!line.starts_at || !line.ends_at || line.ends_at <= line.starts_at} onClick={() => duplicateWork(index)}>
+      <Copy aria-hidden="true" className="h-4 w-4" />Дублировать на другую дату
+    </button>}
    </fieldset>;})}</div>
    {editable&&!proposing&&initialKind!=='expense'&&initialKind!=='allowance'&&<div className="flex flex-wrap gap-2">{initialKind!=='time'&&<button type="button" disabled={busy||Boolean(eventId)} title={eventId?'Склад подаётся без мероприятия':undefined} className={secondary} onClick={()=>add('warehouse')}>Склад</button>}{initialKind!=='warehouse'&&<><button type="button" disabled={busy||!eventId||loadingWorks} className={secondary} onClick={()=>add('time')}>+ Работа</button><button type="button" disabled={busy||!eventId||!works.some(name=>/доставк/i.test(name))} className={secondary} onClick={()=>add('trip')}>+ Поездка</button></>}</div>}
    {(manager||claim?.review_note)&&<label className="block space-y-1 text-sm text-gray-300">Комментарий бухгалтера<textarea aria-label="Комментарий бухгалтера" disabled={!manager||busy||claim?.state==='paid'} value={note} onChange={event=>setNote(event.target.value)} placeholder="Причина исправления, отклонения или подтверждение проведённой выплаты" className={input}/></label>}
