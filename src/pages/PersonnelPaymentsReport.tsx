@@ -12,6 +12,7 @@ import { supabase } from '../lib/supabase';
 type ReportColumn = { key: string; name: string; date?: string };
 
 const money = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const profitLabel = (balance: number | null) => `Прибыль: ${balance === null ? '—' : `${money.format(balance)} BYN`}`;
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const cell = 'border-r border-gray-800 px-3 py-2 text-left last:border-r-0';
 const numericCell = cell + ' text-right tabular-nums whitespace-nowrap';
@@ -68,7 +69,7 @@ export default function PersonnelPaymentsReport() {
     byPerson.set(key, entries);
   }
   const warehouseDates = [...new Set(rows.filter(row => row.warehouse && !row.eventId).map(row => row.workDate || row.date))].sort();
-  const groups = (report?.events ?? []).map(({ event, metrics }) => {
+  const groups = (report?.events ?? []).map(({ event, metrics, balance }) => {
     const work = new Map<string, string>();
     const eventRows = rows.filter(row => row.eventId === event.id && !row.expense);
     for (const metric of metrics) {
@@ -90,7 +91,7 @@ export default function PersonnelPaymentsReport() {
       const dates = [...new Set(matches.map(row => row.workDate ?? ''))].sort();
       return dates.length > 1 ? dates.map(date => ({ key, name, date })) : [{ key, name, date: undefined }];
     });
-    return { event, columns };
+    return { event, columns, balance };
   });
   const hasStandalone = rows.some(row => !row.eventId && !row.warehouse);
   const orderedPeople = [...byPerson].sort((a, b) => a[1][0].name.localeCompare(b[1][0].name, 'ru'));
@@ -223,13 +224,14 @@ export default function PersonnelPaymentsReport() {
                 <tr>
                   <th rowSpan={2} scope="col" className={frozen + ' bg-[#efefef]'}>Сотрудник</th>
                   {warehouseDates.length > 0 && <th colSpan={warehouseDates.length} scope="colgroup" className={sheetCell + ' bg-[#fff2cc] text-center'}>Склад</th>}
-                  {groups.map(({ event, columns }) => {
+                  {groups.map(({ event, columns, balance }) => {
                     const budget = reportBudget(event);
                     const bank = (budget?.settings.budget_payment_mode ?? event.settings.budget_payment_mode) === 'byn_noncash';
                     return <th key={event.id} colSpan={columns.length + 2} scope="colgroup"
                       className={sheetCell + (bank ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
                       {shortDate(event.event_date)}
                       {event.venue && <span className="block font-normal">{event.venue}</span>}
+                      <span className={`block font-medium ${balance !== null && balance < 0 ? 'text-red-700' : ''}`}>{profitLabel(balance)}</span>
                     </th>;
                   })}
                   {hasStandalone && <th rowSpan={2} scope="col" className={sheetCell + ' bg-[#f4cccc]'}>Без мероприятия</th>}
@@ -279,23 +281,31 @@ export default function PersonnelPaymentsReport() {
               {['Мероприятие', 'Работа', 'По смете', 'Затраты', 'Остаток'].map((label, index) =>
                 <th key={label} scope="col" className={index >= 2 ? numericCell : cell}>{label}</th>)}
             </tr></thead>
-            {report.events.map(({ event, revenue, cost, balance, metrics }) => <tbody key={event.id} className="border-b border-gray-800 last:border-b-0">
-              <tr className="bg-gray-800/50 font-semibold">
-                <th scope="row" className={cell}>
-                  {event.event_date.split('-').reverse().join('.')}
-                  {event.venue && <span className="block font-normal">{event.venue}</span>}
-                </th>
-                <td className={cell}>Итого</td><td className={numericCell}>{revenue === null ? '—' : money.format(revenue)}</td><td className={numericCell}>{money.format(cost)}</td>
-                <td className={numericCell + (balance === null ? '' : balance < 0 ? ' text-red-400' : ' text-green-400')}>{balance === null ? '—' : money.format(balance)}</td>
-              </tr>
-              {metrics.map(metric => <tr key={metric.name}>
-                <td className={cell}></td><td className={cell + ' capitalize'}>{metric.name}</td><td className={numericCell}>{money.format(metric.budget)}</td>
-                <td className={numericCell}>{money.format(metric.cost)}</td><td className={numericCell}>{money.format(metric.budget - metric.cost)}</td>
-              </tr>)}
-            </tbody>)}
+            {report.events.map(({ event, balance, metrics }) => {
+              const workBudget = sumClaimAmounts(metrics.map(metric => metric.budget));
+              const workCost = sumClaimAmounts(metrics.map(metric => metric.cost));
+              const workBalance = sumClaimAmounts([workBudget, -workCost]);
+              return <tbody key={event.id} className="border-b border-gray-800 last:border-b-0">
+                <tr className="bg-gray-800/50 font-semibold">
+                  <th scope="row" className={cell}>
+                    {event.event_date.split('-').reverse().join('.')}
+                    {event.venue && <span className="block font-normal">{event.venue}</span>}
+                    <span className={`block text-xs ${balance === null ? 'text-gray-400' : balance < 0 ? 'text-red-400' : 'text-green-400'}`}>{profitLabel(balance)}</span>
+                  </th>
+                  <td className={cell}>Итого по работам</td>
+                  <td className={numericCell}>{money.format(workBudget)}</td>
+                  <td className={numericCell}>{money.format(workCost)}</td>
+                  <td className={numericCell}>{money.format(workBalance)}</td>
+                </tr>
+                {metrics.map(metric => <tr key={metric.name}>
+                  <td className={cell}></td><td className={cell + ' capitalize'}>{metric.name}</td><td className={numericCell}>{money.format(metric.budget)}</td>
+                  <td className={numericCell}>{money.format(metric.cost)}</td><td className={numericCell}>{money.format(metric.budget - metric.cost)}</td>
+                </tr>)}
+              </tbody>;
+            })}
           </table></div> : <p className="px-3 py-4 text-sm text-gray-400">За выбранный период мероприятий нет.</p>}
         </section>
-        <p className="text-xs leading-relaxed text-gray-400">Мероприятие относится к периоду по дате начала. Итог — сумма по выбранной в бухгалтерии смете за вычетом учтённых затрат. Хозрасходы учитываются в затратах мероприятия и исключаются из выплат сотрудникам.</p>
+        <p className="text-xs leading-relaxed text-gray-400">Мероприятие относится к периоду по дате начала. Прибыль — сумма по выбранной в бухгалтерии смете за вычетом всех учтённых затрат мероприятия. Хозрасходы учитываются в затратах мероприятия и исключаются из выплат сотрудникам.</p>
       </>}
     <details className="rounded-xl border border-gray-800 bg-gray-900" onToggle={event => setHistory(event.currentTarget.open)}>
       <summary className="cursor-pointer px-3 py-3 text-sm font-medium">История выплат</summary>
