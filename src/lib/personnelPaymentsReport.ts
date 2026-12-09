@@ -31,6 +31,9 @@ export interface PayoutRow {
   work: string;
   amount: number;
   hours?: number;
+  kilometers?: number;
+  ownCar?: boolean;
+  vehicle?: string;
   days?: number;
   warehouse?: boolean;
   workDate?: string;
@@ -154,6 +157,7 @@ export function buildPersonnelReport({ events, claims }: PersonnelReportData, ra
         amount: amount(line.amount), payment: !expense && mode === 'byn_noncash' ? 'bank' : 'cash',
         paid: claim.state === 'paid', expense, direct: line.kind === 'expense',
         warehouse: line.kind === 'warehouse', workDate: workDay(line.starts_at),
+        ...(line.kind === 'trip' ? { kilometers: amount(line.kilometers), ownCar: line.own_car } : {}),
         ...(line.minutes ? { hours: line.minutes / 60, rate: String(line.rate ?? '') } : {}),
       }];
     });
@@ -185,7 +189,7 @@ export function buildPersonnelReport({ events, claims }: PersonnelReportData, ra
         id: `person:${person.id}`, eventId: event.id, date: event.event_date, personKey: person.personnel_id || person.name,
         name: person.name, work: person.work_name || 'Работа', amount: personWorkAmount(person),
         payment, paid: false, direct: false, expense: false, assignment: person, workDate: workDay(person.starts_at),
-        ...(person.trip ? {} : {
+        ...(person.trip ? { kilometers: amount(person.trip.kilometers), ownCar: person.trip.own_car } : {
           ...(person.days === undefined ? { hours: personWorkHours(person) } : { days: personWorkQuantity(person) }),
           rate: person.rate,
         }),
@@ -193,14 +197,14 @@ export function buildPersonnelReport({ events, claims }: PersonnelReportData, ra
     });
     for (const trip of project.transport) {
       const work = trip.journey?.work_name || 'Доставка';
-      const add = (id: string, name: string, cost: number, index: string) => rows.push({
+      const add = (id: string, name: string, cost: number, index: string, details: Pick<PayoutRow, 'vehicle' | 'kilometers'>) => rows.push({
         id: `transport:${trip.id}:${index}`, eventId: event.id, date: event.event_date, personKey: id,
-        name, work, amount: cost, payment, paid: false, expense: false, direct: false,
+        name, work, amount: cost, payment, paid: false, expense: false, direct: false, ...details,
       });
       const owner = trip.journey?.owner;
       const vehicleCost = vehiclePayout(trip);
-      if (owner || vehicleCost) add(owner?.id || '', owner?.name || trip.vehicle, vehicleCost, 'owner');
-      journeyDrivers(trip.journey).forEach((driver, index) => add(driver.id, driver.name, driverMileagePayout(driver.kilometers), String(index)));
+      if (owner || vehicleCost) add(owner?.id || '', owner?.name || trip.vehicle, vehicleCost, 'owner', { vehicle: trip.vehicle, kilometers: trip.journey?.kilometers });
+      journeyDrivers(trip.journey).forEach((driver, index) => add(driver.id, driver.name, driverMileagePayout(driver.kilometers), String(index), { kilometers: driver.kilometers }));
     }
     rows.push(...related.flatMap(claim => claimRows(claim, event, matchedLines.get(claim.id))));
     const totals = budgetReport(event);

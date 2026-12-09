@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { CalendarDays, Check, ChevronDown, Pencil, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, Download, Pencil, X } from 'lucide-react';
 import { PeoplePicker } from '../components/PeoplePicker';
 import { PersonnelPaymentsHistory } from '../components/PersonnelPaymentsHistory';
 import { useAuth } from '../contexts/authContext';
 import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
+import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
 import { buildPersonnelReport, rateForReportAmount, reportWeeks, reportWorkKey, reportBudget, type PayoutRow, type PersonnelReportData, type ReportEvent } from '../lib/personnelPaymentsReport';
 import { installationSubworks, installationWorkName, isInstallationGroupWork } from '../lib/installationWork';
@@ -42,6 +43,9 @@ export default function PersonnelPaymentsReport() {
   const savingRef = useRef(false);
   const [saveError, setSaveError] = useState('');
   const [history, setHistory] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   useEffect(() => {
     let current = true;
@@ -75,6 +79,21 @@ export default function PersonnelPaymentsReport() {
     }
     setPeriodDraft(null);
   };
+  const download = async (format: PaymentsExportFormat) => {
+    if (!report || exporting) return;
+    setExporting(true);
+    setExportError('');
+    try {
+      const { downloadPersonnelPaymentsReport } = await import('../lib/personnelPaymentsExport');
+      await downloadPersonnelPaymentsReport(format, report, periodLabel, person, people.get(person));
+      setExportOpen(false);
+    } catch (caught) {
+      setExportError(getErrorMessage(caught));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const payoutRows = (report?.rows ?? []).filter(row => !row.direct);
   const people = new Map(payoutRows.filter(row => row.personKey).map(row => [row.personKey, row.name]));
   const rows = payoutRows.filter(row => !person || row.personKey === person);
@@ -216,7 +235,21 @@ export default function PersonnelPaymentsReport() {
         </select>
       </label>
       <button type="button" className={control} disabled={saving} onClick={() => setReload(value => value + 1)}>Обновить</button>
+      <button type="button" disabled={!report || saving} aria-haspopup="dialog"
+        className={`${control} inline-flex items-center gap-2 disabled:opacity-50`}
+        onClick={() => { setExportError(''); setExportOpen(true); }}>
+        <Download aria-hidden="true" className="h-4 w-4" />Скачать отчёт
+      </button>
     </div>
+    {exportOpen && <PeoplePicker title="Скачать отчёт" closeLabel="Закрыть выбор формата"
+      onClose={() => { if (!exporting) setExportOpen(false); }}>
+      <div className="grid gap-2">
+        <button type="button" disabled={exporting} onClick={() => void download('pdf')} className={control}>PDF</button>
+        <button type="button" disabled={exporting} onClick={() => void download('docx')} className={control}>Word (.docx)</button>
+        {exporting && <p role="status" className="text-sm text-gray-400">Готовим отчёт…</p>}
+        {exportError && <p role="alert" className="text-sm text-red-300">{exportError}</p>}
+      </div>
+    </PeoplePicker>}
     {periodDraft && <PeoplePicker title="Период отчёта" closeLabel="Закрыть выбор периода" onClose={() => setPeriodDraft(null)}>
       <form className="space-y-3" onSubmit={event => { event.preventDefault(); applyPeriod(); }}>
         <label className="grid gap-1 text-xs font-medium text-gray-400">Месяц
