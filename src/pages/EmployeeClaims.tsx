@@ -3,7 +3,7 @@ import { AccountingEventEditor } from '../components/AccountingEventEditor';
 import { accountingMonth, AccountingExpenseGroups } from '../components/AccountingExpenseGroups';
 import { AccountingWorkCorrections, PersonalAccountingWork } from '../components/AccountingWorkCorrections';
 import { TripFields } from '../components/TripFields';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Receipt, X, Trash2, History, Settings, ChevronDown, Search, Copy } from 'lucide-react';
 import { useAuth } from '../contexts/authContext';
@@ -252,19 +252,27 @@ function AssignmentRows({ assignments, showEmployee = false }: {
   })}</ul>;
 }
 
+type ClaimEditorHandle = { prepareSave: (submit: boolean) => () => Promise<void> };
+
 function AccountingClaimForms({ kind, boot, onClose, onSaved }: {
   kind: ClaimKind; boot: ClaimBootstrap; onClose: () => void; onSaved: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const nextId = useRef(2);
   const [forms, setForms] = useState([1]);
+  const editors = useRef(new Map<number, ClaimEditorHandle>());
+  const saving = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [savedCount, setSavedCount] = useState(0);
+  const [saveMode, setSaveMode] = useState<boolean | null>(null);
   useEffect(() => {
     const node = dialog.current;
     node?.showModal();
     return () => { node?.close(); };
   }, []);
   const close = () => {
-    if (dialog.current?.querySelector('[data-claim-busy="true"]')) return;
+    if (saving.current || dialog.current?.querySelector('[data-claim-busy="true"]')) return;
     if (dialog.current?.querySelector('[data-claim-dirty="true"]') &&
         !window.confirm('Закрыть без сохранения оставшихся изменений?')) return;
     onClose();
@@ -277,6 +285,48 @@ function AccountingClaimForms({ kind, boot, onClose, onSaved }: {
     requestAnimationFrame(() => dialog.current?.querySelector<HTMLHeadingElement>(`[data-claim-heading="${id}"]`)?.focus());
   };
 
+  const saveAll = async (submit: boolean) => {
+    if (saving.current || (saveMode !== null && saveMode !== submit)) return;
+    if (dialog.current?.querySelector('[data-claim-busy="true"]')) {
+      setError('Дождитесь загрузки чека и повторите отправку.');
+      return;
+    }
+    const jobs: { id: number; save: () => Promise<void> }[] = [];
+    let currentId = forms[0];
+    setError('');
+    try {
+      for (const id of forms) {
+        currentId = id;
+        const editor = editors.current.get(id);
+        if (!editor) throw Error('Форма ещё загружается');
+        jobs.push({ id, save: editor.prepareSave(submit) });
+      }
+    } catch (caught) {
+      setError(`Заявка ${currentId}: ${getErrorMessage(caught)}`);
+      dialog.current?.querySelector<HTMLHeadingElement>(`[data-claim-heading="${currentId}"]`)?.focus();
+      return;
+    }
+
+    saving.current = true;
+    setBusy(true);
+    setSaveMode(submit);
+    try {
+      for (const { id, save } of jobs) {
+        currentId = id;
+        await save();
+        setSavedCount(count => count + 1);
+        remove(id);
+      }
+    } catch (caught) {
+      setError(`Заявка ${currentId}: ${getErrorMessage(caught)}`);
+      requestAnimationFrame(() => dialog.current?.querySelector<HTMLHeadingElement>(`[data-claim-heading="${currentId}"]`)?.focus());
+    } finally {
+      saving.current = false;
+      setBusy(false);
+      onSaved();
+    }
+  };
+
   return createPortal(<dialog ref={dialog} aria-labelledby="accounting-claim-forms-title"
     onCancel={event => { event.preventDefault(); close(); }}
     className="m-auto max-h-[94dvh] w-[calc(100%_-_1rem)] max-w-4xl overflow-hidden rounded-2xl border border-gray-700 bg-gray-900 p-0 text-gray-100 backdrop:bg-black/70">
@@ -286,21 +336,35 @@ function AccountingClaimForms({ kind, boot, onClose, onSaved }: {
           <h2 id="accounting-claim-forms-title" className="text-lg font-semibold">{accountingClaimKinds.find(([value]) => value === kind)?.[1]}</h2>
           <p className="text-xs text-gray-400">Расчёт в BYN. Время — по Минску.</p>
         </div>
-        <button type="button" aria-label="Закрыть окно заявок" onClick={close} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-gray-800"><X className="h-5 w-5" /></button>
+        <button type="button" aria-label="Закрыть окно заявок" disabled={busy} onClick={close} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-gray-800"><X className="h-5 w-5" /></button>
       </header>
-      <div className="min-h-0 space-y-4 overflow-y-auto p-3 sm:p-4">
-        {forms.map(id => <ClaimEditor key={id} claim={null} initialKind={kind} boot={boot} manager
-          inlineId={id} onRepeat={() => repeat(id)} onClose={() => remove(id)}
-          onSaved={() => { onSaved(); remove(id); }} />)}
+      <div className="min-h-0 overflow-y-auto p-3 sm:p-4">
+        <fieldset disabled={busy} className="min-w-0 space-y-4">
+          {forms.map(id => <ClaimEditor key={id} ref={editor => {
+            if (editor) editors.current.set(id, editor);
+            else editors.current.delete(id);
+          }} claim={null} initialKind={kind} boot={boot} manager
+            inlineId={id} onRepeat={() => repeat(id)} onClose={() => remove(id)} onSaved={() => remove(id)} />)}
+        </fieldset>
       </div>
+      <footer className="shrink-0 space-y-2 border-t border-gray-800 p-3 sm:p-4">
+        {savedCount > 0 && <p role="status" className="text-sm text-gray-300">Сохранено форм: {savedCount}. Осталось: {forms.length}.</p>}
+        {error && <p role="alert" className="break-words text-sm text-red-300">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" disabled={busy || !forms.length || saveMode === true} className={secondary}
+            onClick={() => void saveAll(false)}>Сохранить все черновики</button>
+          <button type="button" disabled={busy || !forms.length || saveMode === false} className={primary}
+            onClick={() => void saveAll(true)}>{busy && saveMode ? 'Отправляем…' : 'Отправить все заявки'}</button>
+        </div>
+      </footer>
     </div>
   </dialog>, document.body);
 }
 
-function ClaimEditor({ claim, initialKind, boot, manager, onClose, onSaved, inlineId, onRepeat }: {
+const ClaimEditor = forwardRef<ClaimEditorHandle, {
  claim: EmployeeClaim | null; initialKind?: ClaimKind; boot: ClaimBootstrap; manager: boolean;
  onClose: () => void; onSaved: () => void; inlineId?: number; onRepeat?: () => void;
-}) {
+}>(function ClaimEditor({ claim, initialKind, boot, manager, onClose, onSaved, inlineId, onRepeat }, ref) {
  const {user}=useAuth();const dialog=useRef<HTMLDialogElement>(null);const requestIds = useRef(new Map<string, string>());
  const savedPeople = useRef(new Set<string>());
  const batchSubmit = useRef<boolean | null>(null);
@@ -349,15 +413,9 @@ function ClaimEditor({ claim, initialKind, boot, manager, onClose, onSaved, inli
  const workTotal = sumClaimAmounts(recipients.flatMap(employee => lines.filter(line => ['time','trip','warehouse'].includes(line.kind)).map(line => estimate(line, employee).amount)));
  const expenseTotal = sumClaimAmounts(recipients.flatMap(employee => lines.filter(line => ['expense','allowance'].includes(line.kind)).map(line => estimate(line, employee).amount)));
  const perform=async(action:()=>Promise<unknown>)=>{if(busy)return;setBusy(true);setError('');try{await action();onSaved();}catch(caught){setError(getErrorMessage(caught));}finally{setBusy(false);}};
- const save = (submit: boolean) => void perform(async () => {
-   if (proposing && claim) {
-     for (const line of lines) {
-       const invalid = claimLineError(line);
-       if (invalid) throw Error(invalid);
-     }
-     await submitClaimCorrection(claim, lines);
-     return;
-   }
+ const prepareSave = (submit: boolean) => {
+   if (busy) throw Error('Дождитесь завершения загрузки');
+   if (loadingWorks) throw Error('Дождитесь загрузки работ мероприятия');
    if (batchSubmit.current !== null && batchSubmit.current !== submit) throw Error('Завершите сохранение оставшихся заявок в том же режиме.');
    if (!person || !recipients.length) throw Error('Выберите сотрудника');
    if (!lines.length) throw Error('Добавьте работу, поездку или расход');
@@ -376,23 +434,37 @@ function ClaimEditor({ claim, initialKind, boot, manager, onClose, onSaved, inli
      }
      return [{ employee, id, employeeLines }];
    });
-   for (const { employee, id, employeeLines } of payloads) {
-     const requestId = requestIds.current.get(id) ?? crypto.randomUUID();
-     requestIds.current.set(id, requestId);
-     try {
-       await saveClaim(claim, eventId, employeeLines, submit, manager ? id : undefined, note, requestId);
-     } catch (caught) {
-       const saved = claim ? null : await findClaimById(requestId).catch(() => null);
-       if (!saved || saved.personnel_id !== id || saved.state !== (submit ? 'submitted' : 'draft')) {
-         throw Error(isBatch && employee ? `${employee.full_name}: ${getErrorMessage(caught)}` : getErrorMessage(caught));
+   return async () => {
+     for (const { employee, id, employeeLines } of payloads) {
+       const requestId = requestIds.current.get(id) ?? crypto.randomUUID();
+       requestIds.current.set(id, requestId);
+       try {
+         await saveClaim(claim, eventId, employeeLines, submit, manager ? id : undefined, note, requestId);
+       } catch (caught) {
+         const saved = claim ? null : await findClaimById(requestId).catch(() => null);
+         if (!saved || saved.personnel_id !== id || saved.state !== (submit ? 'submitted' : 'draft')) {
+           throw Error(isBatch && employee ? `${employee.full_name}: ${getErrorMessage(caught)}` : getErrorMessage(caught));
+         }
+       }
+       if (isBatch) {
+         batchSubmit.current = submit;
+         savedPeople.current.add(id);
+         setSavedCount(savedPeople.current.size);
        }
      }
-     if (isBatch) {
-       batchSubmit.current = submit;
-       savedPeople.current.add(id);
-       setSavedCount(savedPeople.current.size);
+   };
+ };
+ useImperativeHandle(ref, () => ({ prepareSave }));
+ const save = (submit: boolean) => void perform(async () => {
+   if (proposing && claim) {
+     for (const line of lines) {
+       const invalid = claimLineError(line);
+       if (invalid) throw Error(invalid);
      }
+     await submitClaimCorrection(claim, lines);
+     return;
    }
+   await prepareSave(submit)();
  });
  const receipt = async (index: number, file: File, employee?: ClaimPerson) => {
    if (busy) return;
@@ -476,7 +548,7 @@ function ClaimEditor({ claim, initialKind, boot, manager, onClose, onSaved, inli
    <button type="button" disabled={busy} className={secondary} onClick={close}>{inlineId ? 'Убрать форму' : 'Закрыть'}</button>
    {mayPropose && !proposing && <button type="button" className={primary} onClick={() => setProposing(true)}>Предложить правку</button>}
    {proposing && <button type="button" disabled={busy || !dirty} className={primary} onClick={() => save(true)}>Отправить правку на проверку</button>}
-   {editable&&!proposing&&<><button type="button" disabled={busy || (manager && !person) || batchSubmit.current === true} className={secondary} onClick={()=>save(false)}>Сохранить черновик</button><button type="button" disabled={busy || (manager && !person) || batchSubmit.current === false} className={primary} onClick={()=>save(true)}>{manager&&claim?'Сохранить исправления':lines.some(line=>line.kind==='warehouse')?'Сохранить работу':'Отправить на проверку'}</button></>}
+   {!inlineId&&editable&&!proposing&&<><button type="button" disabled={busy || (manager && !person) || batchSubmit.current === true} className={secondary} onClick={()=>save(false)}>Сохранить черновик</button><button type="button" disabled={busy || (manager && !person) || batchSubmit.current === false} className={primary} onClick={()=>save(true)}>{manager&&claim?'Сохранить исправления':lines.some(line=>line.kind==='warehouse')?'Сохранить работу':'Отправить на проверку'}</button></>}
    {!manager&&ownClaim&&claim&&['submitted','rejected'].includes(claim.state)&&!expired&&<button type="button" className={secondary} disabled={busy} onClick={()=>void perform(()=>reviewClaim(claim,'withdraw'))}>Вернуть в черновик</button>}
    {manager&&claim&&<>{claim.state==='submitted'&&<button type="button" disabled={busy||dirty} className={primary} onClick={()=>void perform(()=>reviewClaim(claim,'approve',note))}>Утвердить</button>}{['submitted','approved'].includes(claim.state)&&<><button type="button" disabled={busy||dirty} className={secondary} onClick={()=>void perform(()=>reviewClaim(claim,'return',note))}>На исправление</button><button type="button" disabled={busy||dirty} className={secondary} onClick={()=>void perform(()=>reviewClaim(claim,'reject',note))}>Отклонить</button></>}{claim.state==='approved'&&<button type="button" disabled={busy||dirty} className={primary} onClick={()=>void perform(()=>reviewClaim(claim,'pay',note.trim() || 'Выплата подтверждена бухгалтером'))}>Отметить выплату</button>}</>}
   </div></footer>
@@ -501,7 +573,7 @@ function ClaimEditor({ claim, initialKind, boot, manager, onClose, onSaved, inli
   <header className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-800 p-4"><div><h2 id="claim-title" className="text-lg font-semibold">{claim?`Заявка · ${CLAIM_STATES[claim.state]}`:(accountingClaimKinds.find(([kind]) => kind === initialKind)?.[1] ?? 'Подать данные')}</h2><p className="text-xs text-gray-400">Расчёт в BYN. Время — по Минску.</p></div><button type="button" disabled={busy} aria-label="Закрыть заявку" onClick={close} className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-gray-800"><X className="h-5 w-5"/></button></header>
   {contents}
  </div></dialog>,document.body);
-}
+});
 function RatesDialog({rates,onClose,onSaved}:{rates:ClaimRates;onClose:()=>void;onSaved:()=>void;}){
  const dialog=useRef<HTMLDialogElement>(null);const [draft,setDraft]=useState({driver_rate:String(rates.driver_rate),car_rate:String(rates.car_rate),fuel_rate:String(rates.fuel_rate)}),[busy,setBusy]=useState(false),[error,setError]=useState('');useEffect(()=>{const node=dialog.current;node?.showModal();return()=>{node?.close();};},[]);
  return createPortal(<dialog ref={dialog} aria-label="Тарифы поездок" onCancel={onClose} className="m-auto w-[calc(100%_-_2rem)] max-w-md rounded-2xl border border-gray-700 bg-gray-900 p-5 text-gray-100 backdrop:bg-black/70"><h2 className="mb-4 text-lg font-semibold">Тарифы будущих поездок</h2><p className="mb-4 text-sm text-gray-400">Утверждённые заявки сохраняют свои тарифы.</p>{error&&<p role="alert" className="text-sm text-red-300">{error}</p>}{([['driver_rate','Водитель'],['car_rate','Своя машина'],['fuel_rate','Своё топливо']] as const).map(([key,label])=><label key={key} className="mb-3 block space-y-1 text-sm text-gray-300">{label}, BYN/км<input type="number" min="0" step="0.01" value={draft[key]} onChange={event=>setDraft({...draft,[key]:event.target.value})} className={input}/></label>)}<div className="mt-4 flex justify-end gap-2"><button type="button" disabled={busy} className={secondary} onClick={onClose}>Отмена</button><button type="button" disabled={busy} className={primary} onClick={()=>{setBusy(true);setError('');void (async()=>{const parse=(value:string)=>{const parsed=Number(value.replace(',','.'));if(!value.trim()||!Number.isFinite(parsed)||parsed<0||parsed>100)throw Error('Укажите тарифы от 0 до 100 BYN/км');return parsed;};await saveClaimRates({driver_rate:parse(draft.driver_rate),car_rate:parse(draft.car_rate),fuel_rate:parse(draft.fuel_rate)});onSaved();})().catch(caught=>setError(getErrorMessage(caught))).finally(()=>setBusy(false));}}>Сохранить</button></div></dialog>,document.body);
