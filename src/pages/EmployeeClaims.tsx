@@ -175,14 +175,15 @@ function AccountingEventWork({ events, claims, warehouse, month, search, loading
 }) {
   const [categoryRequest, setCategoryRequest] = useState<{ eventId: string; sequence: number }>();
   const [opened, setOpened] = useState<Map<string, boolean>>(new Map());
-  const visible = new Set(events.filter(row => row.status !== 'Отменено' && eventOverlapsMonth(row.event_date, row.event_end_date, month) &&
+  const completedEvents = events.filter(event => event.status === 'Выполнено');
+  const visible = new Set(completedEvents.filter(row => eventOverlapsMonth(row.event_date, row.event_end_date, month) &&
     `${row.name} ${row.venue ?? ''}`.toLocaleLowerCase('ru-RU').includes(search.trim().toLocaleLowerCase('ru-RU'))).map(row => row.id));
   const standaloneClaims = claims.filter(row => !row.event_id && ['approved', 'paid'].includes(row.state) &&
     accountingMonth(row.approved_at ?? row.submitted_at ?? row.created_at) === month);
   const monthlyWarehouse = warehouse.filter(row => row.event_date.startsWith(month));
   if (loading && !events.length) return <p role="status" className="text-sm text-gray-400">Загрузка мероприятий…</p>;
   return <section className="space-y-3">
-    {events.filter(event => event.status !== 'Отменено' && (visible.has(event.id) || opened.has(event.id))).map(event => {
+    {completedEvents.filter(event => visible.has(event.id) || opened.has(event.id)).map(event => {
       const expanded = opened.get(event.id) === true;
       const panelId = `accounting-event-${event.id}`;
       const venue = event.venue?.trim();
@@ -216,7 +217,7 @@ function AccountingEventWork({ events, claims, warehouse, month, search, loading
         </div>
       </section>;
     })}
-    {!visible.size && <p className="text-sm text-gray-400">Мероприятий по этому запросу нет.</p>}
+    {!visible.size && <p className="text-sm text-gray-400">Выполненных мероприятий по этому запросу нет.</p>}
     {(standaloneClaims.length > 0 || monthlyWarehouse.length > 0) && <section className="space-y-2 rounded-xl border border-gray-800 p-3">
       <h2 className="font-semibold">Без мероприятия</h2>
       <AccountingExpenseGroups claims={standaloneClaims} onOpen={onOpenClaim} />
