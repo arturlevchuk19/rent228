@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import { sumClaimAmounts } from './employeeClaimMath';
-import type { buildPersonnelReport, PayoutRow } from './personnelPaymentsReport';
+import { reportPaymentTotals, type buildPersonnelReport, type PayoutRow } from './personnelPaymentsReport';
 
 interface Paragraph {
   text: string;
@@ -49,7 +49,7 @@ function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[]) {
 
 export function buildPaymentReportParagraphs(report: Report, periodLabel: string, personKey: string, personName?: string): Paragraph[] {
   const paragraphs: Paragraph[] = [
-    { style: 'title', text: 'Отчёт по выплатам · наличный расчёт' },
+    { style: 'title', text: 'Отчёт по выплатам' },
     { text: periodLabel },
   ];
   if (personName) paragraphs.push({ text: `Сотрудник: ${personName}` });
@@ -90,6 +90,9 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
     appendPeople(paragraphs, group.rows);
   }
   if (!paragraphs.some(paragraph => paragraph.style === 'heading')) paragraphs.push({ text: 'За выбранный период записей нет.' });
+  const due = reportPaymentTotals(report.rows.filter(row => !row.paid && forEmployee(row)));
+  paragraphs.push({ style: 'subheading', text: 'К выплате' },
+    { text: `Наличными: ${money(due.cash)}. На карту: ${money(due.card)}. Всего: ${money(due.total)}.` });
   return paragraphs;
 }
 

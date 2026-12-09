@@ -6,7 +6,7 @@ import { useAuth } from '../contexts/authContext';
 import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
-import { buildPersonnelReport, rateForReportAmount, reportWeeks, reportWorkKey, type PayoutRow, type PersonnelReportData, type ReportEvent } from '../lib/personnelPaymentsReport';
+import { buildPersonnelReport, rateForReportAmount, reportWeeks, reportWorkKey, reportPaymentChannel, reportPaymentTotals, type PayoutRow, type PersonnelReportData, type ReportEvent } from '../lib/personnelPaymentsReport';
 import { installationSubworks, installationWorkName, isInstallationGroupWork } from '../lib/installationWork';
 import { canAccess } from '../lib/roles';
 import { supabase } from '../lib/supabase';
@@ -100,7 +100,7 @@ export default function PersonnelPaymentsReport() {
   const payoutRows = (report?.rows ?? []).filter(row => !row.direct);
   const people = new Map(payoutRows.filter(row => row.personKey).map(row => [row.personKey, row.name]));
   const rows = payoutRows.filter(row => !person || row.personKey === person);
-  const amountDue = sumClaimAmounts(rows.filter(row => !row.paid).map(row => row.amount));
+  const amountDue = reportPaymentTotals(rows.filter(row => !row.paid));
   const byPerson = new Map<string, PayoutRow[]>();
   for (const row of rows) {
     const key = row.personKey || row.name;
@@ -135,17 +135,22 @@ export default function PersonnelPaymentsReport() {
   });
   const hasStandalone = rows.some(row => !row.eventId && !row.warehouse);
   const orderedPeople = [...byPerson].sort((a, b) => a[1][0].name.localeCompare(b[1][0].name, 'ru'));
-  const totalColumns = ['Итого расходы', 'Итого работы', 'Склад', 'Всего', 'Оплачено', 'Остаток к выплате'];
-  const totalColors = ['bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]', 'bg-[#d9ead3]', 'bg-[#d9ead3]'];
+  const totalColumns = ['Итого расходы', 'Итого работы', 'Склад', 'Всего', 'Начислено нал.', 'Начислено на карту',
+    'Оплачено нал.', 'Оплачено на карту', 'Остаток нал.', 'Остаток на карту', 'Остаток к выплате'];
+  const totalColors = ['bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]',
+    'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#ffe599]'];
   const sum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.amount));
-  const summary = (entries: PayoutRow[]) => [
-    sum(entries.filter(row => row.expense)),
-    sum(entries.filter(row => !row.expense && !row.warehouse)),
-    sum(entries.filter(row => row.warehouse)),
-    sum(entries),
-    sum(entries.filter(row => row.paid)),
-    sum(entries.filter(row => !row.paid)),
-  ];
+  const summary = (entries: PayoutRow[]) => {
+    const accrued = reportPaymentTotals(entries);
+    const paid = reportPaymentTotals(entries.filter(row => row.paid));
+    const due = reportPaymentTotals(entries.filter(row => !row.paid));
+    return [
+      sum(entries.filter(row => row.expense)),
+      sum(entries.filter(row => !row.expense && !row.warehouse)),
+      sum(entries.filter(row => row.warehouse)),
+      accrued.total, accrued.cash, accrued.card, paid.cash, paid.card, due.cash, due.card, due.total,
+    ];
+  };
   const shortDate = (date: string) => date.slice(5, 10).split('-').reverse().join('.');
   const moneyCell = (value: number) => value ? money.format(value) : '—';
 
@@ -279,8 +284,12 @@ export default function PersonnelPaymentsReport() {
     {error ? <p role="alert" className="rounded-lg border border-red-800 bg-gray-900 px-3 py-2 text-sm text-red-300">{error}</p> :
       !report ? <p role="status" className="text-sm text-gray-400">Загрузка отчёта…</p> : <>
         <section aria-labelledby="payouts-summary" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
-          <h2 id="payouts-summary" className="border-b border-gray-800 px-3 py-2.5 text-base font-semibold">К выплате наличными, BYN</h2>
-          <p className="px-3 py-2 tabular-nums font-semibold text-gray-100">{money.format(amountDue)}</p>
+          <h2 id="payouts-summary" className="border-b border-gray-800 px-3 py-2.5 text-base font-semibold">К выплате, BYN</h2>
+          <dl className="grid grid-cols-3 divide-x divide-gray-800">
+            {([['Наличными', amountDue.cash], ['На карту', amountDue.card], ['Всего', amountDue.total]] as const).map(([label, value]) =>
+              <div key={label} className="px-2.5 py-2 sm:px-3"><dt className="text-xs text-gray-400">{label}</dt>
+                <dd className="mt-1 text-sm font-semibold tabular-nums text-gray-100">{money.format(value)}</dd></div>)}
+          </dl>
         </section>
         {saveError && <p role="alert" className="text-sm text-red-300">{saveError}</p>}
         <section aria-labelledby="work-report-title" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
@@ -293,7 +302,7 @@ export default function PersonnelPaymentsReport() {
                   {warehouseDates.length > 0 && <th colSpan={warehouseDates.length} scope="colgroup" className={sheetCell + ' bg-[#fff2cc] text-center'}>Склад</th>}
                   {groups.map(({ event, columns, balance }) => {
                     return <th key={event.id} colSpan={columns.length + 2} scope="colgroup"
-                      className={sheetCell + ' bg-[#d9ead3] text-left font-semibold'}>
+                      className={sheetCell + (reportPaymentChannel(event) === 'card' ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
                       {shortDate(event.event_date)}
                       {event.venue && <span className="block font-normal">{event.venue}</span>}
                       <span className={`block font-medium ${balance !== null && balance < 0 ? 'text-red-700' : ''}`}>{profitLabel(balance)}</span>

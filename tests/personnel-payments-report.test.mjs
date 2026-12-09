@@ -117,3 +117,17 @@ const unpaidReport = buildPersonnelReport({ events: [transportEvent], claims: []
 assert.deepEqual(unpaidReport.rows.filter(row => row.id.startsWith('person:driver')).map(row => [row.expense, row.amount]), [
   [false, 3], [true, 3.5],
 ]);
+
+const paymentModes = ['byn_cash', 'usd', 'byn_noncash'];
+const payoutEvents = paymentModes.map((mode, index) => ({
+  ...event, id: `payment-${index}`, budgets: [{ ...event.budgets[0], settings: { ...event.budgets[0].settings, budget_payment_mode: mode } }],
+  details: { people: [person], transport: [] },
+}));
+const payoutReport = buildPersonnelReport({ events: payoutEvents, claims: [
+  { ...claims[1], event_id: payoutEvents[2].id },
+  { ...claims[1], id: 'standalone', event_id: null },
+] });
+assert.deepEqual(payoutReport.events.map(result => result.revenue), [300, 300, 300]);
+const { reportPaymentTotals } = load(resolve('src/lib/personnelPaymentsReport.ts'));
+assert.deepEqual(reportPaymentTotals(payoutReport.rows.filter(row => !row.paid && !row.direct)),
+  { cash: 325, card: 175, total: 500 });

@@ -39,6 +39,7 @@ export interface PayoutRow {
   warehouse?: boolean;
   workDate?: string;
   rate?: string;
+  payment: 'cash' | 'card';
   paid: boolean;
   expense: boolean;
   direct: boolean;
@@ -76,6 +77,17 @@ function workDay(value?: string) {
 export function reportBudget(event: ReportEvent) {
   return event.budgets.find(budget => budget.id === event.details.people_budget_id) ??
     event.budgets.find(budget => budget.is_primary) ?? event.budgets[0];
+}
+
+export function reportPaymentChannel(event?: ReportEvent): PayoutRow['payment'] {
+  const mode = event && (reportBudget(event)?.settings.budget_payment_mode ?? event.settings.budget_payment_mode);
+  return mode === 'byn_noncash' ? 'card' : 'cash';
+}
+
+export function reportPaymentTotals(rows: PayoutRow[]) {
+  const cash = sumClaimAmounts(rows.filter(row => row.payment === 'cash').map(row => row.amount));
+  const card = sumClaimAmounts(rows.filter(row => row.payment === 'card').map(row => row.amount));
+  return { cash, card, total: sumClaimAmounts([cash, card]) };
 }
 
 function budgetReport(event: ReportEvent) {
@@ -156,7 +168,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
         id: `claim:${claim.id}:${index}`, eventId: claim.event_id, date: event?.event_date ?? (line.kind === 'warehouse' ? workDay(line.starts_at) : undefined) ?? claim.date,
         personKey: claim.personnel_id, name: claim.employee_name,
         work: line.work_name || (line.kind === 'warehouse' ? 'Склад' : line.kind === 'expense' ? 'Хозрасходы' : 'Расходы'),
-        amount: amount(line.amount),
+        amount: amount(line.amount), payment: reportPaymentChannel(event),
         paid: claim.state === 'paid', expense, direct: line.kind === 'expense',
         warehouse: line.kind === 'warehouse', workDate: workDay(line.starts_at),
         ...(line.kind === 'trip' ? { kilometers: amount(line.kilometers), ownCar: line.own_car } : {}),
@@ -167,6 +179,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
 
   const result = events.filter(event => selected(event.event_date)).map(event => {
     const project = normalizeProjectDetails(event.details);
+    const payment = reportPaymentChannel(event);
     const related = claimsByEvent.get(event.id) ?? [];
     // Match one claim line to one assignment, prioritizing already-paid claims.
     const matchedPeople = new Set<string>();
@@ -190,7 +203,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
       const row: PayoutRow = {
         id: `person:${person.id}`, eventId: event.id, date: event.event_date, personKey: person.personnel_id || person.name,
         name: person.name, work: person.work_name || 'Работа', amount: personWorkAmount(person),
-        paid: false, direct: false, expense: false, assignment: person, workDate: workDay(person.starts_at),
+        payment, paid: false, direct: false, expense: false, assignment: person, workDate: workDay(person.starts_at),
         ...(person.trip ? { kilometers: amount(person.trip.kilometers), ownCar: person.trip.own_car } : {
           ...(person.days === undefined ? { hours: personWorkHours(person) } : { days: personWorkQuantity(person) }),
           rate: person.rate,
@@ -202,7 +215,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
       const work = trip.journey?.work_name || 'Доставка';
       const add = (id: string, name: string, cost: number, index: string, details: Pick<PayoutRow, 'vehicle' | 'kilometers' | 'driver' | 'expense'>) => rows.push({
         id: `transport:${trip.id}:${index}`, eventId: event.id, date: event.event_date, personKey: id,
-        name, work: details.expense ? 'Машина' : work, amount: cost, paid: false, direct: false, ...details,
+        name, work: details.expense ? 'Машина' : work, amount: cost, payment, paid: false, direct: false, ...details,
       });
       const owner = trip.journey?.owner;
       const vehicleCost = vehiclePayout(trip);
