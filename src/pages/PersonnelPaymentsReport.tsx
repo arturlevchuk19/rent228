@@ -142,7 +142,7 @@ export default function PersonnelPaymentsReport() {
   });
   const hasStandalone = rows.some(row => !row.eventId && !row.warehouse);
   const orderedPeople = [...byPerson].sort((a, b) => a[1][0].name.localeCompare(b[1][0].name, 'ru'));
-  const totalColumns = ['Расходы', 'Работы', 'Склад', 'Всего', 'Начислено нал.', 'Начислено безнал.', 'Оплачено нал.', 'Оплачено безнал.', 'Остаток нал.', 'Остаток безнал.'];
+  const totalColumns = ['Итого расходы', 'Итого работы', 'Склад', 'Всего', 'Начислено нал.', 'Начислено безнал.', 'Оплачено нал.', 'Оплачено безнал.', 'Остаток нал.', 'Остаток безнал.'];
   const totalColors = ['bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]'];
   const sum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.amount));
   const summary = (entries: PayoutRow[]) => {
@@ -398,7 +398,7 @@ function ReportColumns({ columns, cellClass }: { columns: ReportColumn[]; cellCl
     {columns.map(({ key, name, date }) => <th key={key + date} scope="col" className={cellClass + ' min-w-24 max-w-36 bg-[#f3f3f3] text-left capitalize'}>
       {name}{date && <span className="block font-normal">{date.slice(5).split('-').reverse().join('.')}</span>}
     </th>)}
-    <th scope="col" className={cellClass + ' bg-[#fff2cc]'}>Расходы</th>
+    <th scope="col" className={cellClass + ' bg-[#fff2cc]'}>Итого расходы</th>
     <th scope="col" className={cellClass + ' bg-[#ffe599]'}>Итого работы</th>
   </Fragment>;
 }

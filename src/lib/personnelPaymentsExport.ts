@@ -25,7 +25,8 @@ function duration(row: PayoutRow): string {
 
 function workLabel(row: PayoutRow) {
   const details = [row.vehicle, row.ownCar ? 'своя машина' : '', row.kilometers ? `${amounts.format(row.kilometers)} км` : ''].filter(Boolean);
-  return details.length ? `${row.work} (${details.join(', ')})` : row.work;
+  const label = row.driver ? `${row.work} — руль` : row.work;
+  return details.length ? `${label} (${details.join(', ')})` : label;
 }
 
 function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[]) {
@@ -39,9 +40,10 @@ function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[]) {
   for (const entries of [...people.values()].sort((a, b) => a[0].name.localeCompare(b[0].name, 'ru'))) {
     const work = entries.filter(row => !row.expense);
     const expenses = entries.filter(row => row.expense);
-    const details = entries.map(row => `${workLabel(row)}${row.workDate ? ` ${date(row.workDate)}` : ''} — ${money(row.amount)}`);
-    const sums = [work.length ? `работы ${money(total(work))}` : '', expenses.length ? `расходы ${money(total(expenses))}` : ''].filter(Boolean);
-    paragraphs.push({ text: `${entries[0].name}: ${details.join(', ')}. ИТОГО ${sums.join(', ')}.` });
+    const details = (group: PayoutRow[]) => group.map(row => `${workLabel(row)}${row.workDate ? ` ${date(row.workDate)}` : ''} — ${money(row.amount)}`).join(', ');
+    const workText = work.length ? `Работы: ${details(work)}. ` : '';
+    const expenseText = expenses.length ? `Расходы: ${details(expenses)}. ` : '';
+    paragraphs.push({ text: `${entries[0].name}: ${workText}${expenseText}Итого работы: ${money(total(work))}. Итого расходы: ${money(total(expenses))}.` });
   }
 }
 

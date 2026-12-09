@@ -94,3 +94,28 @@ for (const [mode, revenue] of [['byn_noncash', 360], ['byn_cash', 300]]) {
   };
   assert.equal(buildPersonnelReport({ events: [{ ...deliveryEvent, budgets: [budget] }], claims: [] }).events[0].revenue, revenue);
 }
+
+const driving = { ...person, id: 'driver', work_name: 'Доставка тех. персонала', rate: '0.65',
+  trip: { kilometers: '10', own_car: true, own_fuel: true } };
+const transportEvent = { ...deliveryEvent, details: {
+  people: [driving],
+  transport: [{ id: 'van', vehicle: 'Микроавтобус', category: 'passenger', journey: {
+    work_name: 'Доставка тех. персонала', kilometers: 20,
+    owner: { id: 'owner', name: 'Владелец' },
+    drivers: [{ id: 'tech', name: 'Техник', kilometers: 12 }],
+  } }],
+} };
+const paidTrip = { ...claims[0], lines: [{ kind: 'trip', work_name: driving.work_name,
+  kilometers: 10, own_car: true, own_fuel: true, amount: 7 }] };
+const transportReport = buildPersonnelReport({ events: [transportEvent], claims: [paidTrip, claims[1]], driver_rate: 0.30 });
+assert.deepEqual(transportReport.rows.filter(row => row.paid).map(row => [row.driver ?? false, row.expense, row.amount]), [
+  [true, false, 3], [false, true, 4],
+], 'Use the paid trip snapshot once and preserve its total');
+assert.equal(transportReport.rows.find(row => row.id === 'transport:van:owner').expense, true);
+assert.equal(transportReport.rows.find(row => row.id === 'transport:van:0').expense, false);
+assert.deepEqual(transportReport.events[0].metrics.map(metric => metric.cost), [6], 'Work totals contain the wheel payments only');
+assert.equal(transportReport.events[0].cost, 50, 'Profit still includes all event costs');
+const unpaidReport = buildPersonnelReport({ events: [transportEvent], claims: [], driver_rate: 0.30 });
+assert.deepEqual(unpaidReport.rows.filter(row => row.id.startsWith('person:driver')).map(row => [row.expense, row.amount]), [
+  [false, 3], [true, 3.5],
+]);
