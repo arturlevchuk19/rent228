@@ -228,8 +228,8 @@ export default function PersonnelPaymentsReport() {
                     const bank = (budget?.settings.budget_payment_mode ?? event.settings.budget_payment_mode) === 'byn_noncash';
                     return <th key={event.id} colSpan={columns.length + 2} scope="colgroup"
                       className={sheetCell + (bank ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
-                      {shortDate(event.event_date)} · {event.name}
-                      {event.venue && event.venue !== event.name && <span className="block font-normal">{event.venue}</span>}
+                      {shortDate(event.event_date)}
+                      {event.venue && <span className="block font-normal">{event.venue}</span>}
                     </th>;
                   })}
                   {hasStandalone && <th rowSpan={2} scope="col" className={sheetCell + ' bg-[#f4cccc]'}>Без мероприятия</th>}
@@ -281,8 +281,9 @@ export default function PersonnelPaymentsReport() {
             </tr></thead>
             {report.events.map(({ event, revenue, cost, balance, metrics }) => <tbody key={event.id} className="border-b border-gray-800 last:border-b-0">
               <tr className="bg-gray-800/50 font-semibold">
-                <th scope="row" className={cell}>{event.name}<span className="ml-2 text-xs font-normal text-gray-400">{event.event_date.split('-').reverse().join('.')}</span>
-                  {event.venue && event.venue !== event.name && <span className="block font-normal">{event.venue}</span>}
+                <th scope="row" className={cell}>
+                  {event.event_date.split('-').reverse().join('.')}
+                  {event.venue && <span className="block font-normal">{event.venue}</span>}
                 </th>
                 <td className={cell}>Итого</td><td className={numericCell}>{revenue === null ? '—' : money.format(revenue)}</td><td className={numericCell}>{money.format(cost)}</td>
                 <td className={numericCell + (balance === null ? '' : balance < 0 ? ' text-red-400' : ' text-green-400')}>{balance === null ? '—' : money.format(balance)}</td>
