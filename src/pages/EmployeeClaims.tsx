@@ -1,3 +1,4 @@
+import { AccountingEventMarker } from '../components/AccountingEventMarker';
 import { AccountingEventEditor } from '../components/AccountingEventEditor';
 import { accountingMonth, AccountingExpenseGroups } from '../components/AccountingExpenseGroups';
 import { AccountingWorkCorrections, PersonalAccountingWork } from '../components/AccountingWorkCorrections';
@@ -9,7 +10,7 @@ import { useAuth } from '../contexts/authContext';
 import { canAccess } from '../lib/roles';
 import { getErrorMessage } from '../lib/errors';
 import { MobileHeaderContent } from '../components/MobileHeaderContent';
-import { claimBootstrap,claimWorks,listClaims,findClaimById,saveClaim,submitClaimCorrection,reviewClaim,claimHistory,saveClaimRates,uploadClaimReceipt,openClaimReceipt,minskToday,minskInput,lineEstimate,claimLineError,sumClaimAmounts,CLAIM_STATES,type EmployeeClaim,type ClaimBootstrap,type ClaimLine,type ClaimKind,type ClaimRates,type ClaimAssignment,type ClaimPerson } from '../lib/employeeClaims';
+import { saveAccountingEventMarker, type AccountingMarkerColor, claimBootstrap,claimWorks,listClaims,findClaimById,saveClaim,submitClaimCorrection,reviewClaim,claimHistory,saveClaimRates,uploadClaimReceipt,openClaimReceipt,minskToday,minskInput,lineEstimate,claimLineError,sumClaimAmounts,CLAIM_STATES,type EmployeeClaim,type ClaimBootstrap,type ClaimLine,type ClaimKind,type ClaimRates,type ClaimAssignment,type ClaimPerson } from '../lib/employeeClaims';
 import { Calendar } from './Calendar';
 import { PeoplePicker } from '../components/PeoplePicker';
 import { ClaimPersonPicker } from '../components/ClaimPersonPicker';
@@ -60,6 +61,13 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
  const [editor,setEditor]=useState<{claim:EmployeeClaim|null;kind?:ClaimKind}|null>(null),[ratesOpen,setRatesOpen]=useState(false);
  const load=useCallback(async()=>{setLoading(true);try{const [context,claims]=await Promise.all([claimBootstrap(),listClaims(review?undefined:user?.id)]);setBoot(context);setRows(claims);setError('');}catch(caught){setError(getErrorMessage(caught));}finally{setLoading(false);}},[review,user?.id]);
  useEffect(()=>{void load();},[load, refreshSignal]);
+ const updateEventMarker = async (eventId: string, color: AccountingMarkerColor | null) => {
+   await saveAccountingEventMarker(eventId, color);
+   setBoot(current => current && {
+     ...current,
+     events: current.events.map(event => event.id === eventId ? { ...event, accounting_marker_color: color } : event),
+   });
+ };
  const visible=rows.filter(row =>
    (tab === 'archive' ? row.state === 'rejected' || row.state === 'paid' :
      row.state === 'submitted' || row.state === 'draft') &&
@@ -130,7 +138,7 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
   </nav>
   <div hidden={tab !== 'events'}>{review
     ? <AccountingEventWork events={boot?.events ?? []} claims={rows} warehouse={warehouseWork}
-      month={month} search={eventSearch} loading={loading} onPendingChange={onPendingChange} editable={manager} refreshSignal={refresh + (refreshSignal ?? 0)} onOpenClaim={claim => setEditor({claim})} />
+      month={month} search={eventSearch} loading={loading} onMarkerChange={updateEventMarker} onPendingChange={onPendingChange} editable={manager} refreshSignal={refresh + (refreshSignal ?? 0)} onOpenClaim={claim => setEditor({claim})} />
     : <><PersonalAccountingWork refresh={refresh} month={month} search={eventSearch} claims={rows} events={boot?.events ?? []} onOpenClaim={claim => setEditor({claim})} />
       <AccountingExpenseGroups claims={rows.filter(row => !row.event_id &&
         accountingMonth(row.approved_at ?? row.submitted_at ?? row.created_at) === month)} onOpen={claim => setEditor({claim})} /></>}</div>
@@ -156,8 +164,9 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
   {ratesOpen&&boot&&<RatesDialog rates={boot.settings} onClose={()=>setRatesOpen(false)} onSaved={()=>{setRatesOpen(false);void load();}}/>}
  </div>;
 }
-function AccountingEventWork({ events, claims, warehouse, month, search, loading, editable, refreshSignal, onOpenClaim, onPendingChange }: {
+function AccountingEventWork({ events, claims, warehouse, month, search, loading, editable, refreshSignal, onOpenClaim, onPendingChange, onMarkerChange }: {
   events: ClaimBootstrap['events']; claims: EmployeeClaim[]; warehouse: AccountingWork[];
+  onMarkerChange: (eventId: string, color: AccountingMarkerColor | null) => Promise<void>;
   month: string; search: string; loading: boolean; editable: boolean; refreshSignal: number; onPendingChange?: (eventId: string, pending: boolean) => void; onOpenClaim: (claim: EmployeeClaim) => void;
 }) {
   const [categoryRequest, setCategoryRequest] = useState<{ eventId: string; sequence: number }>();
@@ -175,7 +184,8 @@ function AccountingEventWork({ events, claims, warehouse, month, search, loading
       const venue = event.venue?.trim();
       const showVenue = venue && venue !== event.name;
       return <section key={event.id} hidden={!visible.has(event.id)} className="rounded-xl border border-gray-800 bg-gray-900">
-        <header className="relative isolate flex min-h-12 items-center gap-2 px-3 py-1 text-sm">
+        <header className="relative flex min-h-12 items-center gap-2 rounded-t-xl px-3 py-1 text-sm"
+          style={event.accounting_marker_color ? { backgroundColor: `${event.accounting_marker_color}40` } : undefined}>
           <button type="button" aria-expanded={expanded} aria-controls={panelId}
             aria-label={showVenue ? `${venue} · ${event.name}` : event.name}
             className="absolute inset-0 rounded-xl hover:bg-gray-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
@@ -193,6 +203,7 @@ function AccountingEventWork({ events, claims, warehouse, month, search, loading
             </div>
           </div>
           <time className="pointer-events-none relative shrink-0 text-xs text-gray-300" dateTime={event.event_date}>{event.event_date?.split('-').reverse().join('.')}</time>
+          {editable && <AccountingEventMarker color={event.accounting_marker_color ?? null} onSave={color => onMarkerChange(event.id, color)} />}
         </header>
         <div id={panelId} hidden={!expanded} className="space-y-3 border-t border-gray-800 p-3">
           {opened.has(event.id) && <><AccountingEventEditor event={event} editable={editable} refreshSignal={refreshSignal} onPendingChange={onPendingChange}
