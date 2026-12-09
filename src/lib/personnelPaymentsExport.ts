@@ -105,43 +105,9 @@ export function buildPaymentReportDocx(paragraphs: Paragraph[]): Uint8Array {
   });
 }
 
-export async function buildPaymentReportPdf(paragraphs: Paragraph[]) {
-  const [{ default: jsPDF }, { regularFont, boldFont }] = await Promise.all([import('jspdf'), import('./specificationPdfFonts')]);
-  const pdf = new jsPDF({ format: 'a4', unit: 'mm', compress: true, putOnlyUsedFonts: true });
-  pdf.addFileToVFS('Report.ttf', regularFont);
-  pdf.addFont('Report.ttf', 'Report', 'normal');
-  pdf.addFileToVFS('Report-Bold.ttf', boldFont);
-  pdf.addFont('Report-Bold.ttf', 'Report', 'bold');
-  const top = 17;
-  const bottom = 281;
-  let y = top;
-  for (const { text, style } of paragraphs) {
-    const size = style === 'title' ? 18 : style === 'heading' ? 14 : 11;
-    const lineHeight = size * 0.43;
-    pdf.setFont('Report', style ? 'bold' : 'normal');
-    pdf.setFontSize(size);
-    const lines: string[] = pdf.splitTextToSize(text, 180);
-    if (style && y > top && y + lines.length * lineHeight + 9 > bottom) {
-      pdf.addPage();
-      y = top;
-    }
-    for (const line of lines) {
-      if (y > bottom) { pdf.addPage(); y = top; }
-      pdf.text(line, 15, y);
-      y += lineHeight;
-    }
-    y += style === 'heading' ? 3 : 2;
-  }
-  return pdf;
-}
-
-export async function downloadPersonnelPaymentsReport(format: PaymentsExportFormat, report: Report, periodLabel: string, personKey: string, personName?: string) {
+export function downloadPersonnelPaymentsWord(report: Report, periodLabel: string, personKey: string, personName?: string) {
   const paragraphs = buildPaymentReportParagraphs(report, periodLabel, personKey, personName);
-  const filename = `Отчёт по выплатам — ${periodLabel}.${format}`;
-  if (format === 'pdf') {
-    (await buildPaymentReportPdf(paragraphs)).save(filename);
-    return;
-  }
+  const filename = `Отчёт по выплатам — ${periodLabel}.docx`;
   const bytes = buildPaymentReportDocx(paragraphs);
   const url = URL.createObjectURL(new Blob([bytes.slice().buffer], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
   const link = document.createElement('a');

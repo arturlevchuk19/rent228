@@ -43,6 +43,8 @@ export default function PersonnelPaymentsReport() {
   const savingRef = useRef(false);
   const [saveError, setSaveError] = useState('');
   const [history, setHistory] = useState(false);
+  const paymentsTable = useRef<HTMLTableElement>(null);
+  const eventsTable = useRef<HTMLTableElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
@@ -84,8 +86,16 @@ export default function PersonnelPaymentsReport() {
     setExporting(true);
     setExportError('');
     try {
-      const { downloadPersonnelPaymentsReport } = await import('../lib/personnelPaymentsExport');
-      await downloadPersonnelPaymentsReport(format, report, periodLabel, person, people.get(person));
+      if (format === 'pdf') {
+        const { downloadPersonnelPaymentsPdf } = await import('../lib/personnelPaymentsPdf');
+        downloadPersonnelPaymentsPdf([
+          { title: 'Работы и выплаты, BYN', table: paymentsTable.current, empty: 'За выбранный период записей нет.', employeeSheet: true },
+          { title: 'Результат по мероприятиям, BYN', table: eventsTable.current, empty: 'За выбранный период мероприятий нет.' },
+        ], periodLabel, people.get(person));
+      } else {
+        const { downloadPersonnelPaymentsWord } = await import('../lib/personnelPaymentsExport');
+        downloadPersonnelPaymentsWord(report, periodLabel, person, people.get(person));
+      }
       setExportOpen(false);
     } catch (caught) {
       setExportError(getErrorMessage(caught));
@@ -191,7 +201,7 @@ export default function PersonnelPaymentsReport() {
   };
 
   const renderWork = (entry: PayoutRow) => {
-    const isEditing = editing?.row.eventId === entry.eventId && editing?.row.id === entry.id;
+    const isEditing = !exportOpen && editing?.row.eventId === entry.eventId && editing?.row.id === entry.id;
     const quantity = entry.days ?? entry.hours;
     const editable = canEdit && entry.assignment && (quantity ?? 0) > 0;
     return <div key={entry.id} className="flex flex-col items-end py-0.5">
@@ -287,7 +297,7 @@ export default function PersonnelPaymentsReport() {
         <section aria-labelledby="work-report-title" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
           <h2 id="work-report-title" className="border-b border-gray-800 px-3 py-2.5 font-semibold">Работы и выплаты, BYN</h2>
           {rows.length ? <div className="overflow-x-auto" role="region" aria-label="Таблица выплат по сотрудникам и мероприятиям" tabIndex={0}>
-            <table className="w-max min-w-full border-separate border-spacing-0 bg-white text-xs text-[#202124]">
+            <table ref={paymentsTable} className="w-max min-w-full border-separate border-spacing-0 bg-white text-xs text-[#202124]">
               <thead>
                 <tr>
                   <th rowSpan={2} scope="col" className={frozen + ' bg-[#efefef]'}>Сотрудник</th>
@@ -344,7 +354,7 @@ export default function PersonnelPaymentsReport() {
         </section>
         <section aria-labelledby="event-report-title" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
           <h2 id="event-report-title" className="border-b border-gray-800 px-3 py-2.5 font-semibold">Результат по мероприятиям, BYN</h2>
-          {report.events.length ? <div className="overflow-x-auto"><table className="w-full min-w-[42rem] text-sm">
+          {report.events.length ? <div className="overflow-x-auto"><table ref={eventsTable} className="w-full min-w-[42rem] text-sm">
             <thead className="bg-gray-800 text-xs text-gray-300"><tr>
               {['Мероприятие', 'Работа', 'По смете', 'Затраты', 'Остаток'].map((label, index) =>
                 <th key={label} scope="col" className={index >= 2 ? numericCell : cell}>{label}</th>)}
