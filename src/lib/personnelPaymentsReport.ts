@@ -13,6 +13,7 @@ export interface ReportEvent {
   id: string;
   name: string;
   event_date: string;
+  venue?: string | null;
   settings: Partial<Event>;
   details: Record<string, unknown>;
   budgets: ReportBudget[];
