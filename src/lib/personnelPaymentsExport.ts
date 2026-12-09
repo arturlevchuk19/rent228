@@ -49,7 +49,7 @@ function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[]) {
 
 export function buildPaymentReportParagraphs(report: Report, periodLabel: string, personKey: string, personName?: string): Paragraph[] {
   const paragraphs: Paragraph[] = [
-    { style: 'title', text: 'Отчёт по выплатам' },
+    { style: 'title', text: 'Отчёт по выплатам · наличный расчёт' },
     { text: periodLabel },
   ];
   if (personName) paragraphs.push({ text: `Сотрудник: ${personName}` });

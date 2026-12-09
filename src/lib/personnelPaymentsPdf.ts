@@ -63,7 +63,7 @@ export function downloadPersonnelPaymentsPdf(tables: ReportTable[], period: stri
   const drawHeading = (title: string) => {
     pdf.setTextColor(32, 33, 36);
     pdf.setFont('Report', 'bold').setFontSize(15);
-    pdf.text('Отчёт по выплатам', margin, 13);
+    pdf.text('Отчёт по выплатам · наличный расчёт', margin, 13);
     pdf.setFont('Report', 'normal').setFontSize(9);
     pdf.text([period, person].filter(Boolean).join(' · '), margin, 19, { maxWidth: 277 });
     pdf.setFont('Report', 'bold').setFontSize(11);

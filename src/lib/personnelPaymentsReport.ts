@@ -1,8 +1,8 @@
 import { getEffectiveBudgetItems } from './budgetCoefficientGroups';
-import { budgetLineAmount, calcCombinedUnitPrice, ceilCurrencyUnit, getPersonnelDeliveryNonCashMultiplier, roundBudgetPrice, roundBudgetTotalDown } from './budgetPricing';
+import { budgetLineAmount, calcCombinedUnitPrice, ceilCurrencyUnit, roundBudgetPrice, roundBudgetTotalDown } from './budgetPricing';
 import { minskInput, minskInstant, sumClaimAmounts } from './employeeClaimMath';
 import type { ClaimLine, EmployeeClaim } from './employeeClaims';
-import { deliveryCategory, driverMileagePayout, driverMileageRate, personWorkAmount, personWorkHours, personWorkQuantity, rateForWorkAmount, vehiclePayout } from './eventPeople';
+import { driverMileagePayout, driverMileageRate, personWorkAmount, personWorkHours, personWorkQuantity, rateForWorkAmount, vehiclePayout } from './eventPeople';
 import { journeyDrivers, normalizeProjectDetails, type ProjectPerson } from './eventProject';
 import type { EventBudget } from './eventBudgets';
 import type { BudgetItem, Event } from './events';
@@ -39,7 +39,6 @@ export interface PayoutRow {
   warehouse?: boolean;
   workDate?: string;
   rate?: string;
-  payment: 'cash' | 'bank';
   paid: boolean;
   expense: boolean;
   direct: boolean;
@@ -83,7 +82,6 @@ function budgetReport(event: ReportEvent) {
   const budget = reportBudget(event);
   const settings = { ...event.settings, ...budget?.settings };
   const exchange = settings.budget_exchange_rate || 3;
-  const mode = settings.budget_payment_mode;
   const days = settings.budget_days || 1;
   const items = getEffectiveBudgetItems(event.items.filter(item =>
     budget ? item.budget_id === budget.id || (!item.budget_id && budget.is_primary) : !item.budget_id
@@ -93,19 +91,13 @@ function budgetReport(event: ReportEvent) {
   let fixed = 0;
   let extras = 0;
   for (const item of items) {
-    const unit = calcCombinedUnitPrice(item, days);
-    const bankMultiplier = getPersonnelDeliveryNonCashMultiplier(item, budget?.budget_personnel_delivery_markup === true)
-      ?? (item.item_type === 'work' && !deliveryCategory(item.work_item?.name || item.name || '') ? 1.67 : 1.25);
-    const line = budgetLineAmount(mode === 'byn_noncash'
-      ? ceilCurrencyUnit(unit * exchange * bankMultiplier)
-      : mode === 'byn_cash' ? ceilCurrencyUnit(unit * exchange) : unit, item.quantity);
-    const valueBYN = mode === 'byn_cash' || mode === 'byn_noncash' ? line : roundBudgetPrice(line * exchange);
+    const line = budgetLineAmount(ceilCurrencyUnit(calcCombinedUnitPrice(item, days) * exchange), item.quantity);
     if (item.is_extra) extras += line;
     else if (item.item_type !== 'work' && item.equipment?.category?.trim().toLowerCase() !== 'расходные материалы') discountable += line;
     else fixed += line;
     if (item.item_type === 'work') {
       const name = reportWorkKey(item.work_item?.name || item.name || 'Работа');
-      work.set(name, roundBudgetPrice((work.get(name) ?? 0) + valueBYN));
+      work.set(name, roundBudgetPrice((work.get(name) ?? 0) + line));
     }
   }
   const installationKey = reportWorkKey(installationWorkName);
@@ -119,7 +111,7 @@ function budgetReport(event: ReportEvent) {
   const discount = (settings.discount_enabled ? 1 - amount(settings.discount_percent) / 100 : 1) *
     (settings.discount2_enabled ? 1 - amount(settings.discount2_percent) / 100 : 1);
   const total = roundBudgetTotalDown(roundBudgetPrice(discountable * discount + fixed) + extras);
-  return { revenue: items.length ? roundBudgetPrice(total * (mode === 'byn_cash' || mode === 'byn_noncash' ? 1 : exchange)) : null, work };
+  return { revenue: items.length ? total : null, work };
 }
 
 function matchesAssignment(line: ClaimLine, assignment: ProjectPerson, personId: string) {
@@ -160,13 +152,11 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
     claim.lines.flatMap((line, index) => {
       if (matchedLines?.has(index)) return [];
       const expense = line.kind === 'expense' || line.kind === 'allowance';
-      const mode = event?.budgets.find(budget => budget.id === line.budget_id)?.settings.budget_payment_mode ??
-        (event && reportBudget(event)?.settings.budget_payment_mode) ?? event?.settings.budget_payment_mode;
       const row: PayoutRow = {
         id: `claim:${claim.id}:${index}`, eventId: claim.event_id, date: event?.event_date ?? (line.kind === 'warehouse' ? workDay(line.starts_at) : undefined) ?? claim.date,
         personKey: claim.personnel_id, name: claim.employee_name,
         work: line.work_name || (line.kind === 'warehouse' ? 'Склад' : line.kind === 'expense' ? 'Хозрасходы' : 'Расходы'),
-        amount: amount(line.amount), payment: !expense && mode === 'byn_noncash' ? 'bank' : 'cash',
+        amount: amount(line.amount),
         paid: claim.state === 'paid', expense, direct: line.kind === 'expense',
         warehouse: line.kind === 'warehouse', workDate: workDay(line.starts_at),
         ...(line.kind === 'trip' ? { kilometers: amount(line.kilometers), ownCar: line.own_car } : {}),
@@ -178,7 +168,6 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
   const result = events.filter(event => selected(event.event_date)).map(event => {
     const project = normalizeProjectDetails(event.details);
     const related = claimsByEvent.get(event.id) ?? [];
-    const payment = (reportBudget(event)?.settings.budget_payment_mode ?? event.settings.budget_payment_mode) === 'byn_noncash' ? 'bank' : 'cash';
     // Match one claim line to one assignment, prioritizing already-paid claims.
     const matchedPeople = new Set<string>();
     const paidPeople = new Set<string>();
@@ -201,7 +190,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
       const row: PayoutRow = {
         id: `person:${person.id}`, eventId: event.id, date: event.event_date, personKey: person.personnel_id || person.name,
         name: person.name, work: person.work_name || 'Работа', amount: personWorkAmount(person),
-        payment, paid: false, direct: false, expense: false, assignment: person, workDate: workDay(person.starts_at),
+        paid: false, direct: false, expense: false, assignment: person, workDate: workDay(person.starts_at),
         ...(person.trip ? { kilometers: amount(person.trip.kilometers), ownCar: person.trip.own_car } : {
           ...(person.days === undefined ? { hours: personWorkHours(person) } : { days: personWorkQuantity(person) }),
           rate: person.rate,
@@ -213,7 +202,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
       const work = trip.journey?.work_name || 'Доставка';
       const add = (id: string, name: string, cost: number, index: string, details: Pick<PayoutRow, 'vehicle' | 'kilometers' | 'driver' | 'expense'>) => rows.push({
         id: `transport:${trip.id}:${index}`, eventId: event.id, date: event.event_date, personKey: id,
-        name, work: details.expense ? 'Машина' : work, amount: cost, payment, paid: false, direct: false, ...details,
+        name, work: details.expense ? 'Машина' : work, amount: cost, paid: false, direct: false, ...details,
       });
       const owner = trip.journey?.owner;
       const vehicleCost = vehiclePayout(trip);

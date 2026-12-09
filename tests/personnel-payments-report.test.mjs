@@ -44,12 +44,10 @@ const claims = [
 ];
 const report = buildPersonnelReport({ events: [event], claims }, { start: 29, end: 30 });
 assert.equal(report.rows.filter(row => row.assignment).length, 1, 'one paid claim offsets one assignment');
-assert.equal(report.rows.find(row => row.assignment).payment, 'bank');
-assert.equal(report.rows.find(row => row.expense && !row.direct).payment, 'cash');
 assert.equal(report.rows.find(row => row.direct).amount, 10);
 assert.equal(report.events[0].cost, 335);
-assert.equal(report.events[0].revenue, 500);
-assert.equal(report.events[0].balance, 165);
+assert.equal(report.events[0].revenue, 300);
+assert.equal(report.events[0].balance, -35);
 assert.equal(rateForReportAmount(person, 100), '20');
 assert.equal(rateForReportAmount(person, 0), '0');
 assert.equal(rateForReportAmount({ ...person, ends_at: person.starts_at }, 100), null);
@@ -86,13 +84,13 @@ const deliveryEvent = {
   ...event, details: { people: [], transport: [] },
   items: [{ ...event.items[0], work_item: { name: 'Доставка тех. персонала' } }],
 };
-assert.equal(buildPersonnelReport({ events: [deliveryEvent], claims: [] }).events[0].revenue, 375);
-for (const [mode, revenue] of [['byn_noncash', 360], ['byn_cash', 300]]) {
+assert.equal(buildPersonnelReport({ events: [deliveryEvent], claims: [] }).events[0].revenue, 300);
+for (const mode of ['byn_noncash', 'byn_cash', 'usd']) {
   const budget = {
     ...deliveryEvent.budgets[0], budget_personnel_delivery_markup: true,
     settings: { ...deliveryEvent.budgets[0].settings, budget_payment_mode: mode },
   };
-  assert.equal(buildPersonnelReport({ events: [{ ...deliveryEvent, budgets: [budget] }], claims: [] }).events[0].revenue, revenue);
+  assert.equal(buildPersonnelReport({ events: [{ ...deliveryEvent, budgets: [budget] }], claims: [] }).events[0].revenue, 300);
 }
 
 const driving = { ...person, id: 'driver', work_name: 'Доставка тех. персонала', rate: '0.65',
