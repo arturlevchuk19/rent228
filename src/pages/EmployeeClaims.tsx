@@ -27,6 +27,8 @@ const eventLabel = (venue: string | null | undefined, name: string, eventDate: s
   [venue?.trim() || name, dayNumber(eventDate) === null ? '' : eventDate.split('-').reverse().join('/')].filter(Boolean).join(' ');
 const lineNames:Record<ClaimKind,string>={warehouse:'Работа на складе',time:'Рабочее время',trip:'Поездка (водитель)',expense:'Хозрасход с чеком',allowance:'Расходы / другие выплаты'};
 type ClaimDraftLine = ClaimLine & { employeeReceipts?: Record<string, string> };
+const isExpenseKind = (kind?: ClaimKind): kind is 'allowance' | 'expense' => kind === 'allowance' || kind === 'expense';
+const maxClaimLines = 100;
 type AccountingWork = ClaimAssignment & { warehouse?: boolean; note?: string };
 
 const accountingClaimKinds = [
@@ -160,8 +162,8 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
         onClick={() => { setChooseClaimKind(false); setEditor({ claim: null, kind }); }}>{label}</button>)}
     </div>
   </PeoplePicker>}
-  {editor && boot && (manager && !editor.claim && editor.kind
-    ? <AccountingClaimForms kind={editor.kind} boot={boot} onClose={() => setEditor(null)}
+  {editor && boot && (!editor.claim && editor.kind && (manager || isExpenseKind(editor.kind))
+    ? <ClaimForms kind={editor.kind} boot={boot} manager={manager} onClose={() => setEditor(null)}
       onSaved={() => { setRefresh(value => value + 1); void load(); }} />
     : <ClaimEditor claim={editor.claim} initialKind={editor.kind} boot={boot} manager={manager}
       onClose={() => setEditor(null)} onSaved={() => { setEditor(null); setRefresh(value => value + 1); void load(); }} />)}
@@ -255,8 +257,8 @@ function AssignmentRows({ assignments, showEmployee = false }: {
 
 type ClaimEditorHandle = { prepareSave: (submit: boolean) => () => Promise<void> };
 
-function AccountingClaimForms({ kind, boot, onClose, onSaved }: {
-  kind: ClaimKind; boot: ClaimBootstrap; onClose: () => void; onSaved: () => void;
+function ClaimForms({ kind, boot, manager, onClose, onSaved }: {
+  kind: ClaimKind; boot: ClaimBootstrap; manager: boolean; onClose: () => void; onSaved: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const nextId = useRef(2);
@@ -328,13 +330,13 @@ function AccountingClaimForms({ kind, boot, onClose, onSaved }: {
     }
   };
 
-  return createPortal(<dialog ref={dialog} aria-labelledby="accounting-claim-forms-title"
+  return createPortal(<dialog ref={dialog} aria-labelledby="claim-forms-title"
     onCancel={event => { event.preventDefault(); close(); }}
     className="m-auto max-h-[94dvh] w-[calc(100%_-_1rem)] max-w-4xl overflow-hidden rounded-2xl border border-gray-700 bg-gray-900 p-0 text-gray-100 backdrop:bg-black/70">
     <div className="flex max-h-[94dvh] flex-col">
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-800 p-4">
         <div>
-          <h2 id="accounting-claim-forms-title" className="text-lg font-semibold">{accountingClaimKinds.find(([value]) => value === kind)?.[1]}</h2>
+          <h2 id="claim-forms-title" className="text-lg font-semibold">{accountingClaimKinds.find(([value]) => value === kind)?.[1]}</h2>
           <p className="text-xs text-gray-400">Расчёт в BYN. Время — по Минску.</p>
         </div>
         <button type="button" aria-label="Закрыть окно заявок" disabled={busy} onClick={close} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-gray-800"><X className="h-5 w-5" /></button>
@@ -344,7 +346,7 @@ function AccountingClaimForms({ kind, boot, onClose, onSaved }: {
           {forms.map(id => <ClaimEditor key={id} ref={editor => {
             if (editor) editors.current.set(id, editor);
             else editors.current.delete(id);
-          }} claim={null} initialKind={kind} boot={boot} manager
+          }} claim={null} initialKind={kind} boot={boot} manager={manager}
             inlineId={id} onRepeat={() => repeat(id)} onClose={() => remove(id)} onSaved={() => remove(id)} />)}
         </fieldset>
       </div>
@@ -366,6 +368,9 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
  claim: EmployeeClaim | null; initialKind?: ClaimKind; boot: ClaimBootstrap; manager: boolean;
  onClose: () => void; onSaved: () => void; inlineId?: number; onRepeat?: () => void;
 }>(function ClaimEditor({ claim, initialKind, boot, manager, onClose, onSaved, inlineId, onRepeat }, ref) {
+ const originalKind = claim?.lines[0]?.kind;
+ const expenseKind = isExpenseKind(initialKind) ? initialKind
+   : isExpenseKind(originalKind) && claim?.lines.every(line => line.kind === originalKind) ? originalKind : undefined;
  const {user}=useAuth();const dialog=useRef<HTMLDialogElement>(null);const requestIds = useRef(new Map<string, string>());
  const savedPeople = useRef(new Set<string>());
  const batchSubmit = useRef<boolean | null>(null);
@@ -405,9 +410,9 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
  const editable=proposing || claim?.state!=='paid'&&(manager||(ownClaim&&!expired&&(!claim||claim.state==='draft'||claim.state==='rejected')));
  const close=()=>{if(busy)return;if(!dirty||window.confirm('Закрыть без сохранения оставшихся изменений?')){if(savedPeople.current.size)onSaved();else onClose();}};
  useEffect(()=>{const node=dialog.current;node?.showModal();return()=>{node?.close();};},[]);
- useEffect(()=>{if(!eventId){setWorks([]);setFixedRates({});return;}let active=true;setLoadingWorks(true);claimWorks(eventId).then(data=>{if(active){setWorks(data.works);setFixedRates(data.fixed_rates);}}).catch(caught=>{if(active)setError(getErrorMessage(caught));}).finally(()=>{if(active)setLoadingWorks(false);});return()=>{active=false;};},[eventId]);
+ useEffect(()=>{if(!eventId || expenseKind){setWorks([]);setFixedRates({});setLoadingWorks(false);return;}let active=true;setLoadingWorks(true);claimWorks(eventId).then(data=>{if(active){setWorks(data.works);setFixedRates(data.fixed_rates);}}).catch(caught=>{if(active)setError(getErrorMessage(caught));}).finally(()=>{if(active)setLoadingWorks(false);});return()=>{active=false;};},[eventId, expenseKind]);
  const patch=(index:number,updates:Partial<ClaimDraftLine>)=>{setDirty(true);setLines(current=>current.map((line,i)=>i===index?{...line,...updates}:line));};
- const add=(kind:ClaimKind)=>{setDirty(true);setLines(current=>[...current,{kind,work_name:kind==='warehouse'?'Работа на складе':kind==='trip'?works.find(name=>/доставк/i.test(name)):kind==='time'?works.find(name=>!/доставк/i.test(name)):undefined,break_minutes:0,kilometers:'',description:'',amount:''}]);};
+ const add=(kind:ClaimKind)=>{setDirty(true);setLines(current=>current.length>=maxClaimLines?current:[...current,{kind,work_name:kind==='warehouse'?'Работа на складе':kind==='trip'?works.find(name=>/доставк/i.test(name)):kind==='time'?works.find(name=>!/доставк/i.test(name)):undefined,break_minutes:0,kilometers:'',description:'',amount:''}]);};
  const isFixed=(line:ClaimLine)=>line.kind==='time'&&!isHourlyClaimWork(line.work_name||'');
  const estimate=(line:ClaimLine, employee = person)=>{const calculated=lineEstimate(line,employee,boot.settings,!editable||((manager||proposing)&&(isFixed(line)?line.calculation==='fixed':line.rate!==undefined)),fixedRates);return !editable&&line.amount!==undefined?{...calculated,amount:Number(line.amount),minutes:line.minutes??calculated.minutes}:calculated;};
  const recipients = manager && !claim ? selectedPeople : [person];
@@ -416,10 +421,12 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
  const perform=async(action:()=>Promise<unknown>)=>{if(busy)return;setBusy(true);setError('');try{await action();onSaved();}catch(caught){setError(getErrorMessage(caught));}finally{setBusy(false);}};
  const prepareSave = (submit: boolean) => {
    if (busy) throw Error('Дождитесь завершения загрузки');
+   if (!editable) throw Error('Заявка недоступна для редактирования');
    if (loadingWorks) throw Error('Дождитесь загрузки работ мероприятия');
    if (batchSubmit.current !== null && batchSubmit.current !== submit) throw Error('Завершите сохранение оставшихся заявок в том же режиме.');
    if (!person || !recipients.length) throw Error('Выберите сотрудника');
    if (!lines.length) throw Error('Добавьте работу, поездку или расход');
+   if (lines.length > maxClaimLines) throw Error(`В одной заявке может быть не больше ${maxClaimLines} позиций`);
    const payloads = recipients.flatMap(employee => {
      const id = employee?.id ?? '';
      if (savedPeople.current.has(id)) return [];
@@ -520,7 +527,7 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
    {expired && !manager && <p className="text-sm text-accent-300">Мероприятие вне периода подачи заявок. Обратитесь в бухгалтерию.</p>}
    {loadingWorks&&<p role="status" className="text-xs text-gray-400">Загрузка работ мероприятия…</p>}
    <div className="space-y-3">{lines.map((line,index)=>{const calc=estimate(line);return <fieldset key={index} disabled={!editable||busy} className="min-w-0 space-y-3 rounded-xl border border-gray-700 p-3">
-    <div className="flex items-center justify-between"><h3 className="font-semibold">{index+1}. {lineNames[line.kind]}</h3>{editable&&!proposing&&((initialKind!=='expense'&&initialKind!=='allowance')||lines.length>1)&&<button type="button" aria-label={`Удалить позицию ${index+1}`} onClick={()=>{setLines(current=>current.filter((_,i)=>i!==index));setDirty(true);}} className="flex h-11 w-11 items-center justify-center rounded-lg text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4"/></button>}</div>
+    <div className="flex items-center justify-between"><h3 className="font-semibold">{index+1}. {lineNames[line.kind]}</h3>{editable&&!proposing&&(!expenseKind||lines.length>1)&&<button type="button" aria-label={`Удалить позицию ${index+1}`} onClick={()=>{setLines(current=>current.filter((_,i)=>i!==index));setDirty(true);}} className="flex h-11 w-11 items-center justify-center rounded-lg text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4"/></button>}</div>
     {(line.kind==='time'||line.kind==='trip')&&<label className="block space-y-1 text-xs text-gray-400">Работа<select aria-label={`Работа позиции ${index+1}`} disabled={proposing} value={line.work_name||''} onChange={event=>patch(index,{work_name:event.target.value,kind:/доставк/i.test(event.target.value)?'trip':'time',rate:undefined,amount:undefined,calculation:undefined})} className={input}><option value="">Выберите работу</option>{line.work_name&&!works.includes(line.work_name)&&<option>{line.work_name}</option>}{works.map(name=><option key={name}>{name}</option>)}</select></label>}
     {(line.kind==='time'||line.kind==='warehouse')&&<><div className="grid min-w-0 gap-3 sm:grid-cols-2"><label className="block min-w-0 space-y-1 text-xs text-gray-400">С<input aria-label={`Начало работы ${index+1}`} type="datetime-local" value={line.starts_at||''} onChange={event=>patch(index,{starts_at:event.target.value})} className={input}/></label><label className="block min-w-0 space-y-1 text-xs text-gray-400">По<input aria-label={`Окончание работы ${index+1}`} type="datetime-local" value={line.ends_at||''} onChange={event=>patch(index,{ends_at:event.target.value})} className={input}/></label></div></>}
     {line.kind==='warehouse'&&<label className="block space-y-1 text-xs text-gray-400">Выполненная работа<textarea aria-label={`Выполненная работа на складе ${index+1}`} required maxLength={2000} value={line.description||''} onChange={event=>patch(index,{description:event.target.value})} className={input}/></label>}
@@ -538,13 +545,17 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
       </li>)}
     </ul> : <p className="text-right text-sm tabular-nums text-gray-100">{(line.kind==='time'||line.kind==='warehouse')?`${Math.floor(Math.max(0,calc.minutes)/60)} ч ${Math.round(Math.max(0,calc.minutes)%60)} мин${isFixed(line)?(manager?` · ${money(calc.rate)} BYN/час · фиксированно `:' · за работу '):` × ${money(calc.rate)} BYN/час = `}`:line.kind==='trip'?manager?`${line.kilometers||0} км × ${money(calc.rate)} BYN/км = `:`${line.kilometers||0} км · Итого `:''}<strong>{money(calc.amount)} BYN</strong></p>}
    </fieldset>;})}</div>
-   {editable&&!proposing&&initialKind!=='expense'&&initialKind!=='allowance'&&<div className="flex flex-wrap gap-2">{initialKind!=='time'&&<button type="button" disabled={busy||Boolean(eventId)} title={eventId?'Склад подаётся без мероприятия':undefined} className={secondary} onClick={()=>add('warehouse')}>Склад</button>}{initialKind!=='warehouse'&&<><button type="button" disabled={busy||!eventId||loadingWorks} className={secondary} onClick={()=>add('time')}>+ Работа</button><button type="button" disabled={busy||!eventId||!works.some(name=>/доставк/i.test(name))} className={secondary} onClick={()=>add('trip')}>+ Поездка</button></>}</div>}
+   {editable && !proposing && expenseKind && <button type="button" disabled={busy || lines.length >= maxClaimLines}
+     className={`${secondary} inline-flex items-center gap-2`} onClick={() => add(expenseKind)}>
+     <Plus aria-hidden="true" className="h-4 w-4" />{expenseKind === 'expense' ? 'Добавить хозрасход' : 'Добавить расход'}
+   </button>}
+   {editable&&!proposing&&!expenseKind&&<div className="flex flex-wrap gap-2">{initialKind!=='time'&&<button type="button" disabled={busy||Boolean(eventId)} title={eventId?'Склад подаётся без мероприятия':undefined} className={secondary} onClick={()=>add('warehouse')}>Склад</button>}{initialKind!=='warehouse'&&<><button type="button" disabled={busy||!eventId||loadingWorks} className={secondary} onClick={()=>add('time')}>+ Работа</button><button type="button" disabled={busy||!eventId||!works.some(name=>/доставк/i.test(name))} className={secondary} onClick={()=>add('trip')}>+ Поездка</button></>}</div>}
    {(manager||claim?.review_note)&&<label className="block space-y-1 text-sm text-gray-300">Комментарий бухгалтера<textarea aria-label="Комментарий бухгалтера" disabled={!manager||busy||claim?.state==='paid'} value={note} onChange={event=>{setNote(event.target.value);if(inlineId)setDirty(true);}} placeholder="Причина исправления, отклонения или подтверждение проведённой выплаты" className={input}/></label>}
    {claim&&<><button type="button" className={secondary} onClick={()=>{void claimHistory(claim.id).then(setHistory).catch(caught=>setError(getErrorMessage(caught)));}}><History className="mr-1 inline h-4 w-4"/>История изменений</button>{history&&<ol className="space-y-2 text-xs text-gray-400">{history.map(row=><li key={row.id}>{date(row.created_at)} · {({save:'Сохранение',approve:'Утверждение',pay:'Отметка выплаты',reject:'Отклонение',return:'Возврат',withdraw:'Возврат в черновик'} as Record<string,string>)[row.action]||row.action}{row.after_value?.total!==undefined&&` · ${money(row.after_value.total)} BYN`}{row.after_value?.review_note&&` · ${row.after_value.review_note}`}</li>)}</ol>}</>}
   </div>
   <footer className="shrink-0 space-y-3 border-t border-gray-800 bg-gray-900 p-4"><div className="flex flex-wrap justify-between gap-2 text-sm tabular-nums"><span>Работы {money(workTotal)} · расходы {money(expenseTotal)}</span><strong>{editable?'Предварительно':'Итого'}: {money(sumClaimAmounts([workTotal,expenseTotal]))} BYN</strong></div><div className="flex flex-wrap justify-end gap-2">
    {onRepeat && <button type="button" disabled={busy} className={`${secondary} inline-flex items-center gap-2`} onClick={onRepeat}>
-     <Copy aria-hidden="true" className="h-4 w-4" />Повторить форму
+     <Copy aria-hidden="true" className="h-4 w-4" />{manager ? 'Повторить форму' : 'Добавить ещё заявку'}
    </button>}
    <button type="button" disabled={busy} className={secondary} onClick={close}>{inlineId ? 'Убрать форму' : 'Закрыть'}</button>
    {mayPropose && !proposing && <button type="button" className={primary} onClick={() => setProposing(true)}>Предложить правку</button>}
