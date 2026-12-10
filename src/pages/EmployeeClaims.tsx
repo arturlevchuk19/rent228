@@ -5,7 +5,7 @@ import { AccountingWorkCorrections, PersonalAccountingWork } from '../components
 import { TripFields } from '../components/TripFields';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Receipt, X, Trash2, History, Settings, ChevronDown, Search, Copy } from 'lucide-react';
+import { Plus, X, Trash2, History, Settings, ChevronDown, Search, Copy } from 'lucide-react';
 import { useAuth } from '../contexts/authContext';
 import { canAccess } from '../lib/roles';
 import { getErrorMessage } from '../lib/errors';
@@ -77,7 +77,6 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
    (filter==='all'||row.state===filter) &&
    `${row.employee_name} ${row.event_name}`.toLocaleLowerCase('ru-RU').includes(search.toLocaleLowerCase('ru-RU')));
  const canCreate = Boolean(boot && (manager ? boot.people.length || boot.personnel : boot.personnel));
- const addClaimLabel = 'Подать данные';
  const warehouseWork: AccountingWork[] = review ? rows.flatMap(claim => !claim.event_id && ['approved','paid'].includes(claim.state)
    ? claim.lines.flatMap((line, index) => {
      if (line.kind !== 'warehouse') return [];
@@ -90,18 +89,30 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
        hours: null, starts_at: start, ends_at: end, rate: line.rate == null ? null : String(line.rate),
        employee_name: claim.employee_name, warehouse: true }];
    }) : []) : [];
- const buttons = <>
-   <button type="button" aria-label={addClaimLabel} title={addClaimLabel} disabled={!canCreate}
-     className={primary} onClick={() => setEditor({ claim: null })}>
-     <Plus className="mr-1 inline h-4 w-4" /><span className="hidden md:inline">{addClaimLabel}</span>
-   </button>
-   {(['allowance', 'expense'] as const).map(kind => <button key={kind} type="button" aria-label={kind === 'expense' ? 'Хозрасходы' : 'Расходы'} disabled={!canCreate}
-     className={secondary} onClick={() => setEditor({ claim: null, kind })}>
-     <Receipt className="mr-1 inline h-4 w-4" />{kind === 'expense' ? 'Хозрасходы' : 'Расходы'}
-   </button>)}
- </>;
+ const selectTab = (next: typeof tab) => { setTab(next); setFilter('all'); };
  return <div className="space-y-4">
-  {!review && <MobileHeaderContent>{buttons}</MobileHeaderContent>}
+  {!review && <div className="flex flex-wrap items-center justify-between gap-2">
+    <nav aria-label="Разделы расчётов" className="flex items-center gap-1 rounded-xl border border-gray-800 bg-gray-900 p-1">
+      {([['events', 'Начисления'], ['requests', 'Заявки']] as const).map(([key, label]) => {
+        const active = key === 'events' ? tab === 'events' : tab !== 'events';
+        return <button type="button" key={key} aria-pressed={active} onClick={() => selectTab(key)}
+          className={`min-h-11 rounded-lg px-2.5 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500 sm:px-4 ${active ? 'bg-gray-800 text-white' : 'text-gray-300 hover:bg-gray-800/50 hover:text-white'}`}>
+          {label}
+        </button>;
+      })}
+    </nav>
+    <button type="button" disabled={!canCreate} aria-haspopup="dialog"
+      className={`${primary} inline-flex shrink-0 items-center gap-2`}
+      onClick={() => setChooseClaimKind(true)}>
+      <Plus aria-hidden="true" className="h-4 w-4" />Добавить
+    </button>
+  </div>}
+  {!review && tab !== 'events' && <nav aria-label="Состояния заявок" className="flex flex-wrap gap-x-4 gap-y-1 border-b border-gray-800">
+    {([['requests', 'Текущие'], ['moderation', 'Модерация'], ['archive', 'Архив']] as const).map(([key, label]) =>
+      <button type="button" key={key} aria-pressed={tab === key}
+        className={`min-h-11 border-b-2 px-1 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500 ${tab === key ? 'border-accent-500 text-accent-300' : 'border-transparent text-gray-300 hover:text-white'}`}
+        onClick={() => selectTab(key)}>{label}</button>)}
+  </nav>}
   {review && <MobileHeaderContent slot="afterTitle">
     <button type="button" aria-label="Добавить заявку" title="Добавить заявку" disabled={!canCreate}
       className="inline-flex h-11 w-11 items-center justify-center gap-2 rounded-lg bg-accent-500 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40 sm:w-auto sm:px-4"
@@ -116,7 +127,6 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
       <Settings aria-hidden="true" className="h-4 w-4" /><span className="hidden sm:inline">Тарифы поездок</span>
     </button>
   </MobileHeaderContent>}
-  {!review && <p className="max-w-2xl text-sm text-gray-400">Подайте работу на складе без мероприятия или выберите мероприятие в периоде от 30 дней назад до 7 дней вперёд.</p>}
   {manager && boot && !canCreate && <p className="text-sm text-gray-400">Для внесения заявки добавьте сотрудника в разделе «Персонал».</p>}
   {!loading&&!manager&&!boot?.personnel&&<p role="alert" className="rounded-xl border border-accent-700 p-4 text-sm text-accent-200">Учётная запись пока не связана с персоналом. Администратор может выбрать сотрудника при редактировании пользователя.</p>}
   {error&&<p role="alert" className="rounded-xl border border-red-900 p-3 text-sm text-red-300">{error}<button type="button" className="ml-3 underline" onClick={()=>void load()}>Повторить</button></p>}
@@ -132,12 +142,11 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
     </div> : <button ref={eventSearchButton} type="button" aria-label="Поиск мероприятий" title="Поиск мероприятий" aria-expanded={false}
       onClick={() => setEventSearchOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-gray-700 text-gray-300 hover:bg-gray-800"><Search aria-hidden="true" className="h-5 w-5" /></button>)} />}
 
-  <nav aria-label="Разделы расчётов" className="flex flex-wrap gap-2">
-    {([['events', review ? 'Мероприятия' : 'Мои начисления'], ['requests', review ? 'Заявки сотрудников' : 'Мои заявки'],
-      ['moderation', 'Модерация'], ['archive', 'Архив']] as const).map(([key, label]) =>
+  {review && <nav aria-label="Разделы расчётов" className="flex flex-wrap gap-2">
+    {([['events', 'Мероприятия'], ['requests', 'Заявки сотрудников'], ['moderation', 'Модерация'], ['archive', 'Архив']] as const).map(([key, label]) =>
       <button type="button" key={key} aria-pressed={tab === key} className={tab === key ? primary : secondary}
-        onClick={() => { setTab(key); setFilter('all'); }}>{label}</button>)}
-  </nav>
+        onClick={() => selectTab(key)}>{label}</button>)}
+  </nav>}
   <div hidden={tab !== 'events'}>{review
     ? <AccountingEventWork events={boot?.events ?? []} claims={rows} warehouse={warehouseWork}
       month={month} search={eventSearch} loading={loading} onMarkerChange={updateEventMarker} onPendingChange={onPendingChange} editable={manager} refreshSignal={refresh + (refreshSignal ?? 0)} onOpenClaim={claim => setEditor({claim})} />
@@ -522,6 +531,8 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
       ? [{ kind: 'time' }]
       : current.filter(line => line.kind === 'expense' || line.kind === 'allowance'));setDirty(true);}} className={input}><option value="">{initialKind === 'time' ? 'Выберите мероприятие' : 'Без мероприятия'}</option>{claim?.event_id && !selectedEvent && <option value={claim.event_id}>{claim.event_name}</option>}{eventOptions.map(row => <option key={row.id} value={row.id}>{eventLabel(row.venue, row.name, row.event_date)}</option>)}</select></label>
    </fieldset>
+   {!manager && !claim && initialKind === 'time' && !eventId &&
+     <p className="text-xs text-gray-400">Доступны мероприятия за последние 30 дней и на 7 дней вперёд.</p>}
    {isBatch && <p className="text-xs text-gray-400">Для каждого выбранного сотрудника будет создана отдельная заявка с указанными данными.</p>}
    {lines.some(line=>line.kind==='warehouse')&&<p className="text-xs text-gray-400">Работа на складе подаётся отдельно от мероприятий. Укажите время и выполненную работу; сумма рассчитывается по ставке сотрудника за работу на складе.</p>}
    {expired && !manager && <p className="text-sm text-accent-300">Мероприятие вне периода подачи заявок. Обратитесь в бухгалтерию.</p>}

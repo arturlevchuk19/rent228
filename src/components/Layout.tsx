@@ -40,7 +40,7 @@ const menuGroups: { label: string; items: { id: AppModule | 'my-claims'; label: 
     { id: 'contacts', label: 'Справочники', icon: Users },
   ] },
   { label: 'Финансы', items: [
-    { id: 'my-claims', label: 'Мои начисления', icon: DollarSign },
+    { id: 'my-claims', label: 'Начисления', icon: DollarSign },
     { id: 'payments', label: 'Бухгалтерия', icon: DollarSign },
     { id: 'personnel-report', label: 'Отчет по выплатам', icon: FileText },
   ] },
