@@ -195,8 +195,8 @@ function ProposalForm({ assignment: row, onClose, onSaved }: { assignment: Assig
 const states = { submitted: 'На проверке', approved: 'Утверждена', rejected: 'Отклонена' };
 const proposalLabels: Record<string, string> = { amount: 'Сумма', description: 'Назначение', starts_at: 'Начало', ends_at: 'Окончание', hours: 'Часы', days: 'Дни', kilometers: 'Километраж', rate: 'Ставка', trip_price: 'Стоимость поездки' };
 
-export function AccountingWorkCorrections({ review, canReview = false, archived, month, onChanged }: {
-  review: boolean; canReview?: boolean; archived: boolean; month?: string; onChanged: () => void;
+export function AccountingWorkCorrections({ review, canReview = false, archived, month, search = '', onChanged }: {
+  review: boolean; canReview?: boolean; archived: boolean; month?: string; search?: string; onChanged: () => void;
 }) {
   const { user } = useAuth();
   const [rows, setRows] = useState<Correction[]>([]);
@@ -216,7 +216,9 @@ export function AccountingWorkCorrections({ review, canReview = false, archived,
     });
     return () => { active = false; };
   }, [version, archived, review, user?.id]);
+  const query = search.trim().toLocaleLowerCase('ru-RU');
   const visible = rows.filter(row => (!month || accountingMonth(row.created_at) === month) &&
+    `${row.event_name} ${row.work_name}`.toLocaleLowerCase('ru-RU').includes(query) &&
     (archived ? row.state !== 'submitted' : row.state === 'submitted' || (!review && !row.archived_at)));
   const act = async (row: Correction, action: 'approve' | 'reject' | 'archive') => {
     if (busy) return;

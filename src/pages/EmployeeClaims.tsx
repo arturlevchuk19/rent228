@@ -75,7 +75,8 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
      row.state === 'submitted' || row.state === 'draft') &&
    (!review || accountingMonth(tab === 'archive' ? row.paid_at ?? row.updated_at : row.submitted_at ?? row.created_at) === month) &&
    (filter==='all'||row.state===filter) &&
-   `${row.employee_name} ${row.event_name}`.toLocaleLowerCase('ru-RU').includes(search.toLocaleLowerCase('ru-RU')));
+   `${row.employee_name} ${row.event_name} ${row.lines.map(line => line.description || line.work_name || '').join(' ')}`
+     .toLocaleLowerCase('ru-RU').includes(search.trim().toLocaleLowerCase('ru-RU')));
  const canCreate = Boolean(boot && (manager ? boot.people.length || boot.personnel : boot.personnel));
  const warehouseWork: AccountingWork[] = review ? rows.flatMap(claim => !claim.event_id && ['approved','paid'].includes(claim.state)
    ? claim.lines.flatMap((line, index) => {
@@ -128,8 +129,6 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
     </button>
   </MobileHeaderContent>}
   {manager && boot && !canCreate && <p className="text-sm text-gray-400">Для внесения заявки добавьте сотрудника в разделе «Персонал».</p>}
-  {!loading&&!manager&&!boot?.personnel&&<p role="alert" className="rounded-xl border border-accent-700 p-4 text-sm text-accent-200">Учётная запись пока не связана с персоналом. Администратор может выбрать сотрудника при редактировании пользователя.</p>}
-  {error&&<p role="alert" className="rounded-xl border border-red-900 p-3 text-sm text-red-300">{error}<button type="button" className="ml-3 underline" onClick={()=>void load()}>Повторить</button></p>}
   {(review || tab === 'events') && <Calendar monthFilter selectedPeriod={period} onPeriodChange={setPeriod}
     toolbarActions={tab === 'events' && (eventSearchOpen ? <div className="relative ml-1 min-w-0 flex-1 sm:max-w-xs">
       <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-3.5 h-4 w-4 text-gray-400" />
@@ -142,6 +141,8 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
     </div> : <button ref={eventSearchButton} type="button" aria-label="Поиск мероприятий" title="Поиск мероприятий" aria-expanded={false}
       onClick={() => setEventSearchOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-gray-700 text-gray-300 hover:bg-gray-800"><Search aria-hidden="true" className="h-5 w-5" /></button>)} />}
 
+  {!loading&&!manager&&!boot?.personnel&&<p role="alert" className="rounded-xl border border-accent-700 p-4 text-sm text-accent-200">Учётная запись пока не связана с персоналом. Администратор может выбрать сотрудника при редактировании пользователя.</p>}
+  {error&&<p role="alert" className="rounded-xl border border-red-900 p-3 text-sm text-red-300">{error}<button type="button" className="ml-3 underline" onClick={()=>void load()}>Повторить</button></p>}
   {review && <nav aria-label="Разделы расчётов" className="flex flex-wrap gap-2">
     {([['events', 'Мероприятия'], ['requests', 'Заявки сотрудников'], ['moderation', 'Модерация'], ['archive', 'Архив']] as const).map(([key, label]) =>
       <button type="button" key={key} aria-pressed={tab === key} className={tab === key ? primary : secondary}
@@ -153,16 +154,21 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
     : <><PersonalAccountingWork refresh={refresh} month={month} search={eventSearch} claims={rows} events={boot?.events ?? []} onOpenClaim={claim => setEditor({claim})} />
       <AccountingExpenseGroups claims={rows.filter(row => !row.event_id &&
         accountingMonth(row.approved_at ?? row.submitted_at ?? row.created_at) === month)} onOpen={claim => setEditor({claim})} /></>}</div>
-  {(tab === 'moderation' || tab === 'archive') && <AccountingWorkCorrections review={review} canReview={manager}
-    archived={tab === 'archive'} month={review ? month : undefined} onChanged={() => { setRefresh(value => value + 1); void load(); }} />}
-  {(tab === 'requests' || tab === 'archive') && <>
-    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
-      <input {...searchInputProps} aria-label="Поиск заявок" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Сотрудник или мероприятие…" className={input}/>
-      <select aria-label="Статус заявки" value={filter} onChange={event=>setFilter(event.target.value)} className={input}>
-        <option value="all">Все статусы раздела</option>{Object.entries(CLAIM_STATES).filter(([key]) => tab === 'archive' ? ['rejected','paid'].includes(key) : ['submitted','draft'].includes(key))
-          .map(([key,label])=><option key={key} value={key}>{label}</option>)}
-      </select>
+  {tab !== 'events' && (!review || tab !== 'moderation') && <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
+    <div className="relative min-w-0">
+      <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-gray-400" />
+      <input {...searchInputProps} aria-label="Поиск заявок" value={search} onChange={event => setSearch(event.target.value)}
+        placeholder={review ? 'Поиск по сотруднику или мероприятию' : 'Поиск по мероприятию или назначению'} className={`${input} pl-9`} />
     </div>
+    {tab !== 'moderation' && <select aria-label="Статус заявки" value={filter} onChange={event => setFilter(event.target.value)} className={input}>
+      <option value="all">Все статусы раздела</option>{Object.entries(CLAIM_STATES).filter(([key]) => tab === 'archive' ? ['rejected','paid'].includes(key) : ['submitted','draft'].includes(key))
+        .map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+    </select>}
+  </div>}
+  {(tab === 'moderation' || tab === 'archive') && <AccountingWorkCorrections review={review} canReview={manager}
+    archived={tab === 'archive'} month={review ? month : undefined} search={!review ? search : undefined}
+    onChanged={() => { setRefresh(value => value + 1); void load(); }} />}
+  {(tab === 'requests' || tab === 'archive') && <>
   {loading?<p role="status" className="py-10 text-center text-gray-400">Загрузка заявок…</p>:<div className="space-y-2">{visible.map(row=><button type="button" key={row.id} onClick={()=>setEditor({claim:row})} className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-800 bg-gray-900 p-4 text-left hover:border-accent-700"><span className="min-w-0"><span className="block break-words font-semibold text-gray-100">{row.event_name}</span>{review&&<span className="block text-sm text-gray-300">{row.employee_name}</span>}<span className="mt-1 block text-xs text-gray-400">{CLAIM_STATES[row.state]} · {date(row.updated_at)}</span></span><span className="text-right tabular-nums"><span className="block font-semibold text-gray-100">{money(row.total)} BYN</span><span className="block text-xs text-gray-400">Работы {money(row.work_amount)} · расходы {money(row.expense_amount)}</span></span></button>)}{!visible.length&&<p className="rounded-xl bg-gray-900 p-8 text-center text-sm text-gray-400">В этом разделе заявок нет.</p>}</div>}
   </>}
   {chooseClaimKind && <PeoplePicker title="Добавить заявку" closeLabel="Закрыть выбор типа заявки" onClose={() => setChooseClaimKind(false)}>
