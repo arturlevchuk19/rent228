@@ -3,7 +3,7 @@ import { ArrowLeft, Plus } from 'lucide-react';
 import { GARAGE_CATEGORIES, GARAGE_GROUPS, getEventGarageVehicles, type EventGarageVehicle } from '../lib/garage';
 import { isPositiveMileage, journeyDrivers, newProjectId, type ProjectTransport, type TransportDriver, type TransportPayee } from '../lib/eventProject';
 import { driverMileageRate, driverMileagePayout, moneyRound, passengerMileageRate, vehiclePayout, type PeopleDirectoryEntry } from '../lib/eventPeople';
-import { searchInputProps } from '../lib/searchInput';
+import { GarageVehicleChoices } from './GarageVehicleChoices';
 import { PeoplePicker } from './PeoplePicker';
 
 const input = 'block min-h-11 w-full rounded-lg border border-gray-700 bg-gray-950/50 px-3 py-2 text-base text-gray-200 focus:border-accent-500';
@@ -44,8 +44,6 @@ export function EventDeliveryVehicleForm({ workName, defaultCategory, allowPasse
       garageOwner={owner} onBack={() => setVehicleId('')} onClose={onClose} onSave={onSave} />;
   }
 
-  const visible = vehicles.filter(vehicle => vehicle.category === category && vehicle.employment_type === group &&
-    `${vehicle.name} ${vehicle.plate_number}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <PeoplePicker key="search" title="Выберите автомобиль" closeLabel="Закрыть поиск автомобиля" onClose={onClose}>
     <div className="space-y-3">
       {allowPassenger && <label className="block space-y-1 text-sm text-gray-300">Класс автомобиля
@@ -53,25 +51,9 @@ export function EventDeliveryVehicleForm({ workName, defaultCategory, allowPasse
           setCategory(event.target.value === 'passenger' ? 'passenger' : 'cargo'); setSearch('');
         }}>{Object.entries(GARAGE_CATEGORIES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
       </label>}
-      <div className="flex gap-2" role="group" aria-label="Группа автомобилей">
-        {(['staff', 'freelance'] as const).map(value => <button key={value} type="button" aria-pressed={group === value}
-          onClick={() => setGroup(value)}
-          className={`min-h-11 rounded-lg px-4 py-2 text-sm ${group === value ? 'bg-accent-500 text-gray-950' : 'bg-gray-800 text-gray-300'}`}>
-          {GARAGE_GROUPS[value]}
-        </button>)}
-      </div>
-      <input autoFocus aria-label="Поиск автомобиля" placeholder="Название или номер" {...searchInputProps}
-        value={search} onChange={event => setSearch(event.target.value)} className={input} />
-      {loading && <p role="status" className="text-sm text-gray-400">Загрузка автомобилей…</p>}
-      {error && <p role="alert" className="text-sm text-red-300">Не удалось загрузить автомобили из гаража.</p>}
-      {!loading && !error && !visible.length && <p className="py-2 text-sm text-gray-400">Автомобили не найдены.</p>}
-      <ul className="max-h-[40dvh] overflow-y-auto">
-        {visible.map(vehicle => <li key={vehicle.id} className="border-b border-gray-800">
-          <button type="button" onClick={() => setVehicleId(vehicle.id)} className="flex min-h-11 w-full flex-wrap items-center gap-x-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-gray-800">
-            <span className="break-words">{vehicle.name}</span><span className="text-gray-400">{vehicle.plate_number}</span>
-          </button>
-        </li>)}
-      </ul>
+      <GarageVehicleChoices vehicles={vehicles.filter(vehicle => vehicle.category === category)}
+        group={group} onGroupChange={setGroup} search={search} onSearchChange={setSearch} loading={loading}
+        error={error} onSelect={vehicle => setVehicleId(vehicle.id)} inputClass={input} />
     </div>
   </PeoplePicker>;
 }

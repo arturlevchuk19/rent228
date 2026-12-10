@@ -128,7 +128,7 @@ function budgetReport(event: ReportEvent) {
 
 function matchesAssignment(line: ClaimLine, assignment: ProjectPerson, personId: string) {
   if (assignment.personnel_id !== personId || reportWorkKey(assignment.work_name || '') !== reportWorkKey(line.work_name || '')) return false;
-  if (line.kind === 'trip') return !!assignment.trip && amount(assignment.trip.kilometers) === amount(line.kilometers);
+  if (line.kind === 'trip') return !line.vehicle_id && !!assignment.trip && amount(assignment.trip.kilometers) === amount(line.kilometers);
   if (line.kind !== 'time' || assignment.trip || assignment.days !== undefined) return false;
   if (assignment.starts_at || assignment.ends_at) {
     if (!assignment.starts_at || !assignment.ends_at || !line.starts_at || !line.ends_at) return false;
@@ -171,7 +171,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
         amount: amount(line.amount), payment: reportPaymentChannel(event),
         paid: claim.state === 'paid', expense, direct: line.kind === 'expense',
         warehouse: line.kind === 'warehouse', workDate: workDay(line.starts_at),
-        ...(line.kind === 'trip' ? { kilometers: amount(line.kilometers), ownCar: line.own_car } : {}),
+        ...(line.kind === 'trip' ? { kilometers: amount(line.kilometers), ownCar: line.own_car, vehicle: line.vehicle_name } : {}),
         ...(line.minutes ? { hours: line.minutes / 60, rate: String(line.rate ?? '') } : {}),
       };
       return line.kind === 'trip' ? splitTrip(row, Boolean(line.own_car), Boolean(line.own_fuel), driver_rate) : [row];
@@ -185,13 +185,27 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
     const matchedPeople = new Set<string>();
     const paidPeople = new Set<string>();
     const matchedLines = new Map<string, Set<number>>();
+    const transportDrivers = project.transport.flatMap(trip => journeyDrivers(trip.journey).map((driver, index) => ({
+      id: `transport:${trip.id}:${index}`, vehicleId: trip.vehicle_id, driver,
+    })));
+    const matchedDrivers = new Set<string>();
+    const paidDrivers = new Set<string>();
+
     for (const claim of [...related].sort((a, b) => Number(b.state === 'paid') - Number(a.state === 'paid'))) {
       claim.lines.forEach((line, index) => {
-        const person = project.people.find(row => !matchedPeople.has(row.id) && matchesAssignment(line, row, claim.personnel_id));
-        if (!person) return;
-        matchedPeople.add(person.id);
-        if (claim.state === 'paid') paidPeople.add(person.id);
-        else {
+        const transport = line.kind === 'trip' && line.vehicle_id && transportDrivers.find(row =>
+          !matchedDrivers.has(row.id) && row.vehicleId === line.vehicle_id &&
+          row.driver.id === claim.personnel_id && row.driver.kilometers === amount(line.kilometers));
+        if (transport) {
+          matchedDrivers.add(transport.id);
+          if (claim.state === 'paid') paidDrivers.add(transport.id);
+        } else {
+          const person = project.people.find(row => !matchedPeople.has(row.id) && matchesAssignment(line, row, claim.personnel_id));
+          if (!person) return;
+          matchedPeople.add(person.id);
+          if (claim.state === 'paid') paidPeople.add(person.id);
+        }
+        if (claim.state !== 'paid') {
           const indices = matchedLines.get(claim.id) ?? new Set<number>();
           indices.add(index);
           matchedLines.set(claim.id, indices);
@@ -220,7 +234,11 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
       const owner = trip.journey?.owner;
       const vehicleCost = vehiclePayout(trip);
       if (owner || vehicleCost) add(owner?.id || '', owner?.name || trip.vehicle, vehicleCost, 'owner', { expense: true, vehicle: trip.vehicle, kilometers: trip.journey?.kilometers });
-      journeyDrivers(trip.journey).forEach((driver, index) => add(driver.id, driver.name, driverMileagePayout(driver.kilometers), String(index), { expense: false, driver: true, kilometers: driver.kilometers }));
+      journeyDrivers(trip.journey).forEach((driver, index) => {
+        if (paidDrivers.has(`transport:${trip.id}:${index}`)) return;
+        add(driver.id, driver.name, driverMileagePayout(driver.kilometers), String(index),
+          { expense: false, driver: true, kilometers: driver.kilometers, vehicle: trip.vehicle });
+      });
     }
     rows.push(...related.flatMap(claim => claimRows(claim, event, matchedLines.get(claim.id))));
     const totals = budgetReport(event);

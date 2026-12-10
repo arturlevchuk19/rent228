@@ -140,3 +140,18 @@ const supportEvent = { ...installationEvent, details: { people: supportWorks } }
 const supportReport = buildPersonnelReport({ events: [supportEvent], claims: [] });
 assert.deepEqual(supportReport.events[0].metrics, [{ name: 'Монтаж/демонтаж', budget: 300, cost: 110 }]);
 assert.deepEqual(supportReport.rows.map(row => [row.work, row.amount]), [['Сборы', 30], ['Дорога', 80]]);
+
+const recordedVehicleEvent = { ...transportEvent, details: {
+  ...transportEvent.details, people: [],
+  transport: transportEvent.details.transport.map(row => ({ ...row, vehicle_id: 'cargo-vehicle' })),
+} };
+const vehicleClaim = { ...paidTrip, lines: [{ kind: 'trip', work_name: driving.work_name,
+  kilometers: 12, vehicle_id: 'cargo-vehicle', vehicle_name: 'Микроавтобус', amount: 4 }] };
+const approvedVehicle = buildPersonnelReport({ events: [recordedVehicleEvent], claims: [{ ...vehicleClaim, state: 'approved' }] });
+assert.deepEqual(approvedVehicle.rows.map(row => [row.work, row.amount]), [
+  ['Машина', 5], ['Доставка тех. персонала', 3],
+], 'An approved claim for an existing vehicle trip does not duplicate the driver payment');
+const paidVehicle = buildPersonnelReport({ events: [recordedVehicleEvent], claims: [vehicleClaim] });
+assert.deepEqual(paidVehicle.rows.map(row => [row.work, row.amount, row.paid, row.vehicle]), [
+  ['Машина', 5, false, 'Микроавтобус'], ['Доставка тех. персонала', 4, true, 'Микроавтобус'],
+], 'A paid claim replaces the driver assignment and keeps its saved amount and vehicle');

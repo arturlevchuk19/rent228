@@ -46,6 +46,11 @@ export async function getEventGarageVehicles(): Promise<EventGarageVehicle[]> {
  if(error)throw error;
  return data || [];
 }
+export async function getClaimGarageVehicles(): Promise<Pick<EventGarageVehicle, 'id' | 'name' | 'plate_number' | 'employment_type'>[]> {
+ const {data,error}=await supabase.rpc('employee_claim_garage_vehicles');
+ if(error)throw error;
+ return data || [];
+}
 export async function getGarageVehicles(): Promise<GarageVehicle[]> {
  const {data,error}=await supabase.from('garage_vehicles').select('*, editor:users!garage_vehicles_updated_by_fkey(full_name)').order('name');
  if(error)throw error;

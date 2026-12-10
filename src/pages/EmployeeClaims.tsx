@@ -1,3 +1,5 @@
+import { ClaimDeliveryVehiclePicker } from '../components/ClaimDeliveryVehiclePicker';
+import { deliveryCategory } from '../lib/eventPeople';
 import { AccountingEventMarker } from '../components/AccountingEventMarker';
 import { AccountingEventEditor } from '../components/AccountingEventEditor';
 import { accountingMonth, AccountingExpenseGroups } from '../components/AccountingExpenseGroups';
@@ -393,6 +395,7 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
  const [lines,setLines]=useState<ClaimDraftLine[]>(()=>claim?claim.lines.map(line=>({...line,starts_at:line.starts_at?minskInput(line.starts_at):undefined,ends_at:line.ends_at?minskInput(line.ends_at):undefined})):initialKind&&initialKind!=='time'?[{kind:initialKind,work_name:initialKind==='warehouse'?'Работа на складе':undefined,description:'',amount:'',receipt_path:''}]:[]);
  const [note,setNote]=useState(claim?.review_note||''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false),[history,setHistory]=useState<Awaited<ReturnType<typeof claimHistory>>|null>(null),[receiptPreview,setReceiptPreview]=useState('');
  const [personPickerOpen, setPersonPickerOpen] = useState(false);
+ const [vehiclePickerIndex, setVehiclePickerIndex] = useState<number | null>(null);
  const personId = personIds[0] || '';
  const person=boot.people.find(row=>row.id===personId)||(boot.personnel?.id===personId?boot.personnel:null)||(manager&&claim?{id:claim.personnel_id,full_name:claim.employee_name,installation_rate:0,warehouse_rate:0}:null);
  const people = boot.personnel && !boot.people.some(row => row.id === boot.personnel?.id)
@@ -545,9 +548,23 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
    {loadingWorks&&<p role="status" className="text-xs text-gray-400">Загрузка работ мероприятия…</p>}
    <div className="space-y-3">{lines.map((line,index)=>{const calc=estimate(line);return <fieldset key={index} disabled={!editable||busy} className="min-w-0 space-y-3 rounded-xl border border-gray-700 p-3">
     <div className="flex items-center justify-between"><h3 className="font-semibold">{index+1}. {lineNames[line.kind]}</h3>{editable&&!proposing&&(!expenseKind||lines.length>1)&&<button type="button" aria-label={`Удалить позицию ${index+1}`} onClick={()=>{setLines(current=>current.filter((_,i)=>i!==index));setDirty(true);}} className="flex h-11 w-11 items-center justify-center rounded-lg text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4"/></button>}</div>
-    {(line.kind==='time'||line.kind==='trip')&&<label className="block space-y-1 text-xs text-gray-400">Работа<select aria-label={`Работа позиции ${index+1}`} disabled={proposing} value={line.work_name||''} onChange={event=>patch(index,{work_name:event.target.value,kind:/доставк/i.test(event.target.value)?'trip':'time',rate:undefined,amount:undefined,calculation:undefined})} className={input}><option value="">Выберите работу</option>{line.work_name&&!works.includes(line.work_name)&&<option>{line.work_name}</option>}{works.map(name=><option key={name}>{name}</option>)}</select></label>}
+    {(line.kind==='time'||line.kind==='trip')&&<label className="block space-y-1 text-xs text-gray-400">Работа<select aria-label={`Работа позиции ${index+1}`} disabled={proposing} value={line.work_name||''} onChange={event => {
+      const work_name = event.target.value;
+      patch(index, { work_name, kind: /доставк/i.test(work_name) ? 'trip' : 'time', rate: undefined, amount: undefined, calculation: undefined,
+        ...(deliveryCategory(work_name) === 'cargo' ? {} : { vehicle_id: undefined, vehicle_name: undefined }) });
+    }} className={input}><option value="">Выберите работу</option>{line.work_name&&!works.includes(line.work_name)&&<option>{line.work_name}</option>}{works.map(name=><option key={name}>{name}</option>)}</select></label>}
     {(line.kind==='time'||line.kind==='warehouse')&&<><div className="grid min-w-0 gap-3 sm:grid-cols-2"><label className="block min-w-0 space-y-1 text-xs text-gray-400">С<input aria-label={`Начало работы ${index+1}`} type="datetime-local" value={line.starts_at||''} onChange={event=>patch(index,{starts_at:event.target.value})} className={input}/></label><label className="block min-w-0 space-y-1 text-xs text-gray-400">По<input aria-label={`Окончание работы ${index+1}`} type="datetime-local" value={line.ends_at||''} onChange={event=>patch(index,{ends_at:event.target.value})} className={input}/></label></div></>}
     {line.kind==='warehouse'&&<label className="block space-y-1 text-xs text-gray-400">Выполненная работа<textarea aria-label={`Выполненная работа на складе ${index+1}`} required maxLength={2000} value={line.description||''} onChange={event=>patch(index,{description:event.target.value})} className={input}/></label>}
+    {line.kind === 'trip' && deliveryCategory(line.work_name || '') === 'cargo' && <>
+      {line.vehicle_name && <p className="text-sm text-gray-200">Автомобиль: {line.vehicle_name}</p>}
+      {editable && !proposing && <div className="flex flex-wrap gap-2">
+        <button type="button" className={`${secondary} inline-flex items-center gap-2`} onClick={() => setVehiclePickerIndex(index)}>
+          <Plus aria-hidden="true" className="h-4 w-4" />{line.vehicle_id ? 'Сменить автомобиль' : 'Добавить автомобиль'}
+        </button>
+        {line.vehicle_id && <button type="button" className={secondary}
+          onClick={() => patch(index, { vehicle_id: undefined, vehicle_name: undefined, rate: undefined })}>Убрать автомобиль</button>}
+      </div>}
+    </>}
     {line.kind==='trip'&&proposing&&<label className="block text-xs text-gray-400">Километраж, км<input className={input} type="number" min="0.01" step="any" value={line.kilometers??''} onChange={event=>patch(index,{kilometers:event.target.value})} /></label>}
     {line.kind==='trip'&&!proposing&&<TripFields value={line} kilometersLabel={`Километраж позиции ${index+1}`} inputClass={input} onChange={updates=>patch(index,{...updates,...('kilometers' in updates?{}:{rate:undefined})})}/>}
     {(line.kind==='expense'||line.kind==='allowance')&&<><label className="block space-y-1 text-xs text-gray-400">Назначение<textarea aria-label={`Назначение расхода ${index+1}`} value={line.description||''} onChange={event=>patch(index,{description:event.target.value})} className={input}/></label><label className="block space-y-1 text-xs text-gray-400">Сумма, BYN<input aria-label={`Сумма расхода ${index+1}`} type="number" min="0" step="0.01" value={line.amount??''} onChange={event=>patch(index,{amount:event.target.value})} className={input}/></label>{manager && !claim && selectedPeople.length
@@ -581,6 +598,12 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
    {!manager&&ownClaim&&claim&&['submitted','rejected'].includes(claim.state)&&!expired&&<button type="button" className={secondary} disabled={busy} onClick={()=>void perform(()=>reviewClaim(claim,'withdraw'))}>Вернуть в черновик</button>}
    {manager&&claim&&<>{claim.state==='submitted'&&<button type="button" disabled={busy||dirty} className={primary} onClick={()=>void perform(()=>reviewClaim(claim,'approve',note))}>Утвердить</button>}{['submitted','approved'].includes(claim.state)&&<><button type="button" disabled={busy||dirty} className={secondary} onClick={()=>void perform(()=>reviewClaim(claim,'return',note))}>На исправление</button><button type="button" disabled={busy||dirty} className={secondary} onClick={()=>void perform(()=>reviewClaim(claim,'reject',note))}>Отклонить</button></>}{claim.state==='approved'&&<button type="button" disabled={busy||dirty} className={primary} onClick={()=>void perform(()=>reviewClaim(claim,'pay',note.trim() || 'Выплата подтверждена бухгалтером'))}>Отметить выплату</button>}</>}
   </div></footer>
+  {vehiclePickerIndex !== null && <ClaimDeliveryVehiclePicker inputClass={input} onClose={() => setVehiclePickerIndex(null)}
+    onSelect={vehicle => {
+      patch(vehiclePickerIndex, { vehicle_id: vehicle.id, vehicle_name: [vehicle.name, vehicle.plate_number].filter(Boolean).join(' · '),
+        own_car: false, own_fuel: false, rate: undefined });
+      setVehiclePickerIndex(null);
+    }} />}
   {personPickerOpen && <ClaimPersonPicker people={people} currentIds={personIds} onSelect={changePerson} onClose={() => setPersonPickerOpen(false)} />}
   {receiptPreview&&<div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-gray-950/95 p-4"><button type="button" autoFocus className={secondary} onClick={()=>setReceiptPreview('')}>Закрыть фото чека</button><img src={receiptPreview} alt="Фото чека" className="max-h-[75dvh] max-w-full object-contain"/></div>}
  </>;

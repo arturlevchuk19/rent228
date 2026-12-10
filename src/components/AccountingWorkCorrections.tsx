@@ -136,7 +136,7 @@ export function PersonalAccountingWork({ refresh, month, search, claims, events,
             </li>)}
             {confirmed.flatMap(claim => claim.lines.map((line, index) => ['time', 'warehouse', 'trip'].includes(line.kind) && <li
               key={`${claim.id}:${index}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-              <div className="min-w-0 break-words">{line.work_name || 'Работа'}
+              <div className="min-w-0 break-words">{line.work_name || 'Работа'}{line.vehicle_name && ` · ${line.vehicle_name}`}
                 <p className="text-sm tabular-nums text-gray-300">{claimCalculation(line)}</p></div>
               <button type="button" className={button} onClick={() => onOpenClaim(claim)}>Открыть заявку</button>
             </li>))}

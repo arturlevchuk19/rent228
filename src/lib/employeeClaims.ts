@@ -6,7 +6,7 @@ export type ClaimKind = 'time'|'trip'|'warehouse'|'expense'|'allowance';
 export interface ClaimLine {
  id?:number; kind:ClaimKind; work_name?:string; starts_at?:string; ends_at?:string;
  break_minutes?:number|string; kilometers?:number|string; own_car?:boolean; own_fuel?:boolean;
- description?:string; receipt_path?:string; amount?:number|string; rate?:number|string; minutes?:number; calculation?:'fixed'|'hourly'; budget_id?:string;
+ description?:string; receipt_path?:string; vehicle_id?:string; vehicle_name?:string; amount?:number|string; rate?:number|string; minutes?:number; calculation?:'fixed'|'hourly'; budget_id?:string;
 }
 export interface ClaimPerson {id:string;full_name:string;account_user_id?:string|null;employment_type?:'staff'|'freelance'|null;installation_rate:number;warehouse_rate:number;warehouse_work_rate?:number;}
 export type AccountingMarkerColor = typeof BUDGET_MARKER_COLORS[number];
