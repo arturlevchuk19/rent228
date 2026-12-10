@@ -558,12 +558,12 @@ export function EventForm({ event, onClose, onSave, onSpecificationOpen, present
         {saveMessage && <p role="status" className="text-sm text-emerald-400">{saveMessage}</p>}
       </div>}
           {page && <>
-              {user?.role !== 'staff' && <EventBudgetsPanel eventId={effectiveEventId} budgets={budgets} onChanged={checkBudgetItems} onOpen={id => { setSelectedBudgetId(id); setShowBudgetEditor(true); }} />}
-            <ProjectSection title="Спецификации" count={budgets.length}>
+            {user?.role !== 'staff' && (canAccess(user, 'budgets', 2) || (canAccess(user, 'budgets') && budgets.length > 0)) && <EventBudgetsPanel eventId={effectiveEventId} budgets={budgets} onChanged={checkBudgetItems} onOpen={id => { setSelectedBudgetId(id); setShowBudgetEditor(true); }} />}
+            {canAccess(user, 'specifications') && (editEvent || budgets.length > 0) && <ProjectSection title="Спецификации" count={budgets.length}>
               {!budgets.length && <p className="text-sm text-gray-500">Спецификации появятся после добавления смет.</p>}
-              {budgets.map(budget => <button key={budget.id} type="button" disabled={!canAccess(user, 'specifications')} onClick={() => { if (effectiveEventId) onSpecificationOpen?.(effectiveEventId, budget.id); }} className="mb-2 flex w-full items-center gap-2 rounded-lg border border-gray-800 p-3 text-left text-sm text-gray-300"><FileText className="h-4 w-4" />{budget.name}</button>)}
-            </ProjectSection>
-            <EventProjectBlocks value={project} onChange={setProject} editable={canAccess(user, 'events', 2)} eventDate={formData.event_date} />
+              {budgets.map(budget => <button key={budget.id} type="button" onClick={() => { if (effectiveEventId) onSpecificationOpen?.(effectiveEventId, budget.id); }} className="mb-2 flex w-full items-center gap-2 rounded-lg border border-gray-800 p-3 text-left text-sm text-gray-300"><FileText className="h-4 w-4" />{budget.name}</button>)}
+            </ProjectSection>}
+            <EventProjectBlocks value={project} onChange={setProject} editable={editEvent} eventDate={formData.event_date} />
           </>}
 
           {!page && <details ref={detailsRef} open={page ? !event : true} className={page ? 'overflow-hidden rounded-2xl border border-gray-800 bg-gray-900/70' : 'contents'}>
@@ -823,7 +823,7 @@ export function EventForm({ event, onClose, onSave, onSpecificationOpen, present
           </fieldset>
           </details>}
 
-          {page && <ProjectSection title="Примечания"><textarea aria-label="Примечания мероприятия" value={formData.notes} disabled={!canAccess(user, 'events', 2)} onChange={event => setFormData({ ...formData, notes: event.target.value })} rows={3} className="w-full rounded-lg border border-gray-700 bg-gray-800 p-3 text-sm text-gray-200" /></ProjectSection>}
+          {page && (editEvent || formData.notes.trim()) && <ProjectSection title="Примечания" defaultOpen={Boolean(formData.notes.trim())}><textarea aria-label="Примечания мероприятия" value={formData.notes} disabled={!editEvent} onChange={event => setFormData({ ...formData, notes: event.target.value })} rows={3} className="w-full rounded-lg border border-gray-700 bg-gray-800 p-3 text-sm text-gray-200" /></ProjectSection>}
           <div className="sticky bottom-0 z-10 rounded-xl bg-gray-900/95 px-4 py-3 border border-gray-800 flex flex-col md:flex-row md:items-center md:justify-between gap-4 md:gap-2">
             {!page && legacyActions}
             {page && pageError && <p role="alert" className="min-w-0 flex-1 text-xs text-red-300">{pageError}</p>}

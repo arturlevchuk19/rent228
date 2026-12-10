@@ -5,7 +5,8 @@ export function ProjectSection({ title, subtitle, count, children, editor, edita
   title: string; subtitle?: string; count?: number; children: ReactNode; editor?: ReactNode;
   editable?: boolean; defaultOpen?: boolean; actions?: ReactNode; titleActions?: ReactNode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [openOverride, setOpen] = useState<boolean>();
+  const open = openOverride ?? (defaultOpen || (count ?? 0) > 0);
   const [editing, setEditing] = useState(false);
   const contentId = useId();
   return <section className="overflow-hidden rounded-2xl border border-gray-800 bg-gray-900">

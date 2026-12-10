@@ -53,7 +53,7 @@ assert.match(api.validateProjectDetails({...periodProject,people:[{...periodProj
 
 const resolvePeopleDependency = (name) => {
   if (name === './eventProject') return api;
-  if (name === './employeeClaimMath' || name === './budgetPricing' || name === './installationWork') return load(`src/lib/${name.slice(2)}.ts`);
+  if (name === './employeeClaimMath' || name === './budgetPricing' || name === './installationWork' || name === './calendar') return load(`src/lib/${name.slice(2)}.ts`);
   if (name === './personnel' || name === './budgetCoefficientGroups') return {};
   return require(name);
 };
