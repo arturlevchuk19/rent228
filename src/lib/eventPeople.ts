@@ -5,7 +5,7 @@ import type { EventBudget } from './eventBudgets';
 import type { BudgetItem, Event } from './events';
 import { roundBudgetPrice, ceilCurrencyUnit, calcCombinedUnitPrice, calcDay1UnitPrice, isPersonnelDeliveryWorkName } from './budgetPricing';
 import { lineEstimate, workDurationMinutes } from './employeeClaimMath';
-import { journeyDrivers, type ProjectPerson, type ProjectTransport } from './eventProject';
+import { journeyDrivers, type PeopleWorkOrder, type ProjectPerson, type ProjectTransport } from './eventProject';
 import { installationSubworks, installationWorkName, isCombinedInstallationWork, isInstallationBudgetWork, isInstallationGroupWork, usesHandlingRate, workNameKey } from './installationWork';
 
 export type PeopleDirectoryEntry = Pick<Personnel, 'id' | 'full_name' | 'employment_type' | 'show_in_budgets' | 'warehouse_rate' | 'warehouse_work_rate' | 'installation_rate'>;
@@ -102,17 +102,15 @@ export function budgetWorkAmountBYN(item: BudgetItem, settings: Partial<Event>):
   const unitUSD = mode === 'combined_only' ? calcCombinedUnitPrice(item, days) : calcDay1UnitPrice(item, days);
   return moneyRound(ceilCurrencyUnit(unitUSD * rate) * item.quantity);
 }
-export function budgetPeopleWorks(items: BudgetItem[], settings: Partial<Event>): BudgetPeopleWork[] {
+export function groupBudgetPeopleWorks(works: BudgetPeopleWork[]): BudgetPeopleWork[] {
   const totals = new Map<string, BudgetPeopleWork>();
   const add = (id: string, name: string, amount: number) => {
     const key = normalized(name);
     const previous = totals.get(key);
     totals.set(key, { id: previous?.id || id, name: previous?.name || name, budgetAmount: moneyRound((previous?.budgetAmount || 0) + amount) });
   };
-  for (const item of getEffectiveBudgetItems(items, settings)) {
-    if (item.item_type !== 'work') continue;
-    const name = (item.work_item?.name || item.name || 'Работа').trim();
-    add(item.work_item_id || item.id, isCombinedInstallationWork(name) ? installationWorkName : name, budgetWorkAmountBYN(item, settings));
+  for (const { id, name, budgetAmount } of works) {
+    add(id, isCombinedInstallationWork(name) ? installationWorkName : name, budgetAmount);
   }
   const firstInstallationWork = totals.get(normalized(installationWorkName)) ??
     [...totals.values()].find(work => isInstallationBudgetWork(work.name));
@@ -126,6 +124,84 @@ export function budgetPeopleWorks(items: BudgetItem[], settings: Partial<Event>)
     totals.set(normalized(installationWorkName), { id: firstInstallationWork.id, name: installationWorkName, budgetAmount });
   }
   return [...totals.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+}
+
+export function budgetPeopleWorks(items: BudgetItem[], settings: Partial<Event>): BudgetPeopleWork[] {
+  return groupBudgetPeopleWorks(getEffectiveBudgetItems(items, settings).filter(item => item.item_type === 'work').map(item => ({
+    id: item.work_item_id || item.id, name: (item.work_item?.name || item.name || 'Работа').trim(),
+    budgetAmount: budgetWorkAmountBYN(item, settings),
+  })));
+}
+
+export const installationCategoryId = 'installation-work-category';
+
+export function accountingWorkOptions(works: BudgetPeopleWork[], customWorks: PeopleWork[], includeCargo: boolean) {
+  const options = [...works, ...customWorks.filter(custom => !works.some(work => workNameKey(work.name) === workNameKey(custom.name)))
+    .map(work => ({ ...work, budgetAmount: work.budgetAmount ?? 0 }))];
+  if (includeCargo && !options.some(work => deliveryCategory(work.name) === 'cargo')) {
+    options.push({ id: 'delivery-equipment', name: 'Доставка оборудования', budgetAmount: 0 });
+  }
+  return options;
+}
+
+type WorkReference = Pick<ProjectPerson, 'work_id' | 'work_name'>;
+
+export function accountingWorkGroupId(options: PeopleWork[], reference: WorkReference) {
+  const { work_id, work_name } = reference;
+  return options.find(work => work.id === work_id || workNameKey(work.name) === workNameKey(work_name || ''))?.id ||
+    work_id || work_name || 'legacy';
+}
+
+export function accountingWorkOrder(groups: Iterable<[string, { name: string }]>, hasInstallation: boolean, saved?: PeopleWorkOrder) {
+  const installation: string[] = [];
+  const categories: [string, { name: string }][] = [];
+  for (const entry of groups) {
+    if (hasInstallation && isInstallationGroupWork(entry[1].name)) installation.push(entry[0]);
+    else categories.push(entry);
+  }
+  categories.sort((a, b) => peopleWorkPriority(a[1].name) - peopleWorkPriority(b[1].name) || a[1].name.localeCompare(b[1].name, 'ru'));
+  const category = orderWorkIds([
+    ...(hasInstallation ? [installationCategoryId] : []), ...categories.map(([id]) => id),
+  ], saved?.categories ?? []);
+  const item = orderWorkIds(installation, saved?.installation ?? []);
+  return { category, item };
+}
+
+export interface AccountingAccrualWorkLayout {
+  budgetWorks: PeopleWork[];
+  customWorks: PeopleWork[];
+  references: WorkReference[];
+  order?: PeopleWorkOrder;
+}
+
+export function accrualWorkComparator(layout?: AccountingAccrualWorkLayout) {
+  const available = accountingWorkOptions(groupBudgetPeopleWorks((layout?.budgetWorks ?? [])
+    .map(work => ({ ...work, budgetAmount: 0 }))), layout?.customWorks ?? [], true);
+  const hasInstallation = available.some(work => isCombinedInstallationWork(work.name));
+  const options = withLoadingWorks(available);
+  const groups = new Map(options.map(work => [work.id, work]));
+  for (const reference of layout?.references ?? []) {
+    const id = accountingWorkGroupId(options, reference);
+    if (!groups.has(id)) groups.set(id, { id, name: reference.work_name || 'Ранее добавленные участники', budgetAmount: 0 });
+  }
+  const saved = layout?.order;
+  const { category, item } = accountingWorkOrder(groups, hasInstallation, {
+    categories: Array.isArray(saved?.categories) ? saved.categories : [],
+    installation: Array.isArray(saved?.installation) ? saved.installation : [],
+  });
+  const ids = category.flatMap(id => id === installationCategoryId ? item : [id]);
+  const ranks = new Map(ids.map((id, index) => [id, index]));
+  const byName = new Map(ids.map((id, index) => [workNameKey(groups.get(id)?.name ?? ''), index]));
+  const rank = ({ work_id, work_name }: WorkReference) => ranks.get(accountingWorkGroupId(options, { work_id, work_name })) ??
+    byName.get(workNameKey(work_name ?? '')) ?? Infinity;
+  return (a: WorkReference, b: WorkReference) => {
+    const first = rank(a);
+    const second = rank(b);
+    if (first !== second) return first - second;
+    if (first !== Infinity) return 0;
+    return peopleWorkPriority(a.work_name ?? '') - peopleWorkPriority(b.work_name ?? '') ||
+      (a.work_name ?? '').localeCompare(b.work_name ?? '', 'ru');
+  };
 }
 
 export function documentPeopleWorks(items: BudgetItem[], budget: Pick<EventBudget, 'id' | 'is_primary' | 'settings'>): BudgetPeopleWork[] {

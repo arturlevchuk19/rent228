@@ -167,3 +167,23 @@ assert.equal(updated.starts_at, '2026-11-22T00:00');
 assert.equal(updated.ends_at, '2026-11-22T08:30');
 assert.equal(updated.hours, undefined);
 assert.equal(peopleAPI.personWorkHours(updated), 8.5);
+
+const compareAccruals = peopleAPI.accrualWorkComparator({
+  budgetWorks: [{ id: 'group', name: 'Монтаж/демонтаж' }, { id: 'sound', name: 'Звук' }],
+  customWorks: [{ id: 'support', name: 'Сопровождение' }],
+  references: [{ work_id: 'uncatalogued', work_name: 'Подготовка' }],
+  order: {
+    categories: ['support', 'installation-work-category', 'uncatalogued', 'sound'],
+    installation: ['default-work-1', 'installation-road', 'default-work-0'],
+  },
+});
+const accrued = [
+  { work_name: 'Звук' },
+  { work_name: 'Дорога' },
+  { work_id: 'uncatalogued', work_name: 'Подготовка' },
+  { work_name: 'Монтаж' },
+  { work_name: 'Сопровождение' },
+  { work_name: 'Демонтаж' },
+];
+assert.deepEqual(accrued.sort(compareAccruals).map(row => row.work_name),
+  ['Сопровождение', 'Демонтаж', 'Дорога', 'Монтаж', 'Подготовка', 'Звук']);

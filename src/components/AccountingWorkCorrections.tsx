@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Pencil } from 'lucide-react';
-import { driverMileagePayout, driverMileageRate, passengerMileageRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, vehiclePayout } from '../lib/eventPeople';
+import { accrualWorkComparator, type AccountingAccrualWorkLayout, driverMileagePayout, driverMileageRate, passengerMileageRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, vehiclePayout } from '../lib/eventPeople';
 import type { ProjectPerson, ProjectTransport, TransportDriver } from '../lib/eventProject';
 import { getErrorMessage } from '../lib/errors';
 import { supabase } from '../lib/supabase';
@@ -67,17 +67,17 @@ function claimCalculation(line: ClaimLine) {
 export function PersonalAccountingWork({ refresh, month, search, claims, events, onOpenClaim }: {
   refresh: number; month: string; search: string; claims: EmployeeClaim[]; events: ClaimEvent[]; onOpenClaim: (claim: EmployeeClaim) => void;
 }) {
-  const [rows, setRows] = useState<Assignment[]>([]);
+  const [accruals, setAccruals] = useState<{ assignments: Assignment[]; layouts: Record<string, AccountingAccrualWorkLayout> }>({ assignments: [], layouts: {} });
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Assignment>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   useEffect(() => {
     let active = true;
-    supabase.rpc('accounting_my_work').then(({ data, error }) => {
+    supabase.rpc('accounting_my_accruals').then(({ data, error }) => {
       if (!active) return;
       if (error) setError(getErrorMessage(error));
-      else { setError(''); setRows(data ?? []); }
+      else { setError(''); setAccruals(data ?? { assignments: [], layouts: {} }); }
       setLoading(false);
     });
     return () => { active = false; };
@@ -90,7 +90,7 @@ export function PersonalAccountingWork({ refresh, month, search, claims, events,
     groups.set(id, group);
     return group;
   };
-  for (const row of rows) groupFor(row.event_id).works.push(row);
+  for (const row of accruals.assignments) groupFor(row.event_id).works.push(row);
   for (const claim of claims) {
     if (claim.event_id && ['approved', 'paid'].includes(claim.state)) groupFor(claim.event_id).confirmed.push(claim);
   }
@@ -113,6 +113,14 @@ export function PersonalAccountingWork({ refresh, month, search, claims, events,
     {!loading && !error && !visible.length && <p className="text-sm text-gray-400">За выбранный месяц начислений по этому запросу нет.</p>}
     {visible.map(({ id, works, confirmed, name, eventDate, venue }) => {
       const amount = sumClaimAmounts([...works.map(amountFor), ...confirmed.map(row => row.work_amount)]);
+      const compare = accrualWorkComparator(accruals.layouts[id]);
+      const ownDriverTrips = new Set(works.filter(row => row.kind === 'driver').map(row => row.target_id));
+      const rows = [
+        ...works.map(row => ({ row, work_id: row.kind === 'person' ? row.item.work_id : undefined,
+          work_name: row.kind === 'owner' && !ownDriverTrips.has(row.target_id) ? 'Доставка оборудования' : (row.work_name || (row.kind === 'person' ? '' : 'Доставка оборудования')) })),
+        ...confirmed.flatMap(claim => claim.lines.flatMap((line, index) => ['time', 'warehouse', 'trip'].includes(line.kind)
+          ? [{ claim, line, index, work_id: undefined, work_name: line.work_name ?? '' }] : [])),
+      ].sort(compare);
       return <details key={id} className="group rounded-xl border border-gray-800 bg-gray-900">
         <summary className="grid min-h-12 cursor-pointer list-none grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
           <time dateTime={eventDate} className="text-xs tabular-nums text-gray-300">{dayNumber(eventDate) === null ? '—' : eventDate.split('-').reverse().join('.')}</time>
@@ -125,21 +133,26 @@ export function PersonalAccountingWork({ refresh, month, search, claims, events,
         </summary>
         <div className="space-y-2 border-t border-gray-800 px-3 pb-3">
           <ul className="divide-y divide-gray-800">
-            {works.map(row => <li key={`${row.kind}:${row.target_id}`} className="flex items-center gap-2 py-2 text-sm">
-              <div className="min-w-0 flex-1 break-words">{row.work_name || 'Работа'}{row.kind !== 'person' && ` · ${row.kind === 'owner' ? 'Автомобиль' : 'Водитель'} · ${row.item.vehicle}`}
-                <p className="text-sm tabular-nums text-gray-300">{assignmentCalculation(row)}</p></div>
-              <button type="button" aria-label={`Предложить правку: ${row.work_name || 'Работа'}`} title="Предложить правку"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-accent-300 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
-                onClick={() => setEditing(row)}>
-                <Pencil aria-hidden="true" className="h-[18px] w-[18px]" />
-              </button>
-            </li>)}
-            {confirmed.flatMap(claim => claim.lines.map((line, index) => ['time', 'warehouse', 'trip'].includes(line.kind) && <li
-              key={`${claim.id}:${index}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-              <div className="min-w-0 break-words">{line.work_name || 'Работа'}{line.vehicle_name && ` · ${line.vehicle_name}`}
-                <p className="text-sm tabular-nums text-gray-300">{claimCalculation(line)}</p></div>
-              <button type="button" className={button} onClick={() => onOpenClaim(claim)}>Открыть заявку</button>
-            </li>))}
+            {rows.map(entry => {
+              if ('row' in entry) {
+                const { row } = entry;
+                return <li key={`${row.kind}:${row.target_id}`} className="flex items-center gap-2 py-2 text-sm">
+                  <div className="min-w-0 flex-1 break-words">{row.work_name || 'Работа'}{row.kind !== 'person' && ` · ${row.kind === 'owner' ? 'Автомобиль' : 'Водитель'} · ${row.item.vehicle}`}
+                    <p className="text-sm tabular-nums text-gray-300">{assignmentCalculation(row)}</p></div>
+                  <button type="button" aria-label={`Предложить правку: ${row.work_name || 'Работа'}`} title="Предложить правку"
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-accent-300 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
+                    onClick={() => setEditing(row)}>
+                    <Pencil aria-hidden="true" className="h-[18px] w-[18px]" />
+                  </button>
+                </li>;
+              }
+              const { claim, line, index } = entry;
+              return <li key={`${claim.id}:${index}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                <div className="min-w-0 break-words">{line.work_name || 'Работа'}{line.vehicle_name && ` · ${line.vehicle_name}`}
+                  <p className="text-sm tabular-nums text-gray-300">{claimCalculation(line)}</p></div>
+                <button type="button" className={button} onClick={() => onOpenClaim(claim)}>Открыть заявку</button>
+              </li>;
+            })}
           </ul>
           <AccountingExpenseGroups claims={confirmed} onOpen={onOpenClaim} includeWork={false} />
         </div>

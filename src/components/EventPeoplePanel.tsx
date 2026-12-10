@@ -4,7 +4,7 @@ import { Plus, Trash2, ArrowLeft, Copy, ChevronDown, GripVertical, Truck } from 
 import { isAssignablePersonnel, type Personnel } from '../lib/personnel';
 import type { EventBudget } from '../lib/eventBudgets';
 import { journeyDrivers, newProjectId, type PeopleWorkOrder, type ProjectPerson, type ProjectTransport, type ProjectTrip } from '../lib/eventProject';
-import { addWorkPeople, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, isRoadWork, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, peopleWorkPriority, orderWorkIds, moveWorkId, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
+import { addWorkPeople, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, isRoadWork, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, accountingWorkOptions, accountingWorkGroupId, accountingWorkOrder, installationCategoryId, moveWorkId, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
 import { installationWorkName, isCombinedInstallationWork, isInstallationGroupWork, workNameKey } from '../lib/installationWork';
 import { dayNumber } from '../lib/calendar';
 import { EventDeliveryVehicleForm } from './EventDeliveryVehicleForm';
@@ -19,7 +19,6 @@ const insetInput = `${input} block min-h-14 pt-6 pb-1.5`;
 const insetLabel = 'pointer-events-none absolute inset-x-3 top-1.5 truncate text-xs text-gray-400';
 const money = (value: number) => value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const sameName = (a: string, b: string) => workNameKey(a) === workNameKey(b);
-const installationCategoryId = 'installation-work-category';
 const orderKey = { category: 'categories', item: 'installation' } as const;
 const emptyWorkOrder: PeopleWorkOrder = { categories: [], installation: [] };
 type DragType = BudgetDragSource['type'];
@@ -135,10 +134,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     </label>;
   };
   const validPeriod = personWorkHours(period) > 0;
-  const availableWorks = [...works, ...customWorks.filter(custom => !works.some(row => sameName(row.name, custom.name))).map(row => ({ ...row, budgetAmount: row.budgetAmount ?? 0 }))];
-  if ((onTransportChange || transport.length > 0) && !availableWorks.some(row => deliveryCategory(row.name) === 'cargo')) {
-    availableWorks.push({ id: 'delivery-equipment', name: 'Доставка оборудования', budgetAmount: 0 });
-  }
+  const availableWorks = accountingWorkOptions(works, customWorks, Boolean(onTransportChange || transport.length));
   const equipment = availableWorks.find(row => deliveryCategory(row.name) === 'cargo');
   const passenger = availableWorks.find(row => deliveryCategory(row.name) === 'passenger');
   const installationBudget = availableWorks.find(row => isCombinedInstallationWork(row.name));
@@ -150,21 +146,13 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     (row.journey && availableWorks.find(work => sameName(work.name, row.journey?.work_name ?? '')))?.id ||
     (row.category === 'passenger' ? passenger?.id ?? equipment?.id : equipment?.id);
   for (const person of people) {
-    const option = workOptions.find(row => row.id === person.work_id || sameName(row.name, person.work_name || ''));
-    const key = option?.id || person.work_id || person.work_name || 'legacy';
+    const key = accountingWorkGroupId(workOptions, person);
     const group = groups.get(key) || { name: person.work_name || 'Ранее добавленные участники', rows: [], budgetAmount: 0, inBudget: false };
     group.rows.push(person); groups.set(key, group);
   }
   const isInstallationGroup = (group: { name: string }) => hasInstallation && isInstallationGroupWork(group.name);
   const installationGroups = [...groups].filter(([, group]) => isInstallationGroup(group));
-  const otherGroups = [...groups].filter(([, group]) => !isInstallationGroup(group));
-  otherGroups.sort((a, b) => peopleWorkPriority(a[1].name) - peopleWorkPriority(b[1].name) || a[1].name.localeCompare(b[1].name, 'ru'));
-  const order = {
-    category: orderWorkIds([
-      ...(hasInstallation ? [installationCategoryId] : []), ...otherGroups.map(([id]) => id),
-    ], workOrder.categories),
-    item: orderWorkIds(installationGroups.map(([id]) => id), workOrder.installation),
-  };
+  const order = accountingWorkOrder(groups, hasInstallation, workOrder);
   const groupEntry = (id: string) => [id, groups.get(id)!] as const;
   const orderedGroups = order.category.flatMap(id => id === installationCategoryId ? order.item.map(groupEntry) : [groupEntry(id)]);
   const optionsById = new Map(workOptions.map(work => [work.id, work]));
