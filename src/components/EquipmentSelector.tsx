@@ -1,6 +1,7 @@
 import { normalizeEquipmentSearch } from '../lib/equipmentSearch';
 import { searchInputProps } from '../lib/searchInput';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { X, Plus, Search } from 'lucide-react';
 import { getEquipmentItems, getEquipmentCategories, EquipmentItem, getEquipmentModifications, EquipmentModification } from '../lib/equipment';
 
@@ -23,6 +24,13 @@ export function EquipmentSelector({
   const [categories, setCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const closeSearch = () => {
+    flushSync(() => { setSearchOpen(false); setSearchTerm(''); });
+    searchButton.current?.focus();
+  };
   const [selectedCategory, setSelectedCategory] = useState<string>('Все');
   const [selectedEquipment, setSelectedEquipment] = useState<EquipmentItem | null>(null);
   const [quantityStr, setQuantityStr] = useState('1');
@@ -134,21 +142,32 @@ export function EquipmentSelector({
               {errorMessage}
             </div>
           )}
-          <div className="flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-500" />
-              <input
-                type="text"
-                placeholder="Поиск оборудования..."
-                {...searchInputProps} value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-accent-500 min-h-11"
+          <div className="flex items-center gap-2">
+            {searchOpen ? <div className="relative min-w-0 flex-1">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-gray-500" />
+              <input ref={searchInput} type="text" aria-label="Поиск оборудования" placeholder="Поиск оборудования…"
+                {...searchInputProps} value={searchTerm} onChange={event => setSearchTerm(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeSearch(); }
+                  else searchInputProps.onKeyDown(event);
+                }}
+                className="min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 py-2 pl-9 pr-10 text-base text-white placeholder-gray-500 focus:border-accent-500 focus:outline-none sm:text-sm"
               />
-            </div>
-            <select
+              <button type="button" aria-label="Закрыть поиск" className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-lg text-gray-400 hover:text-white" onClick={closeSearch}>
+                <X aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </div> : <button ref={searchButton} type="button" title="Поиск оборудования" aria-label="Поиск оборудования" aria-expanded={false}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-gray-700 bg-gray-800 text-gray-300 hover:bg-gray-700"
+              onClick={() => {
+                flushSync(() => setSearchOpen(true));
+                searchInput.current?.focus();
+              }}>
+              <Search aria-hidden="true" className="h-4 w-4" />
+            </button>}
+            <select aria-label="Категория оборудования"
               value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-white focus:outline-none focus:border-accent-500 appearance-none w-full sm:min-w-[110px]"
+              onChange={event => setSelectedCategory(event.target.value)}
+              className={`min-h-11 min-w-0 rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-white focus:border-accent-500 focus:outline-none ${searchOpen ? 'w-1/3 shrink-0' : 'flex-1'}`}
             >
               {categories.map(cat => (
                 <option key={cat} value={cat}>{cat}</option>

@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, List, Plus, Search } from 'lucide-react';
 import { Calendar } from './Calendar';
@@ -40,7 +41,6 @@ export function EventsWorkspace({ refreshSignal = 0, onEventFormOpen, onSpecific
     return [start, start + (saved.calendarView === 'fortnight' ? 13 : saved.calendarView === 'week' ? 6 : 0)];
   });
   const [filtersOpen, setFiltersOpen] = useState(saved.filtersOpen);
-  const focusSearchOnOpen = useRef(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const [search, setSearch] = useState(saved.search);
@@ -96,10 +96,6 @@ export function EventsWorkspace({ refreshSignal = 0, onEventFormOpen, onSpecific
   const reportRange = useCallback((start: number, end: number) => {
     setRange(previous => previous[0] === start && previous[1] === end ? previous : [start, end]);
   }, []);
-  useEffect(() => {
-    if (filtersOpen && focusSearchOnOpen.current) searchRef.current?.focus();
-    focusSearchOnOpen.current = false;
-  }, [filtersOpen]);
   const activeFilters = Number(Boolean(search.trim())) + Number(type !== 'all') + Number(status !== 'all') + Number(showCancelled);
   const resetFilters = () => { setAllDates(false); setSearch(''); setType('all'); setStatus('all'); setShowCancelled(false); };
   useEffect(() => {
@@ -116,7 +112,7 @@ export function EventsWorkspace({ refreshSignal = 0, onEventFormOpen, onSpecific
     <div id="event-search-filters" hidden={!filtersOpen} className={filtersOpen ? 'grid shrink-0 grid-cols-2 gap-2 rounded-xl border border-gray-800 bg-gray-900 p-3 lg:grid-cols-[minmax(200px,1fr)_180px_180px_auto]' : 'hidden'} onKeyDown={event => {
       if (event.key === 'Escape') { event.stopPropagation(); setFiltersOpen(false); searchButtonRef.current?.focus(); }
     }}>
-      <label className="relative col-span-2 lg:col-span-1"><span className="sr-only">Поиск мероприятий</span><Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-gray-400" /><input ref={searchRef} {...searchInputProps} value={search} onChange={event => setSearch(event.target.value)} placeholder="Поиск мероприятий…" className={`${field} w-full pl-9`} /></label>
+      <label className="relative col-span-2 lg:col-span-1"><span className="sr-only">Поиск мероприятий</span><Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-gray-400" /><input ref={searchRef} {...searchInputProps} value={search} onChange={event => setSearch(event.target.value)} placeholder="Поиск мероприятий…" className={`${field} w-full pl-9 !text-base sm:!text-sm`} /></label>
       <select aria-label="Статус мероприятий" value={status} onChange={event => setStatus(event.target.value)} className={field}><option value="all">Все статусы</option>{['Запрос','Подтверждено','Выполнено','Отменено'].map(value => <option key={value}>{value}</option>)}</select>
       <select aria-label="Тип мероприятий" value={type} onChange={event => setType(event.target.value)} className={field}><option value="all">Все типы</option>{EVENT_TYPES.map(value => <option key={value}>{value}</option>)}</select>
       <label className="col-span-2 flex min-h-11 items-center gap-2 text-xs text-gray-400 lg:col-span-1"><input type="checkbox" checked={showCancelled} onChange={event => setShowCancelled(event.target.checked)} className="h-4 w-4 accent-accent-500" />Показывать отменённые</label>
@@ -131,7 +127,10 @@ export function EventsWorkspace({ refreshSignal = 0, onEventFormOpen, onSpecific
       <div className="min-h-0 flex-1"><Calendar initialView={calendarView} onViewChange={value => { setCalendarView(value); setAllDates(false); }} hideHeader eventsData={filtered} selectedPeriod={period} onPeriodChange={changeCalendarPeriod} onRangeChange={reportRange} onEventFormOpen={onEventFormOpen} onSpecificationOpen={onSpecificationOpen}
         toolbarActions={<>
           {mode === 'list' && <button type="button" aria-pressed={allDates} onClick={() => setAllDates(value => !value)} className={`min-h-11 shrink-0 rounded-lg border px-2 text-xs sm:px-3 sm:text-sm ${allDates ? 'border-accent-700 bg-accent-900/40 text-accent-300' : 'border-gray-700 text-gray-300 hover:bg-gray-800'}`}>Все даты</button>}
-          <button ref={searchButtonRef} type="button" aria-label={filtersOpen ? 'Свернуть поиск и фильтры' : 'Поиск и фильтры'} title="Поиск и фильтры" aria-expanded={filtersOpen} aria-controls="event-search-filters" onClick={() => { focusSearchOnOpen.current = !filtersOpen; setFiltersOpen(value => !value); }} className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border ${filtersOpen || activeFilters ? 'border-accent-700 bg-accent-900/40 text-accent-300' : 'border-gray-700 text-gray-300 hover:bg-gray-800'}`}><Search className="h-5 w-5" />{activeFilters > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-500 px-1 text-[10px] font-semibold text-gray-950">{activeFilters}<span className="sr-only"> активных фильтров</span></span>}</button>
+          <button ref={searchButtonRef} type="button" aria-label={filtersOpen ? 'Свернуть поиск и фильтры' : 'Поиск и фильтры'} title="Поиск и фильтры" aria-expanded={filtersOpen} aria-controls="event-search-filters" onClick={() => {
+            if (filtersOpen) setFiltersOpen(false);
+            else { flushSync(() => setFiltersOpen(true)); searchRef.current?.focus(); }
+          }} className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border ${filtersOpen || activeFilters ? 'border-accent-700 bg-accent-900/40 text-accent-300' : 'border-gray-700 text-gray-300 hover:bg-gray-800'}`}><Search className="h-5 w-5" />{activeFilters > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-500 px-1 text-[10px] font-semibold text-gray-950">{activeFilters}<span className="sr-only"> активных фильтров</span></span>}</button>
 </>}
         listContent={mode === 'list' && listAllowed ? <Events hideToolbar eventsData={listEvents} onRefresh={() => setAttempt(value=>value+1)} onEventFormOpen={onEventFormOpen} onSpecificationOpen={onSpecificationOpen} lastCreatedEventId={lastCreatedEventId} /> : undefined}
       /></div>

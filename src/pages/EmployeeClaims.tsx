@@ -6,7 +6,7 @@ import { accountingMonth, AccountingExpenseGroups } from '../components/Accounti
 import { AccountingWorkCorrections, PersonalAccountingWork } from '../components/AccountingWorkCorrections';
 import { TripFields } from '../components/TripFields';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { Plus, X, Trash2, History, Settings, ChevronDown, Search, Copy } from 'lucide-react';
 import { useAuth } from '../contexts/authContext';
 import { canAccess } from '../lib/roles';
@@ -50,11 +50,9 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
  const [eventSearchOpen, setEventSearchOpen] = useState(false);
  const eventSearchButton = useRef<HTMLButtonElement>(null);
  const eventSearchInput = useRef<HTMLInputElement>(null);
- useEffect(() => { if (eventSearchOpen) eventSearchInput.current?.focus(); }, [eventSearchOpen]);
  const closeEventSearch = () => {
-   setEventSearch('');
-   setEventSearchOpen(false);
-   requestAnimationFrame(() => eventSearchButton.current?.focus());
+   flushSync(() => { setEventSearch(''); setEventSearchOpen(false); });
+   eventSearchButton.current?.focus();
  };
  const [chooseClaimKind, setChooseClaimKind] = useState(false);
  const [period, setPeriod] = useState(() => {
@@ -136,12 +134,13 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
       <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-3.5 h-4 w-4 text-gray-400" />
       <input ref={eventSearchInput} {...searchInputProps} aria-label="Поиск мероприятий" value={eventSearch}
         onChange={event => setEventSearch(event.target.value)} onKeyDown={event => {
-          if (event.key === 'Escape') { event.preventDefault(); closeEventSearch(); }
-        }} placeholder="Поиск мероприятий…" className={`${input} w-full pl-8 pr-10`} />
+          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeEventSearch(); }
+          else searchInputProps.onKeyDown(event);
+        }} placeholder="Поиск мероприятий…" className={`${input} w-full pl-8 pr-10 !text-base sm:!text-sm`} />
       <button type="button" aria-label="Закрыть поиск" onClick={closeEventSearch}
         className="absolute right-0 top-0 flex h-11 w-10 items-center justify-center rounded-lg text-gray-400 hover:text-white"><X aria-hidden="true" className="h-4 w-4" /></button>
     </div> : <button ref={eventSearchButton} type="button" aria-label="Поиск мероприятий" title="Поиск мероприятий" aria-expanded={false}
-      onClick={() => setEventSearchOpen(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-gray-700 text-gray-300 hover:bg-gray-800"><Search aria-hidden="true" className="h-5 w-5" /></button>)} />}
+      onClick={() => { flushSync(() => setEventSearchOpen(true)); eventSearchInput.current?.focus(); }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-gray-700 text-gray-300 hover:bg-gray-800"><Search aria-hidden="true" className="h-5 w-5" /></button>)} />}
 
   {!loading&&!manager&&!boot?.personnel&&<p role="alert" className="rounded-xl border border-accent-700 p-4 text-sm text-accent-200">Учётная запись пока не связана с персоналом. Администратор может выбрать сотрудника при редактировании пользователя.</p>}
   {error&&<p role="alert" className="rounded-xl border border-red-900 p-3 text-sm text-red-300">{error}<button type="button" className="ml-3 underline" onClick={()=>void load()}>Повторить</button></p>}
