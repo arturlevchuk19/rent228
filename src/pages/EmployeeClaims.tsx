@@ -34,7 +34,7 @@ const maxClaimLines = 100;
 type AccountingWork = ClaimAssignment & { warehouse?: boolean; note?: string };
 
 const accountingClaimKinds = [
-  ['time', 'Работы на мероприятии'], ['warehouse', 'Работа на складе'],
+  ['time', 'Работа на мероприятии/доставка'], ['warehouse', 'Работа на складе'],
   ['allowance', 'Расходы'], ['expense', 'Хозрасходы'],
 ] as const;
 
