@@ -43,6 +43,7 @@ assert.deepEqual(moveWorkId(['lights', 'sound', 'stage'], ['lights', 'absent', '
 const section = budgetPeopleWorks([item('zero', 'Монтаж демонтаж', 0)], {});
 assert.deepEqual(section.map(({ name, budgetAmount }) => [name, budgetAmount]), [['Монтаж/демонтаж', 0]]);
 assert.deepEqual(withLoadingWorks(section).map(work => work.name), [
+  'Сборы', 'Дорога',
   'Склад/Загрузка(монтаж)', 'Разгрузка(монтаж)', 'Монтаж', 'Демонтаж',
   'Загрузка(демонтаж)', 'Разгрузка/склад(демонтаж)',
 ]);

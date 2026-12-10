@@ -131,3 +131,12 @@ assert.deepEqual(payoutReport.events.map(result => result.revenue), [300, 300, 3
 const { reportPaymentTotals } = load(resolve('src/lib/personnelPaymentsReport.ts'));
 assert.deepEqual(reportPaymentTotals(payoutReport.rows.filter(row => !row.paid && !row.direct)),
   { cash: 325, card: 175, total: 500 });
+
+const supportWorks = [
+  { ...person, id: 'preparation', work_name: 'Сборы', hours: '2', starts_at: undefined, ends_at: undefined, rate: '15' },
+  { ...roadPay, id: 'travel', days: '1', rate: '80' },
+];
+const supportEvent = { ...installationEvent, details: { people: supportWorks } };
+const supportReport = buildPersonnelReport({ events: [supportEvent], claims: [] });
+assert.deepEqual(supportReport.events[0].metrics, [{ name: 'Монтаж/демонтаж', budget: 300, cost: 110 }]);
+assert.deepEqual(supportReport.rows.map(row => [row.work, row.amount]), [['Сборы', 30], ['Дорога', 80]]);

@@ -1,6 +1,6 @@
 export const installationWorkName = 'Монтаж/демонтаж';
 
-export const installationSubworks = [
+const installationTimeWorks = [
   { id: 'installation-warehouse-loading', name: 'Склад/Загрузка(монтаж)' },
   { id: 'installation-unloading', name: 'Разгрузка(монтаж)' },
   { id: 'default-work-0', name: 'Монтаж' },
@@ -8,6 +8,13 @@ export const installationSubworks = [
   { id: 'dismantling-loading', name: 'Загрузка(демонтаж)' },
   { id: 'dismantling-warehouse-unloading', name: 'Разгрузка/склад(демонтаж)' },
 ];
+
+const installationSupportWorks = [
+  { id: 'installation-preparation', name: 'Сборы' },
+  { id: 'installation-road', name: 'Дорога' },
+];
+
+export const installationSubworks = [...installationSupportWorks, ...installationTimeWorks];
 
 export function isCombinedInstallationWork(name: string) {
   return /^монтаж\s*(?:[/\\и–—-]\s*)?демонтаж$/i.test(name.trim());
@@ -17,17 +24,15 @@ export function workNameKey(name: string) {
   return name.trim().toLowerCase().replace(/\s*([/()])\s*/g, '$1');
 }
 
-export function installationSubworkIndex(name: string) {
-  const key = workNameKey(name);
-  return installationSubworks.findIndex(work => workNameKey(work.name) === key);
-}
 
 export function isInstallationBudgetWork(name: string) {
-  return isCombinedInstallationWork(name) || installationSubworkIndex(name) >= 0;
+  return isCombinedInstallationWork(name) || installationTimeWorks.some(work => workNameKey(work.name) === workNameKey(name));
 }
 
 export function isInstallationGroupWork(name: string) {
-  return isInstallationBudgetWork(name) || ['загрузка', 'разгрузка'].includes(workNameKey(name));
+  const key = workNameKey(name);
+  return isInstallationBudgetWork(name) || ['загрузка', 'разгрузка'].includes(key) ||
+    installationSupportWorks.some(work => workNameKey(work.name) === key);
 }
 
 export function usesHandlingRate(name: string) {
@@ -35,5 +40,6 @@ export function usesHandlingRate(name: string) {
 }
 
 export function isHourlyClaimWork(name: string) {
-  return !isCombinedInstallationWork(name) && (isInstallationGroupWork(name) || /склад/i.test(name));
+  return !isCombinedInstallationWork(name) && (isInstallationBudgetWork(name) ||
+    ['загрузка', 'разгрузка'].includes(workNameKey(name)) || /склад/i.test(name));
 }

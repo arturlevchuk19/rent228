@@ -139,10 +139,15 @@ const orderOf = (type, editable = true) => nodes(render(true, editable))
   .filter(node => node.props?.['data-accounting-order-type'] === type)
   .map(node => node.props['data-accounting-order-id']);
 const before = orderOf('item');
+assert(before.includes(handle('Сборы').props['data-budget-drag-id']));
+assert(before.includes(handle('Дорога').props['data-budget-drag-id']));
+const montage = before.indexOf(handle('Монтаж').props['data-budget-drag-id']);
+const reordered = [...before];
+[reordered[montage - 1], reordered[montage]] = [reordered[montage], reordered[montage - 1]];
 handle('Монтаж/демонтаж').props.onKeyDown({ key: 'ArrowDown', preventDefault() {} });
 assert.deepEqual(savedOrder.categories, ['sound', 'installation-work-category', 'catalog-new']);
 handle('Монтаж').props.onKeyDown({ key: 'ArrowUp', preventDefault() {} });
-assert.deepEqual(savedOrder.installation, [before[0], before[2], before[1], ...before.slice(3)]);
+assert.deepEqual(savedOrder.installation, reordered);
 assert.deepEqual(orderOf('item', false), savedOrder.installation);
 assert.deepEqual(orderOf('category', false), savedOrder.categories);
 assert(!nodes(render(true, false)).some(node => node.props?.draggable));
