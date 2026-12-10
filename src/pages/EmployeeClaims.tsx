@@ -12,7 +12,7 @@ import { useAuth } from '../contexts/authContext';
 import { canAccess } from '../lib/roles';
 import { getErrorMessage } from '../lib/errors';
 import { MobileHeaderContent } from '../components/MobileHeaderContent';
-import { saveAccountingEventMarker, type AccountingMarkerColor, claimBootstrap,claimWorks,listClaims,findClaimById,saveClaim,submitClaimCorrection,reviewClaim,claimHistory,saveClaimRates,uploadClaimReceipt,openClaimReceipt,minskToday,minskInput,lineEstimate,claimLineError,sumClaimAmounts,CLAIM_STATES,type EmployeeClaim,type ClaimBootstrap,type ClaimLine,type ClaimKind,type ClaimRates,type ClaimAssignment,type ClaimPerson } from '../lib/employeeClaims';
+import { saveAccountingEventMarker, type AccountingMarkerColor, claimBootstrap,claimWorks,listClaims,findClaimById,saveClaim,submitClaimCorrection,deleteClaimDraft,reviewClaim,claimHistory,saveClaimRates,uploadClaimReceipt,openClaimReceipt,minskToday,minskInput,lineEstimate,claimLineError,sumClaimAmounts,CLAIM_STATES,type EmployeeClaim,type ClaimBootstrap,type ClaimLine,type ClaimKind,type ClaimRates,type ClaimAssignment,type ClaimPerson } from '../lib/employeeClaims';
 import { Calendar } from './Calendar';
 import { PeoplePicker } from '../components/PeoplePicker';
 import { ClaimPersonPicker } from '../components/ClaimPersonPicker';
@@ -611,6 +611,11 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
      <Copy aria-hidden="true" className="h-4 w-4" />{manager ? 'Повторить форму' : 'Добавить ещё заявку'}
    </button>}
    <button type="button" disabled={busy} className={secondary} onClick={close}>{inlineId ? 'Убрать форму' : 'Закрыть'}</button>
+   {ownClaim && claim?.state === 'draft' && <button type="button" disabled={busy}
+     className={`${secondary} inline-flex items-center gap-2 text-red-400`}
+     onClick={() => {
+       if (window.confirm('Удалить черновик заявки?')) void perform(() => deleteClaimDraft(claim));
+     }}><Trash2 aria-hidden="true" className="h-4 w-4" />Удалить черновик</button>}
    {mayPropose && !proposing && <button type="button" className={primary} onClick={() => setProposing(true)}>Предложить правку</button>}
    {proposing && <button type="button" disabled={busy || !dirty} className={primary} onClick={() => save(true)}>Отправить правку на проверку</button>}
    {!inlineId&&editable&&!proposing&&<><button type="button" disabled={busy || (manager && !person) || batchSubmit.current === true} className={secondary} onClick={()=>save(false)}>Сохранить черновик</button><button type="button" disabled={busy || (manager && !person) || batchSubmit.current === false} className={primary} onClick={()=>save(true)}>{manager&&claim?'Сохранить исправления':lines.some(line=>line.kind==='warehouse')?'Сохранить работу':'Отправить на проверку'}</button></>}

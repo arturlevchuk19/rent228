@@ -52,6 +52,10 @@ export async function submitClaimCorrection(claim: EmployeeClaim, lines: ClaimLi
 export async function saveClaim(claim:EmployeeClaim|null,eventId:string,lines:ClaimLine[],submit:boolean,personnelId?:string,note='',requestId?:string):Promise<EmployeeClaim>{
  const {data,error}=await supabase.rpc('employee_claim_save',{p_id:claim?.id||requestId||null,p_event:eventId||null,p_lines:claimPayload(lines),p_submit:submit,p_revision:claim?.revision??null,p_personnel:personnelId||null,p_note:note});if(error)throw error;return data;
 }
+export async function deleteClaimDraft(claim: Pick<EmployeeClaim, 'id' | 'revision'>): Promise<void> {
+ const { error } = await supabase.rpc('employee_claim_delete_draft', { p_id: claim.id, p_revision: claim.revision });
+ if (error) throw error;
+}
 export async function reviewClaim(claim:EmployeeClaim,action:'approve'|'pay'|'reject'|'return'|'withdraw',note=''){const {data,error}=await supabase.rpc('employee_claim_review',{p_id:claim.id,p_action:action,p_revision:claim.revision,p_note:note});if(error)throw error;return data as EmployeeClaim;}
 export async function claimHistory(id:string){const {data,error}=await supabase.from('employee_claim_history').select('id,action,actor_id,created_at,before_value,after_value').eq('claim_id',id).order('created_at',{ascending:false});if(error)throw error;return data||[];}
 export async function saveClaimRates(rates:ClaimRates){const {error}=await supabase.rpc('employee_claim_set_rates',{p_driver:rates.driver_rate,p_car:rates.car_rate,p_fuel:rates.fuel_rate});if(error)throw error;}
