@@ -12,7 +12,7 @@ import { useAuth } from '../contexts/authContext';
 import { canAccess } from '../lib/roles';
 import { getErrorMessage } from '../lib/errors';
 import { MobileHeaderContent } from '../components/MobileHeaderContent';
-import { saveAccountingEventMarker, type AccountingMarkerColor, claimBootstrap,claimWorks,listClaims,findClaimById,saveClaim,submitClaimCorrection,deleteClaimDraft,reviewClaim,claimHistory,saveClaimRates,uploadClaimReceipt,openClaimReceipt,minskToday,minskInput,lineEstimate,claimLineError,sumClaimAmounts,CLAIM_STATES,type EmployeeClaim,type ClaimBootstrap,type ClaimLine,type ClaimKind,type ClaimRates,type ClaimAssignment,type ClaimPerson } from '../lib/employeeClaims';
+import { saveAccountingEventMarker, type AccountingMarkerColor, claimBootstrap,claimWorks,listClaims,findClaimById,saveClaim,submitClaimCorrection,accrueClaimVehicle,deleteClaimDraft,reviewClaim,claimHistory,saveClaimRates,uploadClaimReceipt,openClaimReceipt,minskToday,minskInput,lineEstimate,claimLineError,sumClaimAmounts,CLAIM_STATES,type EmployeeClaim,type ClaimBootstrap,type ClaimLine,type ClaimKind,type ClaimRates,type ClaimAssignment,type ClaimPerson } from '../lib/employeeClaims';
 import { Calendar } from './Calendar';
 import { PeoplePicker } from '../components/PeoplePicker';
 import { ClaimPersonPicker } from '../components/ClaimPersonPicker';
@@ -603,6 +603,9 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
      {initialKind !== 'warehouse' && eventWorkKind !== 'time' && <button type="button" disabled={busy || !eventId || loadingWorks || !deliveryWorks.length}
        className={secondary} onClick={() => add('trip')}>+ Поездка</button>}
    </div>}
+   {manager && claim && ['approved', 'paid'].includes(claim.state) && !dirty &&
+     claim.lines.map((line, index) => line.kind === 'trip' && line.vehicle_id &&
+       <ClaimVehicleAccrual key={index} claim={claim} index={index} />)}
    {(manager||claim?.review_note)&&<label className="block space-y-1 text-sm text-gray-300">Комментарий бухгалтера<textarea aria-label="Комментарий бухгалтера" disabled={!manager||busy||claim?.state==='paid'} value={note} onChange={event=>{setNote(event.target.value);if(inlineId)setDirty(true);}} placeholder="Причина исправления, отклонения или подтверждение проведённой выплаты" className={input}/></label>}
    {claim&&<><button type="button" className={secondary} onClick={()=>{void claimHistory(claim.id).then(setHistory).catch(caught=>setError(getErrorMessage(caught)));}}><History className="mr-1 inline h-4 w-4"/>История изменений</button>{history&&<ol className="space-y-2 text-xs text-gray-400">{history.map(row=><li key={row.id}>{date(row.created_at)} · {({save:'Сохранение',approve:'Утверждение',pay:'Отметка выплаты',reject:'Отклонение',return:'Возврат',withdraw:'Возврат в черновик'} as Record<string,string>)[row.action]||row.action}{row.after_value?.total!==undefined&&` · ${money(row.after_value.total)} BYN`}{row.after_value?.review_note&&` · ${row.after_value.review_note}`}</li>)}</ol>}</>}
   </div>
@@ -653,4 +656,35 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
 function RatesDialog({rates,onClose,onSaved}:{rates:ClaimRates;onClose:()=>void;onSaved:()=>void;}){
  const dialog=useRef<HTMLDialogElement>(null);const [draft,setDraft]=useState({driver_rate:String(rates.driver_rate),car_rate:String(rates.car_rate),fuel_rate:String(rates.fuel_rate)}),[busy,setBusy]=useState(false),[error,setError]=useState('');useEffect(()=>{const node=dialog.current;node?.showModal();return()=>{node?.close();};},[]);
  return createPortal(<dialog ref={dialog} aria-label="Тарифы поездок" onCancel={onClose} className="m-auto w-[calc(100%_-_2rem)] max-w-md rounded-2xl border border-gray-700 bg-gray-900 p-5 text-gray-100 backdrop:bg-black/70"><h2 className="mb-4 text-lg font-semibold">Тарифы будущих поездок</h2><p className="mb-4 text-sm text-gray-400">Утверждённые заявки сохраняют свои тарифы.</p>{error&&<p role="alert" className="text-sm text-red-300">{error}</p>}{([['driver_rate','Водитель'],['car_rate','Своя машина'],['fuel_rate','Своё топливо']] as const).map(([key,label])=><label key={key} className="mb-3 block space-y-1 text-sm text-gray-300">{label}, BYN/км<input type="number" min="0" step="0.01" value={draft[key]} onChange={event=>setDraft({...draft,[key]:event.target.value})} className={input}/></label>)}<div className="mt-4 flex justify-end gap-2"><button type="button" disabled={busy} className={secondary} onClick={onClose}>Отмена</button><button type="button" disabled={busy} className={primary} onClick={()=>{setBusy(true);setError('');void (async()=>{const parse=(value:string)=>{const parsed=Number(value.replace(',','.'));if(!value.trim()||!Number.isFinite(parsed)||parsed<0||parsed>100)throw Error('Укажите тарифы от 0 до 100 BYN/км');return parsed;};await saveClaimRates({driver_rate:parse(draft.driver_rate),car_rate:parse(draft.car_rate),fuel_rate:parse(draft.fuel_rate)});onSaved();})().catch(caught=>setError(getErrorMessage(caught))).finally(()=>setBusy(false));}}>Сохранить</button></div></dialog>,document.body);
+}
+
+
+function ClaimVehicleAccrual({ claim, index }: { claim: EmployeeClaim; index: number }) {
+  const [price, setPrice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState('');
+  const [error, setError] = useState('');
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const created = await accrueClaimVehicle(claim, index, Number(price));
+      setResult(created ? 'Начисление владельцу добавлено.' : 'Поездка уже есть в бухгалтерии. Проверьте владельца и стоимость в карточке поездки.');
+    } catch (caught) {
+      setError(getErrorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <section className="space-y-2 rounded-xl border border-gray-700 p-3">
+    <h3 className="text-sm font-semibold">Начисление владельцу · {claim.lines[index].vehicle_name || `Поездка ${index + 1}`}</h3>
+    {result ? <p role="status" className="text-sm text-gray-300">{result}</p> : <>
+      <label className="block space-y-1 text-sm text-gray-300">Стоимость поездки, BYN
+        <input type="number" inputMode="decimal" min="0.01" max="10000000" step="0.01"
+          className={input} value={price} disabled={busy} onChange={event => setPrice(event.target.value)} />
+      </label>
+      <button type="button" className={secondary} disabled={busy || Number(price) <= 0} onClick={() => void save()}>Начислить владельцу</button>
+    </>}
+    {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+  </section>;
 }

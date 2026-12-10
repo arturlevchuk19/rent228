@@ -52,6 +52,13 @@ export async function submitClaimCorrection(claim: EmployeeClaim, lines: ClaimLi
 export async function saveClaim(claim:EmployeeClaim|null,eventId:string,lines:ClaimLine[],submit:boolean,personnelId?:string,note='',requestId?:string):Promise<EmployeeClaim>{
  const {data,error}=await supabase.rpc('employee_claim_save',{p_id:claim?.id||requestId||null,p_event:eventId||null,p_lines:claimPayload(lines),p_submit:submit,p_revision:claim?.revision??null,p_personnel:personnelId||null,p_note:note});if(error)throw error;return data;
 }
+export async function accrueClaimVehicle(claim: Pick<EmployeeClaim, 'id' | 'revision'>, index: number, price: number): Promise<boolean> {
+ const { data, error } = await supabase.rpc('accounting_claim_vehicle_accrual', {
+   p_claim: claim.id, p_revision: claim.revision, p_line: index, p_price: price,
+ });
+ if (error) throw error;
+ return data;
+}
 export async function deleteClaimDraft(claim: Pick<EmployeeClaim, 'id' | 'revision'>): Promise<void> {
  const { error } = await supabase.rpc('employee_claim_delete_draft', { p_id: claim.id, p_revision: claim.revision });
  if (error) throw error;
