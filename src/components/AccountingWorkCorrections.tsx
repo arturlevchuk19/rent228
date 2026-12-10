@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Pencil } from 'lucide-react';
 import { driverMileagePayout, driverMileageRate, passengerMileageRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, vehiclePayout } from '../lib/eventPeople';
 import type { ProjectPerson, ProjectTransport, TransportDriver } from '../lib/eventProject';
 import { getErrorMessage } from '../lib/errors';
@@ -125,10 +125,14 @@ export function PersonalAccountingWork({ refresh, month, search, claims, events,
         </summary>
         <div className="space-y-2 border-t border-gray-800 px-3 pb-3">
           <ul className="divide-y divide-gray-800">
-            {works.map(row => <li key={`${row.kind}:${row.target_id}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-              <div className="min-w-0 break-words">{row.work_name || 'Работа'}{row.kind !== 'person' && ` · ${row.kind === 'owner' ? 'Автомобиль' : 'Водитель'} · ${row.item.vehicle}`}
+            {works.map(row => <li key={`${row.kind}:${row.target_id}`} className="flex items-center gap-2 py-2 text-sm">
+              <div className="min-w-0 flex-1 break-words">{row.work_name || 'Работа'}{row.kind !== 'person' && ` · ${row.kind === 'owner' ? 'Автомобиль' : 'Водитель'} · ${row.item.vehicle}`}
                 <p className="text-sm tabular-nums text-gray-300">{assignmentCalculation(row)}</p></div>
-              <button type="button" className={button} onClick={() => setEditing(row)}>Предложить правку</button>
+              <button type="button" aria-label={`Предложить правку: ${row.work_name || 'Работа'}`} title="Предложить правку"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-accent-300 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
+                onClick={() => setEditing(row)}>
+                <Pencil aria-hidden="true" className="h-[18px] w-[18px]" />
+              </button>
             </li>)}
             {confirmed.flatMap(claim => claim.lines.map((line, index) => ['time', 'warehouse', 'trip'].includes(line.kind) && <li
               key={`${claim.id}:${index}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
