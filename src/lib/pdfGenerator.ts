@@ -436,10 +436,14 @@ export async function generateBudgetPDF(data: PDFData): Promise<void> {
       `;
     });
     const locationTotal = isCombinedOnlyMode ? locationTotalCombined : locationTotalDay1;
+    const locationHasWork = Object.values(groupedByCategory).some(items =>
+      items.some(item => item.item_type === 'work' || (item.item_type === undefined && Boolean(item.work_item)))
+    );
+    const locationTotalLabel = locationHasWork ? 'Итого' : 'Итого оборудование';
 
     const locationTotalRow = (amount: number, period = '') => `
       <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; text-align: left;">
-        <span style="font-size: 17px; font-weight: 700; color: #000000; text-transform: uppercase; line-height: 1.25; min-width: 0; overflow-wrap: anywhere;">Итого «${escapeHtml(locationName)}»${period}:</span>
+        <span style="font-size: 17px; font-weight: 700; color: #000000; text-transform: uppercase; line-height: 1.25; min-width: 0; overflow-wrap: anywhere;">${locationTotalLabel} «${escapeHtml(locationName)}»${period}:</span>
         <span style="font-size: 21px; font-weight: 800; color: #000000; white-space: nowrap; flex-shrink: 0; line-height: 1.25;">${formatMoney(amount)}${currencySuffix}</span>
       </div>`;
     const locationTotalsHtml = isNoLocation ? '' : `

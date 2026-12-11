@@ -69,10 +69,16 @@ const locationItems=[
  {category_id:'c',location_id:'hall',equipment:{name:'A'},quantity:1,price:10},
  {category_id:'second',location_id:'hall',equipment:{name:'B'},quantity:1,price:10},
  {category_id:'c',location_id:'foyer',equipment:{name:'C'},quantity:1,price:10},
+ {category_id:'c',location_id:'foyer',item_type:'work',work_item:{name:'Монтаж'},quantity:1,price:10},
  {category_id:'c',equipment:{name:'D'},quantity:1,price:10}
 ];
 await generateBudgetPDF({...data,budgetItems:locationItems,categories:[{id:'c',name:'Категория A'},{id:'second',name:'Категория B'}],locations:[{id:'hall',name:'Зал'},{id:'foyer',name:'Фойе'}]});
 for(const heading of ['1.1 Категория A','1.2 Категория B','2.1 Категория A','1. Категория A'])assert.ok(html.includes(heading),heading);
+for (const period of ['за 1 день', 'за 7 дн.']) {
+ assert.ok(html.includes(`Итого оборудование «Зал» ${period}:`));
+ assert.ok(html.includes(`Итого «Фойе» ${period}:`));
+}
+assert.ok(!html.includes('Итого оборудование «Фойе»'));
 assert.ok(pageLabels.length>0 && pageLabels.every(label=>label==='Страница 1'),'Each generated single-page estimate has its page number');
 // Configured lifting construction names omit the duplicated catalog qualifier.
 const liftingName = 'П-образная фермовая конструкция с системой подъема';
