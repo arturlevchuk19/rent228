@@ -881,7 +881,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
             sku: item.sku || '',
             quantity: item.quantity,
             unit: item.unit || item.equipment?.unit || 'шт.',
-            category: parentItem?.equipment?.category || 'Видео',
+            category: parentItem?.equipment?.category || 'Видеооборудование',
             notes: item.notes || '',
             picked: item.picked || false,
             return_picked: item.return_picked || false,

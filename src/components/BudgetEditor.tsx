@@ -575,7 +575,7 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
 
     return (subtype.includes('Экран P2,6') || subtype.includes('Экран P3,91') ||
             name.includes('LED') || name.includes('Светодиодный экран')) &&
-           category === 'Видео';
+           (category === 'Видеооборудование' || category === 'Видео');
   };
 
   const isPodiumStair = (equipmentItem: EquipmentItem) => {

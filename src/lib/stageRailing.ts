@@ -37,7 +37,7 @@ export function getStageRailingOptions(catalog: EquipmentItem[]) {
       id: equipment?.id ?? `railing-${part.key}`,
       name: part.name,
       sku: equipment?.sku || part.sku,
-      category: equipment?.category || 'Сцена',
+      category: equipment?.category || 'Сценическое оборудование',
     };
   });
 }

@@ -183,7 +183,7 @@ export async function getLedModules(): Promise<EquipmentModule[]> {
   const { data, error } = await supabase
     .from('equipment_items')
     .select('id, name, sku, category, type, subtype, note, object_type')
-    .or('name.ilike.%модуль%,note.ilike.%модуль%,category.eq.Видео')
+    .or('name.ilike.%модуль%,note.ilike.%модуль%,category.in.(Видео,Видеооборудование)')
     .order('name');
 
   if (error) throw error;

@@ -31,7 +31,7 @@ export function buildSpecificationEquipmentRows(items: BudgetItem[], composition
       continue;
     }
     const parent = item.parent_budget_item_id ? items.find(row => row.id === item.parent_budget_item_id) : undefined;
-    if (item.parent_budget_item_id) { add(item, item.id, item.name || 'Кейс', item.sku || '', item.quantity, parent?.equipment?.category || 'Видео', parent); continue; }
+    if (item.parent_budget_item_id) { add(item, item.id, item.name || 'Кейс', item.sku || '', item.quantity, parent?.equipment?.category || 'Видеооборудование', parent); continue; }
     const name = item.equipment?.name || item.name || 'Без названия';
     const railing = isStageRailing(name, item.equipment?.sku || item.sku) || isStageRailing(item.name, item.sku);
     if (!railing && item.equipment?.object_type === 'physical' && item.equipment.has_composition) {
