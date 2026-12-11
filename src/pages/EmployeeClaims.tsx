@@ -12,11 +12,10 @@ import { useAuth } from '../contexts/authContext';
 import { canAccess } from '../lib/roles';
 import { getErrorMessage } from '../lib/errors';
 import { MobileHeaderContent } from '../components/MobileHeaderContent';
-import { saveAccountingEventMarker, type AccountingMarkerColor, claimBootstrap,claimWorks,listClaims,findClaimById,saveClaim,submitClaimCorrection,accrueClaimVehicle,deleteClaimDraft,reviewClaim,claimHistory,saveClaimRates,uploadClaimReceipt,openClaimReceipt,minskToday,minskInput,lineEstimate,claimLineError,sumClaimAmounts,CLAIM_STATES,type EmployeeClaim,type ClaimBootstrap,type ClaimLine,type ClaimKind,type ClaimRates,type ClaimAssignment,type ClaimPerson } from '../lib/employeeClaims';
+import { saveAccountingEventMarker, type AccountingMarkerColor, claimBootstrap,claimWorks,listClaims,findClaimById,saveClaim,submitClaimCorrection,accrueClaimVehicle,deleteClaimDraft,reviewClaim,claimHistory,saveClaimRates,uploadClaimReceipt,openClaimReceipt,minskToday,minskInput,lineEstimate,claimLineError,sumClaimAmounts,CLAIM_STATES,type EmployeeClaim,type ClaimBootstrap,type ClaimLine,type ClaimKind,type ClaimRates,type ClaimPerson } from '../lib/employeeClaims';
 import { Calendar } from './Calendar';
 import { PeoplePicker } from '../components/PeoplePicker';
 import { ClaimPersonPicker } from '../components/ClaimPersonPicker';
-import { personWorkAmount, personWorkHours } from '../lib/eventPeople';
 import { dayNumber, eventOverlapsMonth } from '../lib/calendar';
 import { searchInputProps } from '../lib/searchInput';
 import { isHourlyClaimWork } from '../lib/installationWork';
@@ -31,7 +30,6 @@ const lineNames:Record<ClaimKind,string>={warehouse:'Работа на скла�
 type ClaimDraftLine = ClaimLine & { employeeReceipts?: Record<string, string> };
 const isExpenseKind = (kind?: ClaimKind): kind is 'allowance' | 'expense' => kind === 'allowance' || kind === 'expense';
 const maxClaimLines = 100;
-type AccountingWork = ClaimAssignment & { warehouse?: boolean; note?: string };
 
 const accountingClaimKinds = [
   ['time', 'Работа на площадке'], ['trip', 'Доставка оборудования'],
@@ -45,7 +43,7 @@ export function Accounting({ refreshSignal, onPendingChange }: { refreshSignal?:
 export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{review?:boolean; refreshSignal?: number; onPendingChange?: (eventId: string, pending: boolean) => void}){
  const {user}=useAuth();const manager=review&&canAccess(user,'payments',2);
  const [boot,setBoot]=useState<ClaimBootstrap|null>(null),[rows,setRows]=useState<EmployeeClaim[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true),[filter,setFilter]=useState('all'),[search,setSearch]=useState('');
- const [tab, setTab] = useState<'events' | 'requests' | 'moderation' | 'archive'>('events');
+ const [tab, setTab] = useState<'events' | 'warehouse' | 'requests' | 'moderation' | 'archive'>('events');
  const [refresh, setRefresh] = useState(0);
  const [eventSearch, setEventSearch] = useState('');
  const [eventSearchOpen, setEventSearchOpen] = useState(false);
@@ -79,18 +77,6 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
    `${row.employee_name} ${row.event_name} ${row.lines.map(line => line.description || line.work_name || '').join(' ')}`
      .toLocaleLowerCase('ru-RU').includes(search.trim().toLocaleLowerCase('ru-RU')));
  const canCreate = Boolean(boot && (manager ? boot.people.length || boot.personnel : boot.personnel));
- const warehouseWork: AccountingWork[] = review ? rows.flatMap(claim => !claim.event_id && ['approved','paid'].includes(claim.state)
-   ? claim.lines.flatMap((line, index) => {
-     if (line.kind !== 'warehouse') return [];
-     const start = minskInput(line.starts_at || '');
-     const end = minskInput(line.ends_at || '');
-     const workDate = start.slice(0, 10);
-     if (!workDate || !`${claim.employee_name} Склад ${line.description || ''}`.toLocaleLowerCase('ru-RU').includes(search.toLocaleLowerCase('ru-RU'))) return [];
-     return [{ id: `${claim.id}:${index}`, event_id: `warehouse:${workDate}`, event_name: 'Склад',
-       event_date: workDate, venue: null, work_name: 'Работа на складе', note: line.description?.trim(),
-       hours: null, starts_at: start, ends_at: end, rate: line.rate == null ? null : String(line.rate),
-       employee_name: claim.employee_name, warehouse: true }];
-   }) : []) : [];
  const selectTab = (next: typeof tab) => { setTab(next); setFilter('all'); };
  return <div className="space-y-4">
   {!review && <div className="flex flex-wrap items-center justify-between gap-2">
@@ -146,17 +132,19 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
   {!loading&&!manager&&!boot?.personnel&&<p role="alert" className="rounded-xl border border-accent-700 p-4 text-sm text-accent-200">Учётная запись пока не связана с персоналом. Администратор может выбрать сотрудника при редактировании пользователя.</p>}
   {error&&<p role="alert" className="rounded-xl border border-red-900 p-3 text-sm text-red-300">{error}<button type="button" className="ml-3 underline" onClick={()=>void load()}>Повторить</button></p>}
   {review && <nav aria-label="Разделы расчётов" className="flex flex-wrap gap-2">
-    {([['events', 'Мероприятия'], ['requests', 'Заявки сотрудников'], ['moderation', 'Модерация'], ['archive', 'Архив']] as const).map(([key, label]) =>
+    {([['events', 'Мероприятия'], ['warehouse', 'Склад'], ['requests', 'Заявки сотрудников'], ['moderation', 'Модерация'], ['archive', 'Архив']] as const).map(([key, label]) =>
       <button type="button" key={key} aria-pressed={tab === key} className={tab === key ? primary : secondary}
         onClick={() => selectTab(key)}>{label}</button>)}
   </nav>}
   <div hidden={tab !== 'events'}>{review
-    ? <AccountingEventWork events={boot?.events ?? []} claims={rows} warehouse={warehouseWork}
+    ? <AccountingEventWork events={boot?.events ?? []} claims={rows}
       month={month} search={eventSearch} loading={loading} onMarkerChange={updateEventMarker} onPendingChange={onPendingChange} editable={manager} refreshSignal={refresh + (refreshSignal ?? 0)} onOpenClaim={claim => setEditor({claim})} />
     : <><PersonalAccountingWork refresh={refresh} month={month} search={eventSearch} claims={rows} events={boot?.events ?? []} onOpenClaim={claim => setEditor({claim})} />
+      <WarehouseWork claims={rows} month={month} loading={loading} onOpen={claim => setEditor({claim})} personal />
       <AccountingExpenseGroups claims={rows.filter(row => !row.event_id &&
         accountingMonth(row.approved_at ?? row.submitted_at ?? row.created_at) === month)} onOpen={claim => setEditor({claim})} /></>}</div>
-  {tab !== 'events' && (!review || tab !== 'moderation') && <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
+  {review && tab === 'warehouse' && <WarehouseWork claims={rows} month={month} loading={loading} onOpen={claim => setEditor({claim})} />}
+  {tab !== 'events' && tab !== 'warehouse' && (!review || tab !== 'moderation') && <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
     <div className="relative min-w-0">
       <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-gray-400" />
       <input {...searchInputProps} aria-label="Поиск заявок" value={search} onChange={event => setSearch(event.target.value)}
@@ -187,8 +175,8 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
   {ratesOpen&&boot&&<RatesDialog rates={boot.settings} onClose={()=>setRatesOpen(false)} onSaved={()=>{setRatesOpen(false);void load();}}/>}
  </div>;
 }
-function AccountingEventWork({ events, claims, warehouse, month, search, loading, editable, refreshSignal, onOpenClaim, onPendingChange, onMarkerChange }: {
-  events: ClaimBootstrap['events']; claims: EmployeeClaim[]; warehouse: AccountingWork[];
+function AccountingEventWork({ events, claims, month, search, loading, editable, refreshSignal, onOpenClaim, onPendingChange, onMarkerChange }: {
+  events: ClaimBootstrap['events']; claims: EmployeeClaim[];
   onMarkerChange: (eventId: string, color: AccountingMarkerColor | null) => Promise<void>;
   month: string; search: string; loading: boolean; editable: boolean; refreshSignal: number; onPendingChange?: (eventId: string, pending: boolean) => void; onOpenClaim: (claim: EmployeeClaim) => void;
 }) {
@@ -199,7 +187,6 @@ function AccountingEventWork({ events, claims, warehouse, month, search, loading
     `${row.name} ${row.venue ?? ''}`.toLocaleLowerCase('ru-RU').includes(search.trim().toLocaleLowerCase('ru-RU'))).map(row => row.id));
   const standaloneClaims = claims.filter(row => !row.event_id && ['approved', 'paid'].includes(row.state) &&
     accountingMonth(row.approved_at ?? row.submitted_at ?? row.created_at) === month);
-  const monthlyWarehouse = warehouse.filter(row => row.event_date.startsWith(month));
   if (loading && !events.length) return <p role="status" className="text-sm text-gray-400">Загрузка мероприятий…</p>;
   return <section className="space-y-3">
     {completedEvents.filter(event => visible.has(event.id) || opened.has(event.id)).map(event => {
@@ -231,45 +218,59 @@ function AccountingEventWork({ events, claims, warehouse, month, search, loading
         </header>
         <div id={panelId} hidden={!expanded} className="space-y-3 border-t border-gray-800 p-3">
           {opened.has(event.id) && <><AccountingEventEditor event={event} editable={editable} refreshSignal={refreshSignal} onPendingChange={onPendingChange}
+            claims={claims.filter(row => row.event_id === event.id)} onOpenClaim={onOpenClaim}
             addCategoryRequest={categoryRequest?.eventId === event.id ? categoryRequest.sequence : undefined} />
           <AccountingExpenseGroups insideEvent claims={claims.filter(row => row.event_id === event.id)} onOpen={onOpenClaim} /></>}
         </div>
       </section>;
     })}
     {!visible.size && <p className="text-sm text-gray-400">Выполненных мероприятий по этому запросу нет.</p>}
-    {(standaloneClaims.length > 0 || monthlyWarehouse.length > 0) && <section className="space-y-2 rounded-xl border border-gray-800 p-3">
+    {standaloneClaims.some(claim => claim.lines.some(line => line.kind === 'allowance' || line.kind === 'expense')) && <section className="space-y-2 rounded-xl border border-gray-800 p-3">
       <h2 className="font-semibold">Без мероприятия</h2>
       <AccountingExpenseGroups claims={standaloneClaims} onOpen={onOpenClaim} />
-      {monthlyWarehouse.length > 0 && <details className="rounded-lg border border-gray-800 p-3">
-        <summary className="cursor-pointer text-sm font-medium">Склад</summary>
-        <AssignmentRows assignments={monthlyWarehouse} showEmployee />
-      </details>}
     </section>}
 
   </section>;
 }
 
-function AssignmentRows({ assignments, showEmployee = false }: {
-  assignments: AccountingWork[];
-  showEmployee?: boolean;
+function WarehouseWork({ claims, month, loading, onOpen, personal = false }: {
+  claims: EmployeeClaim[]; month: string; loading: boolean; personal?: boolean; onOpen: (claim: EmployeeClaim) => void;
 }) {
-  return <ul className="divide-y divide-gray-800">{assignments.map((row, index) => {
-    const period = { starts_at: row.starts_at ?? undefined, ends_at: row.ends_at ?? undefined, hours: row.hours ?? undefined };
-    const minutes = Math.round(personWorkHours(period) * 60);
-    return <li key={`${row.event_id}:${row.id}:${index}`} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-      <div className="min-w-0 break-words">
-        <p className="text-gray-100">{showEmployee ? row.employee_name || 'Сотрудник не указан' : row.work_name}</p>
-        {row.note && <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-gray-400">{row.note}</p>}
-        {!showEmployee && <p className="text-xs text-gray-400">{eventLabel(row.venue, row.event_name, row.event_date)}</p>}
-      </div>
-      <div className="text-xs text-gray-300">
-        {row.starts_at && <p>С {row.starts_at.replace('T', ' ')}</p>}
-        {row.ends_at && <p>По {row.ends_at.replace('T', ' ')}</p>}
-        {minutes > 0 && <p>{Math.floor(minutes / 60)} ч {minutes % 60} мин</p>}
-        {row.rate && <p>{money(Number(row.rate.replace(',', '.')))} BYN/час · <strong>{money(personWorkAmount({ ...period, rate: row.rate }))} BYN</strong></p>}
-      </div>
-    </li>;
-  })}</ul>;
+  const days = new Map<string, { claim: EmployeeClaim; line: ClaimLine; index: number }[]>();
+  for (const claim of claims) {
+    if (claim.event_id || !['approved', 'paid'].includes(claim.state)) continue;
+    claim.lines.forEach((line, index) => {
+      if (line.kind !== 'warehouse') return;
+      const day = minskInput(line.starts_at || '').slice(0, 10);
+      if (!day.startsWith(month)) return;
+      const entries = days.get(day) ?? [];
+      entries.push({ claim, line, index });
+      days.set(day, entries);
+    });
+  }
+  if (!days.size) return personal ? null : <p role="status" className="text-sm text-gray-400">{loading ? 'Загрузка работ…' : 'За выбранный месяц работ на складе нет.'}</p>;
+  return <section aria-label="Работы на складе" className="space-y-3">
+    {[...days.keys()].sort().reverse().map(day => {
+      const entries = days.get(day)!;
+      return <details key={day} className="rounded-xl border border-gray-800 bg-gray-900">
+        <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 px-3 text-sm">
+          <span className="font-semibold">Склад · <time dateTime={day}>{day.split('-').reverse().join('.')}</time></span>
+          <strong className="tabular-nums">{money(sumClaimAmounts(entries.map(({line}) => Number(line.amount) || 0)))} BYN</strong>
+        </summary>
+        <ul className="divide-y divide-gray-800 border-t border-gray-800 px-3">
+          {entries.map(({claim, line, index}) => <li key={`${claim.id}:${index}`}>
+            <button type="button" onClick={() => onOpen(claim)} className="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 py-2 text-left text-sm">
+              <span className="min-w-0 break-words">{personal ? 'Работа на складе' : claim.employee_name}
+                {line.description && <span className="block text-xs text-gray-400">{line.description}</span>}
+                <span className="block text-xs text-gray-400">{minskInput(line.starts_at || '').replace('T', ' ')} — {minskInput(line.ends_at || '').replace('T', ' ')}</span>
+              </span>
+              <span className="tabular-nums">{money(Number(line.amount) || 0)} BYN<span className="block text-xs text-gray-400">{CLAIM_STATES[claim.state]}</span></span>
+            </button>
+          </li>)}
+        </ul>
+      </details>;
+    })}
+  </section>;
 }
 
 type ClaimEditorHandle = { prepareSave: (submit: boolean) => () => Promise<void> };

@@ -8,10 +8,9 @@ export function accountingMonth(value: string) {
   return Number.isFinite(+date) ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Minsk', year: 'numeric', month: '2-digit' }).format(date) : '';
 }
 
-export function AccountingExpenseGroups({ claims, onOpen, includeWork = true, insideEvent = false }: { claims: EmployeeClaim[]; includeWork?: boolean; insideEvent?: boolean; onOpen: (claim: EmployeeClaim) => void }) {
+export function AccountingExpenseGroups({ claims, onOpen, insideEvent = false }: { claims: EmployeeClaim[]; insideEvent?: boolean; onOpen: (claim: EmployeeClaim) => void }) {
   const approved = claims.filter(claim => claim.state === 'approved' || claim.state === 'paid');
   const groups: { label: string; expense?: boolean; matches: (line: ClaimLine) => boolean }[] = [
-    { label: 'Подтверждённые работы по заявкам', matches: line => includeWork && ['time', 'trip', 'warehouse'].includes(line.kind) },
     { label: 'Расходы', expense: true, matches: line => line.kind === 'allowance' },
     { label: 'Хозрасходы', expense: true, matches: line => line.kind === 'expense' },
   ];

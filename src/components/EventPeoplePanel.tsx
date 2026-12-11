@@ -1,3 +1,5 @@
+import type { ClaimLine, EmployeeClaim } from '../lib/employeeClaims';
+import { matchesAssignment } from '../lib/personnelPaymentsReport';
 import { searchInputProps } from '../lib/searchInput';
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { Plus, Trash2, ArrowLeft, Copy, ChevronDown, GripVertical, Truck } from 'lucide-react';
@@ -72,9 +74,10 @@ function RoadWorkFields({ value, onChange, eventDate, editable = true, showPrice
 }
 
 export interface StaffTemplate { id: string; name: string; personnel_ids: string[] }
-export function EventPeoplePanel({ people, personnel, assigned, works, editable, error, onChange, budgets = [], selectedBudgetId = '', onBudgetChange, customWorks = [], onCustomWorksChange, workOrder = emptyWorkOrder, onWorkOrderChange, loadingWorks = false, catalogWorks = [], showPrices = true, eventDate = '', transport = [], onTransportChange, manualCategoryPrices = false, addCategoryRequest, templates = [], onSaveTemplate }: {
+export function EventPeoplePanel({ people, personnel, assigned, works, editable, error, onChange, budgets = [], selectedBudgetId = '', onBudgetChange, customWorks = [], onCustomWorksChange, workOrder = emptyWorkOrder, onWorkOrderChange, loadingWorks = false, catalogWorks = [], showPrices = true, eventDate = '', transport = [], onTransportChange, manualCategoryPrices = false, addCategoryRequest, templates = [], onSaveTemplate, claims = [], onOpenClaim }: {
   people: ProjectPerson[]; personnel: PeopleDirectoryEntry[]; assigned: Pick<Personnel, 'id' | 'full_name' | 'employment_type'>[]; works: BudgetPeopleWork[];
   catalogWorks?: PeopleWork[];
+  claims?: EmployeeClaim[]; onOpenClaim?: (claim: EmployeeClaim) => void;
   templates?: StaffTemplate[]; onSaveTemplate?: (name: string, ids: string[]) => Promise<void>;
   manualCategoryPrices?: boolean; addCategoryRequest?: number;
   transport?: ProjectTransport[]; onTransportChange?: (rows: ProjectTransport[]) => void;
@@ -150,6 +153,30 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     const group = groups.get(key) || { name: person.work_name || 'Ранее добавленные участники', rows: [], budgetAmount: 0, inBudget: false };
     group.rows.push(person); groups.set(key, group);
   }
+  const claimsByGroup = new Map<string, { claim: EmployeeClaim; line: ClaimLine; index: number; assignmentId?: string }[]>();
+  const matchedAssignments = new Set<string>();
+  const drivers = transport.flatMap(trip => journeyDrivers(trip.journey).map(driver => ({ trip, driver })));
+  for (const claim of claims) {
+    if (claim.state !== 'approved' && claim.state !== 'paid') continue;
+    claim.lines.forEach((line, index) => {
+      if (line.kind !== 'time' && line.kind !== 'trip') return;
+      const name = line.work_name || 'Работа';
+      const assignedPerson = people.find(person => !matchedAssignments.has(person.id) && matchesAssignment(line, person, claim.personnel_id));
+      const driver = line.kind === 'trip' && line.vehicle_id && drivers.find(({trip, driver}) =>
+        !matchedAssignments.has(`${trip.id}:driver:${driver.id}`) && trip.vehicle_id === line.vehicle_id &&
+        driver.id === claim.personnel_id && driver.kilometers === Number(line.kilometers));
+      const assignmentId = assignedPerson?.id ?? (driver ? `${driver.trip.id}:driver:${driver.driver.id}` : undefined);
+      if (assignmentId) matchedAssignments.add(assignmentId);
+      const key = driver ? transportGroup(driver.trip) ?? accountingWorkGroupId(workOptions, { work_name: name })
+        : accountingWorkGroupId(workOptions, assignedPerson ?? { work_name: name });
+      if (!groups.has(key)) groups.set(key, { name, rows: [], budgetAmount: 0, inBudget: false });
+      const entries = claimsByGroup.get(key) ?? [];
+      entries.push({claim, line, index, assignmentId});
+      claimsByGroup.set(key, entries);
+    });
+  }
+  const claimAmount = (key: string) => (claimsByGroup.get(key) ?? []).reduce((sum, row) =>
+    sum + (row.assignmentId ? 0 : Number(row.line.amount) || 0), 0);
   const isInstallationGroup = (group: { name: string }) => hasInstallation && isInstallationGroupWork(group.name);
   const installationGroups = [...groups].filter(([, group]) => isInstallationGroup(group));
   const order = accountingWorkOrder(groups, hasInstallation, workOrder);
@@ -228,6 +255,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
   const installationTotals = peopleWorkBalance(
     installationGroups.flatMap(([, group]) => group.rows),
     installationBudget?.budgetAmount ?? 0,
+    installationGroups.reduce((sum, [key]) => sum + claimAmount(key), 0),
   );
   const enteringRoad = isRoadWork(work?.name || '');
   const validCalculation = enteringRoad
@@ -306,17 +334,25 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
         const ownerGroup = drivers.some(driver => driver.id === journey.owner?.id) ? vehicleGroup : equipment?.id;
         return [
           ...(key === ownerGroup && journey.owner ? [{ id: `${row.id}:owner`, person: journey.owner, label: 'Автомобиль', amount: vehiclePayout(row), vehicle: row.vehicle }] : []),
-          ...(key === vehicleGroup ? drivers.map((driver, index) => ({ id: `${row.id}:driver:${index}`, person: driver, label: `Водитель · ${driver.kilometers} км`, amount: driverMileagePayout(driver.kilometers), vehicle: row.vehicle })) : []),
+          ...(key === vehicleGroup ? drivers.map(driver => ({ id: `${row.id}:driver:${driver.id}`, person: driver, label: `Водитель · ${driver.kilometers} км`, amount: driverMileagePayout(driver.kilometers), vehicle: row.vehicle })) : []),
         ];
       });
       const payees = [...new Map(payouts.map(row => [row.person.id, row.person])).values()];
-      const totals = showPrices ? peopleWorkBalance(group.rows, group.budgetAmount, group.transportAmount) : null;
+      const claimEntries = claimsByGroup.get(key) ?? [];
+      const claimLink = (assignmentId: string) => {
+        const linked = claimEntries.find(entry => entry.assignmentId === assignmentId);
+        return linked && <button type="button" onClick={() => onOpenClaim?.(linked.claim)}
+          className="min-h-11 text-sm text-accent-300 hover:underline">
+          {linked.claim.state === 'paid' ? 'Заявка · выплачено' : 'Открыть заявку'}
+        </button>;
+      };
+      const totals = showPrices ? peopleWorkBalance(group.rows, group.budgetAmount, (group.transportAmount ?? 0) + claimAmount(key)) : null;
       const orderType = inInstallation ? 'item' : 'category';
       return <div key={key} {...dropTarget(orderType, key)} className={`overflow-hidden rounded-xl border border-gray-800 ${dragOver === key ? 'budget-touch-target' : ''}`}>
         <div className="flex items-stretch bg-gray-800/60">
         {dragHandle(orderType, key, group.name)}
         <button type="button" aria-expanded={expanded.has(key)} onClick={() => setExpanded(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; })} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-3 py-3 text-left text-sm font-semibold text-gray-200">
-          <span className="min-w-0 break-words">{group.name} · {group.rows.length}{showPrices && !group.inBudget && !inInstallation && <span className="ml-2 text-xs font-normal text-gray-500">Вне выбранной сметы</span>}</span>
+          <span className="min-w-0 break-words">{group.name} · {group.rows.length + claimEntries.filter(entry => !entry.assignmentId).length}{showPrices && !group.inBudget && !inInstallation && <span className="ml-2 text-xs font-normal text-gray-500">Вне выбранной сметы</span>}</span>
           <span className="ml-auto flex flex-wrap items-center justify-end gap-1 text-xs tabular-nums">{totals && <span>{money(totals.amount)}{!inInstallation && ` / ${loadingWorks ? '…' : money(totals.budgetAmount)}`} BYN</span>}{totals && !inInstallation && !loadingWorks && <span className={totals.difference > 0 ? 'text-emerald-400' : totals.difference < 0 ? 'text-red-400' : 'text-gray-400'}>({totals.difference > 0 ? '+' : ''}{money(totals.difference)})</span>}<ChevronDown aria-hidden="true" className={`ml-1 h-4 w-4 shrink-0 transition-transform ${expanded.has(key) ? 'rotate-180' : ''}`} /></span>
         </button>
         {editable && <button type="button" aria-label={`Скопировать людей из работы ${group.name}`} title="Скопировать людей в другую работу" disabled={!group.rows.length || orderedGroups.length < 2} onClick={() => setCopySource(key)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg px-3 text-gray-300 hover:bg-gray-700/50 disabled:opacity-30"><Copy className="h-4 w-4" /></button>}
@@ -344,8 +380,16 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
             {payouts.filter(row => row.person.id === payee.id).map(row => <div key={row.id} className="flex flex-wrap justify-between gap-x-3 text-xs text-gray-400">
               <span>{row.label} · {row.vehicle}</span>
               {showPrices && <span className="tabular-nums text-gray-200">{money(row.amount)} BYN</span>}
+              {claimLink(row.id)}
             </div>)}
           </div>)}
+          {claimEntries.filter(entry => !entry.assignmentId).map(({claim, line, index}) => <button key={`${claim.id}:${index}`} type="button"
+            onClick={() => onOpenClaim?.(claim)} className="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-800 px-3 py-2 text-left text-sm hover:bg-gray-800">
+            <span className="min-w-0 break-words">{claim.employee_name}
+              <span className="block text-xs text-gray-400">По заявке{claim.state === 'paid' ? ' · Выплачено' : ''}{line.kind === 'trip' && line.kilometers ? ` · ${line.kilometers} км` : line.minutes ? ` · ${Math.floor(line.minutes / 60)} ч ${line.minutes % 60} мин` : ''}</span>
+            </span>
+            {showPrices && <span className="tabular-nums">{money(Number(line.amount) || 0)} BYN</span>}
+          </button>)}
           {group.rows.map(person => {
           const hours = personWorkHours(person);
           const personPeriod = personWorkPeriod(person, eventDate);
@@ -360,6 +404,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
           </label>{!person.personnel_id && <input aria-label="ФИО вручную" placeholder="ФИО вручную" value={person.name} onChange={event => patch(person.id, { name: event.target.value })} className={input} />}</div> : <p className="text-sm text-gray-200">{person.name}</p>}
           {editable && <button type="button" aria-label={`Удалить ${person.name} из работы ${group.name}`} onClick={() => onChange(people.filter(row => row.id !== person.id))} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg p-2 text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4" /></button>}
           </div>
+          {claimLink(person.id)}
           {person.trip ? <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-300">
             <span>{person.trip.kilometers} км{person.trip.own_car && ' · Своя машина'}{person.trip.own_fuel && ' · Своё топливо'}{showPrices && ` · ${money(personWorkAmount(person))} BYN`}</span>
             {editable && <button type="button" onClick={() => setTripEditor(person)} className="min-h-11 rounded-lg px-2 text-accent-400 hover:bg-gray-800">Изменить поездку</button>}

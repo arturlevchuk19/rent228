@@ -4,13 +4,13 @@ import { normalizeProjectDetails, validateProjectDetails, type EventProjectDetai
 import { documentPeopleWorks, type PeopleDirectoryEntry, type PeopleWork } from '../lib/eventPeople';
 import { type BudgetItem } from '../lib/events';
 import { getErrorMessage } from '../lib/errors';
-import type { ClaimEvent } from '../lib/employeeClaims';
+import type { ClaimEvent, EmployeeClaim } from '../lib/employeeClaims';
 import { supabase } from '../lib/supabase';
 import { EventPeoplePanel, type StaffTemplate } from './EventPeoplePanel';
 
 interface EventAccountingData { details: unknown; personnel: PeopleDirectoryEntry[]; catalog: PeopleWork[] }
 
-export function AccountingEventEditor({ event, editable, refreshSignal, addCategoryRequest, onPendingChange }: { event: ClaimEvent; editable: boolean; refreshSignal?: number; addCategoryRequest?: number; onPendingChange?: (eventId: string, pending: boolean) => void }) {
+export function AccountingEventEditor({ event, editable, refreshSignal, addCategoryRequest, onPendingChange, claims, onOpenClaim }: { event: ClaimEvent; editable: boolean; refreshSignal?: number; addCategoryRequest?: number; onPendingChange?: (eventId: string, pending: boolean) => void; claims: EmployeeClaim[]; onOpenClaim: (claim: EmployeeClaim) => void }) {
   const changed = useRef(0);
   const [context, setContext] = useState<EventAccountingData>();
   const [project, setProject] = useState<EventProjectDetails>();
@@ -128,7 +128,7 @@ export function AccountingEventEditor({ event, editable, refreshSignal, addCateg
       selectedBudgetId={budget?.id ?? ''} onBudgetChange={id => update('people_budget_id', id)}
       customWorks={project.people_works} onCustomWorksChange={rows => update('people_works', rows)}
       workOrder={project.people_work_order} onWorkOrderChange={order => update('people_work_order', order)}
-      loadingWorks={budgetLoading} transport={project.transport} manualCategoryPrices addCategoryRequest={addCategoryRequest}
+      claims={claims} onOpenClaim={onOpenClaim} loadingWorks={budgetLoading} transport={project.transport} manualCategoryPrices addCategoryRequest={addCategoryRequest}
       onTransportChange={editable ? rows => update('transport', rows) : undefined} />
     {saving && <p role="status" className="text-xs text-gray-400">Сохранение…</p>}
     {validationError && <p role="alert" className="text-sm text-red-300">{validationError}</p>}

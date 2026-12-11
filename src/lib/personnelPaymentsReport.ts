@@ -126,7 +126,7 @@ function budgetReport(event: ReportEvent) {
   return { revenue: items.length ? total : null, work };
 }
 
-function matchesAssignment(line: ClaimLine, assignment: ProjectPerson, personId: string) {
+export function matchesAssignment(line: ClaimLine, assignment: ProjectPerson, personId: string) {
   if (assignment.personnel_id !== personId || reportWorkKey(assignment.work_name || '') !== reportWorkKey(line.work_name || '')) return false;
   if (line.kind === 'trip') return !line.vehicle_id && !!assignment.trip && amount(assignment.trip.kilometers) === amount(line.kilometers);
   if (line.kind !== 'time' || assignment.trip || assignment.days !== undefined) return false;

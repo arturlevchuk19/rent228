@@ -154,7 +154,7 @@ export function PersonalAccountingWork({ refresh, month, search, claims, events,
               </li>;
             })}
           </ul>
-          <AccountingExpenseGroups claims={confirmed} onOpen={onOpenClaim} includeWork={false} />
+          <AccountingExpenseGroups claims={confirmed} onOpen={onOpenClaim} />
         </div>
       </details>;
     })}

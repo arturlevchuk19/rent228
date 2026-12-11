@@ -35,7 +35,7 @@ new Function('exports','require',ts.transpile(fs.readFileSync('src/components/Ev
  if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};if(name==='react-dom')return {createPortal:x=>x};
  if(name.endsWith('installationWork'))return load('src/lib/installationWork.ts');if(name.endsWith('eventPeople'))return peopleAPI;if(name.endsWith('eventProject'))return {newProjectId:next};return {};
 });
-const render=(showPrices=true,editable=true)=>{index=0;return exports.EventPeoplePanel({people:currentRows,eventDate:'2026-11-22',personnel:[staff,freelance,{...staff,id:'office',full_name:'Бухгалтер',show_in_budgets:false}],assigned:[],works,catalogWorks:[{id:'catalog-new',name:'Новая работа'}],editable,showPrices,error:'',onChange:rows=>currentRows=rows,customWorks,onCustomWorksChange:rows=>customWorks=rows,workOrder:savedOrder,onWorkOrderChange:order=>savedOrder=order});};
+const render=(showPrices=true,editable=true,claims=[])=>{index=0;return exports.EventPeoplePanel({claims,people:currentRows,eventDate:'2026-11-22',personnel:[staff,freelance,{...staff,id:'office',full_name:'Бухгалтер',show_in_budgets:false}],assigned:[],works,catalogWorks:[{id:'catalog-new',name:'Новая работа'}],editable,showPrices,error:'',onChange:rows=>currentRows=rows,customWorks,onCustomWorksChange:rows=>customWorks=rows,workOrder:savedOrder,onWorkOrderChange:order=>savedOrder=order});};
 const nodes=n=>Array.isArray(n)?n.flatMap(nodes):n&&typeof n==='object'?[n,...nodes(n.props?.children),...nodes(n.props?.titleActions)]:[];
 const text=n=>Array.isArray(n)?n.map(text).join(''):n&&typeof n==='object'?text(n.props?.children):typeof n==='string'?n:'';
 const commonStart = '2026-11-22T22:30';
@@ -187,3 +187,20 @@ const accrued = [
 ];
 assert.deepEqual(accrued.sort(compareAccruals).map(row => row.work_name),
   ['Сопровождение', 'Демонтаж', 'Дорога', 'Монтаж', 'Подготовка', 'Звук']);
+
+
+states = [];
+currentRows = [];
+const claims = [
+  { id: 'approved', state: 'approved', employee_name: 'Исполнитель', lines: [{ kind: 'time', work_name: 'Звукорежиссёр', amount: 75, minutes: 180 }] },
+  { id: 'submitted', state: 'submitted', employee_name: 'Ожидает проверки', lines: [{ kind: 'time', work_name: 'Звукорежиссёр', amount: 100 }] },
+];
+let claimTree = nodes(render(true, true, claims));
+const soundGroup = claimTree.find(node => node.type === 'button' && node.props['aria-expanded'] === false && text(node).includes('Звукорежиссёр'));
+assert.ok(soundGroup);
+assert.match(text(soundGroup), /75,00/);
+soundGroup.props.onClick();
+claimTree = nodes(render(true, true, claims));
+assert.ok(claimTree.some(node => node.type === 'button' && text(node).includes('Исполнитель')));
+assert.ok(!claimTree.some(node => text(node).includes('Ожидает проверки')));
+console.log('PASS: approved claim work is included in its event group and pending work is excluded');
