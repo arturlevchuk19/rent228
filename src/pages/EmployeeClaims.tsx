@@ -531,11 +531,14 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
      </button>}
    </div>;
  };
+ const hasWarehouseLine = lines.some(line => line.kind === 'warehouse');
+ const canModerate = manager && claim && ['submitted', 'approved'].includes(claim.state);
+ const primaryReviewAction = canModerate && !dirty;
  const contents = <>
-  <div className={inlineId ? 'space-y-4 p-4' : 'min-h-0 flex-1 space-y-4 overflow-y-auto p-4'}>
+  <div className={inlineId ? 'space-y-5 p-3 sm:p-5' : 'min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-3 sm:p-5'}>
    {savedCount > 0 && <p role="status" className="text-sm text-gray-300">Сохранено заявок: {savedCount} из {selectedPeople.length}. При повторном сохранении будут отправлены оставшиеся.</p>}
    {error&&<p role="alert" className="rounded-lg border border-red-900 p-3 text-sm text-red-300">{error}</p>}
-   <fieldset disabled={busy||Boolean(claim&&!editable)} className="space-y-4">
+   <fieldset disabled={busy||Boolean(claim&&!editable)} className="grid min-w-0 gap-3 md:grid-cols-2">
     {manager && <div className="space-y-1 text-sm text-gray-300">
       <span className="block">Сотрудник</span>
       {claim ? <p className="min-h-11 rounded-lg border border-gray-700 bg-gray-800 px-3 py-2">{person?.full_name}</p>
@@ -545,28 +548,33 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
           <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-gray-400" />
         </button>}
     </div>}
-    <label className="block space-y-1 text-sm text-gray-300">Мероприятие<select aria-label="Мероприятие" disabled={Boolean(claim)||initialKind==='warehouse'||lines.some(line=>line.kind==='warehouse')} value={eventId} onChange={event=>{if(lines.some(line=>line.kind==='time'||line.kind==='trip')&&!window.confirm('При смене мероприятия строки работ будут удалены. Продолжить?'))return;setEventId(event.target.value);setLines(current => eventWorkKind && event.target.value
+    <label className="block min-w-0 space-y-1 text-sm text-gray-300">Мероприятие<select aria-label="Мероприятие" disabled={Boolean(claim)||initialKind==='warehouse'||lines.some(line=>line.kind==='warehouse')} value={eventId} onChange={event=>{if(lines.some(line=>line.kind==='time'||line.kind==='trip')&&!window.confirm('При смене мероприятия строки работ будут удалены. Продолжить?'))return;setEventId(event.target.value);setLines(current => eventWorkKind && event.target.value
       ? [{ kind: eventWorkKind }]
       : current.filter(line => line.kind === 'expense' || line.kind === 'allowance'));setDirty(true);}} className={input}><option value="">{eventWorkKind ? 'Выберите мероприятие' : 'Без мероприятия'}</option>{claim?.event_id && !selectedEvent && <option value={claim.event_id}>{claim.event_name}</option>}{eventOptions.map(row => <option key={row.id} value={row.id}>{eventLabel(row.venue, row.name, row.event_date)}</option>)}</select></label>
    </fieldset>
    {!manager && !claim && eventWorkKind && !eventId &&
      <p className="text-xs text-gray-400">Доступны мероприятия за последние 30 дней и на 7 дней вперёд.</p>}
    {isBatch && <p className="text-xs text-gray-400">Для каждого выбранного сотрудника будет создана отдельная заявка с указанными данными.</p>}
-   {lines.some(line=>line.kind==='warehouse')&&<p className="text-xs text-gray-400">Работа на складе подаётся отдельно от мероприятий. Укажите время и выполненную работу; сумма рассчитывается по ставке сотрудника за работу на складе.</p>}
+   {lines.some(line=>line.kind==='warehouse')&&<p className="text-xs text-gray-400">Укажите время и выполненную работу. Сумма рассчитывается по складской ставке сотрудника.</p>}
    {expired && !manager && <p className="text-sm text-accent-300">Мероприятие вне периода подачи заявок. Обратитесь в бухгалтерию.</p>}
    {loadingWorks&&<p role="status" className="text-xs text-gray-400">Загрузка работ мероприятия…</p>}
    {eventWorkKind === 'trip' && eventId && !loadingWorks && !deliveryWorks.length && <p className="text-sm text-accent-300">Для мероприятия не указаны работы по доставке.</p>}
    <div className="space-y-3">{lines.map((line,index)=>{
     const calc = estimate(line);
     const workChoices = line.kind === 'trip' ? deliveryWorks : siteWorks;
-    return <fieldset key={index} disabled={!editable||busy} className="min-w-0 space-y-3 rounded-xl border border-gray-700 p-3">
-    <div className="flex items-center justify-between"><h3 className="font-semibold">{index+1}. {lineNames[line.kind]}</h3>{editable&&!proposing&&(!expenseKind||lines.length>1)&&<button type="button" aria-label={`Удалить позицию ${index+1}`} onClick={()=>{setLines(current=>current.filter((_,i)=>i!==index));setDirty(true);}} className="flex h-11 w-11 items-center justify-center rounded-lg text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4"/></button>}</div>
+    return <fieldset key={index} disabled={!editable||busy} className="min-w-0 space-y-4 rounded-xl border border-gray-700 bg-gray-950/25 p-3 sm:p-4">
+    <div className="flex items-center justify-between"><h3 className="font-semibold">{lineNames[line.kind]}{lines.length > 1 && ` · ${index + 1}`}</h3>{editable&&!proposing&&(!expenseKind||lines.length>1)&&<button type="button" aria-label={`Удалить позицию ${index+1}`} onClick={()=>{setLines(current=>current.filter((_,i)=>i!==index));setDirty(true);}} className="flex h-11 w-11 items-center justify-center rounded-lg text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4"/></button>}</div>
     {(line.kind==='time'||line.kind==='trip')&&<label className="block space-y-1 text-xs text-gray-400">{line.kind === 'trip' ? 'Вид доставки' : 'Работа'}<select aria-label={`Работа позиции ${index+1}`} disabled={proposing} value={line.work_name||''} onChange={event => {
       const work_name = event.target.value;
       patch(index, { work_name, rate: undefined, amount: undefined, calculation: undefined,
         ...(deliveryCategory(work_name) === 'cargo' ? {} : { vehicle_id: undefined, vehicle_name: undefined }) });
     }} className={input}><option value="">{line.kind === 'trip' ? 'Выберите вид доставки' : 'Выберите работу'}</option>{line.work_name&&!workChoices.includes(line.work_name)&&<option>{line.work_name}</option>}{workChoices.map(name=><option key={name}>{name}</option>)}</select></label>}
-    {(line.kind==='time'||line.kind==='warehouse')&&<><div className="grid min-w-0 gap-3 sm:grid-cols-2"><label className="block min-w-0 space-y-1 text-xs text-gray-400">С<input aria-label={`Начало работы ${index+1}`} type="datetime-local" value={line.starts_at||''} onChange={event=>patch(index,{starts_at:event.target.value})} className={input}/></label><label className="block min-w-0 space-y-1 text-xs text-gray-400">По<input aria-label={`Окончание работы ${index+1}`} type="datetime-local" value={line.ends_at||''} onChange={event=>patch(index,{ends_at:event.target.value})} className={input}/></label></div></>}
+    {(line.kind === 'time' || line.kind === 'warehouse') && <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+      <ClaimDateTime label="Начало работы" position={index + 1} value={line.starts_at}
+        onChange={starts_at => patch(index, { starts_at })} />
+      <ClaimDateTime label="Окончание работы" position={index + 1} value={line.ends_at}
+        onChange={ends_at => patch(index, { ends_at })} />
+    </div>}
     {line.kind==='warehouse'&&<label className="block space-y-1 text-xs text-gray-400">Выполненная работа<textarea aria-label={`Выполненная работа на складе ${index+1}`} required maxLength={2000} value={line.description||''} onChange={event=>patch(index,{description:event.target.value})} className={input}/></label>}
     {line.kind === 'trip' && deliveryCategory(line.work_name || '') === 'cargo' && <>
       {line.vehicle_name && <p className="text-sm text-gray-200">Автомобиль: {line.vehicle_name}</p>}
@@ -590,7 +598,7 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
       {selectedPeople.map(employee => <li key={employee.id} className="flex justify-between gap-2">
         <span>{employee.full_name}</span><strong>{money(estimate(line, employee).amount)} BYN</strong>
       </li>)}
-    </ul> : <p className="text-right text-sm tabular-nums text-gray-100">{(line.kind==='time'||line.kind==='warehouse')?`${Math.floor(Math.max(0,calc.minutes)/60)} ч ${Math.round(Math.max(0,calc.minutes)%60)} мин${isFixed(line)?(manager?` · ${money(calc.rate)} BYN/час · фиксированно `:' · за работу '):` × ${money(calc.rate)} BYN/час = `}`:line.kind==='trip'?manager?`${line.kilometers||0} км × ${money(calc.rate)} BYN/км = `:`${line.kilometers||0} км · Итого `:''}<strong>{money(calc.amount)} BYN</strong></p>}
+    </ul> : <p className="border-t border-gray-800 pt-3 text-right text-sm tabular-nums text-gray-300">{(line.kind==='time'||line.kind==='warehouse')?`${Math.floor(Math.max(0,calc.minutes)/60)} ч ${Math.round(Math.max(0,calc.minutes)%60)} мин${isFixed(line)?(manager?` · ${money(calc.rate)} BYN/час · фиксированно `:' · за работу '):` × ${money(calc.rate)} BYN/час = `}`:line.kind==='trip'?manager?`${line.kilometers||0} км × ${money(calc.rate)} BYN/км = `:`${line.kilometers||0} км · Итого `:''}<strong>{money(calc.amount)} BYN</strong></p>}
    </fieldset>;})}</div>
    {editable && !proposing && expenseKind && <button type="button" disabled={busy || lines.length >= maxClaimLines}
      className={`${secondary} inline-flex items-center gap-2`} onClick={() => add(expenseKind)}>
@@ -598,33 +606,56 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
    </button>}
    {editable && !proposing && !expenseKind && <div className="flex flex-wrap gap-2">
      {!eventWorkKind && <button type="button" disabled={busy || Boolean(eventId)} className={secondary} onClick={() => add('warehouse')}>Склад</button>}
-     {initialKind !== 'warehouse' && eventWorkKind !== 'trip' && <button type="button" disabled={busy || !eventId || loadingWorks || !siteWorks.length}
+     {initialKind !== 'warehouse' && !hasWarehouseLine && eventWorkKind !== 'trip' && <button type="button" disabled={busy || !eventId || loadingWorks || !siteWorks.length}
        className={secondary} onClick={() => add('time')}>+ Работа</button>}
-     {initialKind !== 'warehouse' && eventWorkKind !== 'time' && <button type="button" disabled={busy || !eventId || loadingWorks || !deliveryWorks.length}
+     {initialKind !== 'warehouse' && !hasWarehouseLine && eventWorkKind !== 'time' && <button type="button" disabled={busy || !eventId || loadingWorks || !deliveryWorks.length}
        className={secondary} onClick={() => add('trip')}>+ Поездка</button>}
    </div>}
    {manager && claim && ['approved', 'paid'].includes(claim.state) && !dirty &&
      claim.lines.map((line, index) => line.kind === 'trip' && line.vehicle_id &&
        <ClaimVehicleAccrual key={index} claim={claim} index={index} />)}
    {(manager||claim?.review_note)&&<label className="block space-y-1 text-sm text-gray-300">Комментарий бухгалтера<textarea aria-label="Комментарий бухгалтера" disabled={!manager||busy||claim?.state==='paid'} value={note} onChange={event=>{setNote(event.target.value);if(inlineId)setDirty(true);}} placeholder="Причина исправления, отклонения или подтверждение проведённой выплаты" className={input}/></label>}
+   {canModerate && <details className="rounded-lg border border-gray-800">
+     <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500 [&::-webkit-details-marker]:hidden">
+       Действия по заявке <ChevronDown aria-hidden="true" className="h-4 w-4 text-gray-400" />
+     </summary>
+     <div className="flex flex-wrap gap-2 border-t border-gray-800 p-3">
+       <button type="button" disabled={busy || dirty} className={secondary} onClick={() => void perform(() => reviewClaim(claim, 'return', note))}>На исправление</button>
+       <button type="button" disabled={busy || dirty} className={`${secondary} text-red-400`} onClick={() => void perform(() => reviewClaim(claim, 'reject', note))}>Отклонить</button>
+     </div>
+   </details>}
    {claim&&<><button type="button" className={secondary} onClick={()=>{void claimHistory(claim.id).then(setHistory).catch(caught=>setError(getErrorMessage(caught)));}}><History className="mr-1 inline h-4 w-4"/>История изменений</button>{history&&<ol className="space-y-2 text-xs text-gray-400">{history.map(row=><li key={row.id}>{date(row.created_at)} · {({save:'Сохранение',approve:'Утверждение',pay:'Отметка выплаты',reject:'Отклонение',return:'Возврат',withdraw:'Возврат в черновик'} as Record<string,string>)[row.action]||row.action}{row.after_value?.total!==undefined&&` · ${money(row.after_value.total)} BYN`}{row.after_value?.review_note&&` · ${row.after_value.review_note}`}</li>)}</ol>}</>}
+      {ownClaim && claim?.state === 'draft' && <button type="button" disabled={busy}
+        className={`${secondary} inline-flex items-center gap-2 text-red-400`}
+        onClick={() => {
+          if (window.confirm('Удалить черновик заявки?')) void perform(() => deleteClaimDraft(claim));
+        }}><Trash2 aria-hidden="true" className="h-4 w-4" />Удалить черновик</button>}
   </div>
-  <footer className="shrink-0 space-y-3 border-t border-gray-800 bg-gray-900 p-4"><div className="flex flex-wrap justify-between gap-2 text-sm tabular-nums"><span>Работы {money(workTotal)} · расходы {money(expenseTotal)}</span><strong>{editable?'Предварительно':'Итого'}: {money(sumClaimAmounts([workTotal,expenseTotal]))} BYN</strong></div><div className="flex flex-wrap justify-end gap-2">
-   {onRepeat && <button type="button" disabled={busy} className={`${secondary} inline-flex items-center gap-2`} onClick={onRepeat}>
-     <Copy aria-hidden="true" className="h-4 w-4" />{manager ? 'Повторить форму' : 'Добавить ещё заявку'}
-   </button>}
-   <button type="button" disabled={busy} className={secondary} onClick={close}>{inlineId ? 'Убрать форму' : 'Закрыть'}</button>
-   {ownClaim && claim?.state === 'draft' && <button type="button" disabled={busy}
-     className={`${secondary} inline-flex items-center gap-2 text-red-400`}
-     onClick={() => {
-       if (window.confirm('Удалить черновик заявки?')) void perform(() => deleteClaimDraft(claim));
-     }}><Trash2 aria-hidden="true" className="h-4 w-4" />Удалить черновик</button>}
-   {mayPropose && !proposing && <button type="button" className={primary} onClick={() => setProposing(true)}>Предложить правку</button>}
-   {proposing && <button type="button" disabled={busy || !dirty} className={primary} onClick={() => save(true)}>Отправить правку на проверку</button>}
-   {!inlineId&&editable&&!proposing&&<><button type="button" disabled={busy || (manager && !person) || batchSubmit.current === true} className={secondary} onClick={()=>save(false)}>Сохранить черновик</button><button type="button" disabled={busy || (manager && !person) || batchSubmit.current === false} className={primary} onClick={()=>save(true)}>{manager&&claim?'Сохранить исправления':lines.some(line=>line.kind==='warehouse')?'Сохранить работу':'Отправить на проверку'}</button></>}
-   {!manager&&ownClaim&&claim&&['submitted','rejected'].includes(claim.state)&&!expired&&<button type="button" className={secondary} disabled={busy} onClick={()=>void perform(()=>reviewClaim(claim,'withdraw'))}>Вернуть в черновик</button>}
-   {manager&&claim&&<>{claim.state==='submitted'&&<button type="button" disabled={busy||dirty} className={primary} onClick={()=>void perform(()=>reviewClaim(claim,'approve',note))}>Утвердить</button>}{['submitted','approved'].includes(claim.state)&&<><button type="button" disabled={busy||dirty} className={secondary} onClick={()=>void perform(()=>reviewClaim(claim,'return',note))}>На исправление</button><button type="button" disabled={busy||dirty} className={secondary} onClick={()=>void perform(()=>reviewClaim(claim,'reject',note))}>Отклонить</button></>}{claim.state==='approved'&&<button type="button" disabled={busy||dirty} className={primary} onClick={()=>void perform(()=>reviewClaim(claim,'pay',note.trim() || 'Выплата подтверждена бухгалтером'))}>Отметить выплату</button>}</>}
-  </div></footer>
+  <footer className="shrink-0 space-y-3 border-t border-gray-800 bg-gray-900 p-3 sm:px-5 sm:py-4">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 tabular-nums">
+      <p className="text-xs text-gray-400">Работы {money(workTotal)} · Расходы {money(expenseTotal)}</p>
+      <p className="text-sm text-gray-300">{dirty || !claim ? 'Предварительно' : 'Итого'} <strong className="ml-1 text-base font-semibold text-gray-100">{money(sumClaimAmounts([workTotal, expenseTotal]))} BYN</strong></p>
+    </div>
+    <div className="flex flex-wrap justify-end gap-2 empty:hidden">
+      {onRepeat && <button type="button" disabled={busy} className={`${secondary} inline-flex items-center gap-2`} onClick={onRepeat}>
+        <Copy aria-hidden="true" className="h-4 w-4" />{manager ? 'Повторить форму' : 'Добавить ещё заявку'}
+      </button>}
+      {inlineId && <button type="button" disabled={busy} className={secondary} onClick={close}>Убрать форму</button>}
+      {mayPropose && !proposing && <button type="button" className={primary} onClick={() => setProposing(true)}>Предложить правку</button>}
+      {proposing && <button type="button" disabled={busy || !dirty} className={primary} onClick={() => save(true)}>Отправить правку на проверку</button>}
+      {!inlineId && editable && !proposing && !primaryReviewAction && <>
+        {(!manager || !claim || claim.state === 'draft') && <button type="button" disabled={busy || (manager && !person) || batchSubmit.current === true}
+          className={secondary} onClick={() => save(false)}>Сохранить черновик</button>}
+        <button type="button" disabled={busy || (manager && !person) || batchSubmit.current === false}
+          className={primary} onClick={() => save(true)}>{manager && claim ? 'Сохранить исправления' : lines.some(line => line.kind === 'warehouse') ? 'Сохранить работу' : 'Отправить на проверку'}</button>
+      </>}
+      {!manager && ownClaim && claim && ['submitted', 'rejected'].includes(claim.state) && !expired &&
+        <button type="button" className={secondary} disabled={busy} onClick={() => void perform(() => reviewClaim(claim, 'withdraw'))}>Вернуть в черновик</button>}
+      {primaryReviewAction && (claim.state === 'submitted'
+        ? <button type="button" disabled={busy} className={primary} onClick={() => void perform(() => reviewClaim(claim, 'approve', note))}>Утвердить</button>
+        : <button type="button" disabled={busy} className={primary} onClick={() => void perform(() => reviewClaim(claim, 'pay', note.trim() || 'Выплата подтверждена бухгалтером'))}>Отметить выплату</button>)}
+    </div>
+  </footer>
   {vehiclePickerIndex !== null && <ClaimDeliveryVehiclePicker inputClass={input} onClose={() => setVehiclePickerIndex(null)}
     onSelect={vehicle => {
       patch(vehiclePickerIndex, { vehicle_id: vehicle.id, vehicle_name: [vehicle.name, vehicle.plate_number].filter(Boolean).join(' · '),
@@ -649,7 +680,7 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
    {contents}
  </section>;
  return createPortal(<dialog ref={dialog} aria-labelledby="claim-title" onCancel={event=>{event.preventDefault();if(receiptPreview)setReceiptPreview('');else close();}} className="m-auto max-h-[94dvh] w-[calc(100%_-_1rem)] max-w-4xl overflow-hidden rounded-2xl border border-gray-700 bg-gray-900 p-0 text-gray-100 backdrop:bg-black/70"><div className="flex max-h-[94dvh] flex-col">
-  <header className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-800 p-4"><div><h2 id="claim-title" className="text-lg font-semibold">{claim?`Заявка · ${CLAIM_STATES[claim.state]}`:(accountingClaimKinds.find(([kind]) => kind === initialKind)?.[1] ?? 'Подать данные')}</h2><p className="text-xs text-gray-400">Расчёт в BYN. Время — по Минску.</p></div><button type="button" disabled={busy} aria-label="Закрыть заявку" onClick={close} className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-gray-800"><X className="h-5 w-5"/></button></header>
+  <header className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-800 p-4"><div><h2 id="claim-title" className="text-lg font-semibold">{claim?`Заявка · ${CLAIM_STATES[claim.state]}`:(accountingClaimKinds.find(([kind]) => kind === initialKind)?.[1] ?? 'Подать данные')}</h2><p className="text-xs text-gray-400">Расчёт в BYN. Время — по Минску.</p></div><button type="button" disabled={busy} aria-label="Закрыть заявку" onClick={close} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-gray-800"><X className="h-5 w-5"/></button></header>
   {contents}
  </div></dialog>,document.body);
 });
@@ -658,6 +689,22 @@ function RatesDialog({rates,onClose,onSaved}:{rates:ClaimRates;onClose:()=>void;
  return createPortal(<dialog ref={dialog} aria-label="Тарифы поездок" onCancel={onClose} className="m-auto w-[calc(100%_-_2rem)] max-w-md rounded-2xl border border-gray-700 bg-gray-900 p-5 text-gray-100 backdrop:bg-black/70"><h2 className="mb-4 text-lg font-semibold">Тарифы будущих поездок</h2><p className="mb-4 text-sm text-gray-400">Утверждённые заявки сохраняют свои тарифы.</p>{error&&<p role="alert" className="text-sm text-red-300">{error}</p>}{([['driver_rate','Водитель'],['car_rate','Своя машина'],['fuel_rate','Своё топливо']] as const).map(([key,label])=><label key={key} className="mb-3 block space-y-1 text-sm text-gray-300">{label}, BYN/км<input type="number" min="0" step="0.01" value={draft[key]} onChange={event=>setDraft({...draft,[key]:event.target.value})} className={input}/></label>)}<div className="mt-4 flex justify-end gap-2"><button type="button" disabled={busy} className={secondary} onClick={onClose}>Отмена</button><button type="button" disabled={busy} className={primary} onClick={()=>{setBusy(true);setError('');void (async()=>{const parse=(value:string)=>{const parsed=Number(value.replace(',','.'));if(!value.trim()||!Number.isFinite(parsed)||parsed<0||parsed>100)throw Error('Укажите тарифы от 0 до 100 BYN/км');return parsed;};await saveClaimRates({driver_rate:parse(draft.driver_rate),car_rate:parse(draft.car_rate),fuel_rate:parse(draft.fuel_rate)});onSaved();})().catch(caught=>setError(getErrorMessage(caught))).finally(()=>setBusy(false));}}>Сохранить</button></div></dialog>,document.body);
 }
 
+
+function ClaimDateTime({ label, position, value, onChange }: {
+  label: string; position: number; value?: string; onChange: (value: string) => void;
+}) {
+  const [day, time] = (value || '').split('T');
+  return <label className="block min-w-0 space-y-1 text-sm text-gray-300">
+    <span>{label}</span>
+    <span className="relative block min-w-0 rounded-lg focus-within:outline focus-within:outline-2 focus-within:outline-accent-500">
+      <span aria-hidden="true" className={`${input} pointer-events-none hidden items-center supports-[-webkit-touch-callout:none]:flex`}>
+        {time ? `${day.split('-').reverse().join('.')} · ${time.slice(0, 5)}` : 'Дата и время'}
+      </span>
+      <input type="datetime-local" aria-label={`${label} ${position}`} value={value || ''} onChange={event => onChange(event.target.value)}
+        className={`${input} block max-w-full appearance-none [color-scheme:dark] [&::-webkit-date-and-time-value]:min-w-0 [&::-webkit-date-and-time-value]:text-left supports-[-webkit-touch-callout:none]:absolute supports-[-webkit-touch-callout:none]:inset-0 supports-[-webkit-touch-callout:none]:h-full supports-[-webkit-touch-callout:none]:opacity-0`} />
+    </span>
+  </label>;
+}
 
 function ClaimVehicleAccrual({ claim, index }: { claim: EmployeeClaim; index: number }) {
   const [price, setPrice] = useState('');
