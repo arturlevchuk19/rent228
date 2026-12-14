@@ -22,6 +22,8 @@ const profitLabel = (balance: number | null) => `Прибыль: ${balance === n
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const cell = 'border-r border-gray-800 px-3 py-2 text-left last:border-r-0';
 const numericCell = cell + ' text-right tabular-nums whitespace-nowrap';
+const minTableScale = 20;
+const maxTableScale = 180;
 const isVehicleExpense = (row: PayoutRow) => row.expense && row.work === 'Машина';
 const isOtherExpense = (row: PayoutRow) => row.expense && !isVehicleExpense(row);
 const control = 'min-h-11 rounded-lg border border-gray-700 bg-gray-900 px-3 text-sm text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500';
@@ -69,7 +71,7 @@ export default function PersonnelPaymentsReport() {
     const movePinch = (event: TouchEvent) => {
       if (event.touches.length !== 2 || !pinch?.distance) return;
       if (event.cancelable) event.preventDefault();
-      setTableScale(Math.max(50, Math.min(180, Math.round(pinch.scale * distance(event.touches) / pinch.distance))));
+      setTableScale(Math.max(minTableScale, Math.min(maxTableScale, Math.round(pinch.scale * distance(event.touches) / pinch.distance))));
     };
     const endPinch = () => { pinch = undefined; };
     dialog?.showModal();
@@ -492,12 +494,12 @@ export default function PersonnelPaymentsReport() {
               <div className="flex h-full flex-col pb-[env(safe-area-inset-bottom)]">
                 <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gray-700 px-2 py-1 pt-[max(0.25rem,env(safe-area-inset-top))]">
                   <div className="flex items-center gap-1">
-                    <button type="button" className={control} disabled={tableScale <= 50} aria-label="Уменьшить масштаб"
-                      onClick={() => setTableScale(value => Math.max(50, value - 10))}><Minus className="h-4 w-4" /></button>
+                    <button type="button" className={control} disabled={tableScale <= minTableScale} aria-label="Уменьшить масштаб"
+                      onClick={() => setTableScale(value => Math.max(minTableScale, value - 10))}><Minus className="h-4 w-4" /></button>
                     <button type="button" className={control} aria-label={`Масштаб ${tableScale} процентов. Сбросить до 100 процентов`}
                       onClick={() => setTableScale(100)}>{tableScale}%</button>
-                    <button type="button" className={control} disabled={tableScale >= 180} aria-label="Увеличить масштаб"
-                      onClick={() => setTableScale(value => Math.min(180, value + 10))}><Plus className="h-4 w-4" /></button>
+                    <button type="button" className={control} disabled={tableScale >= maxTableScale} aria-label="Увеличить масштаб"
+                      onClick={() => setTableScale(value => Math.min(maxTableScale, value + 10))}><Plus className="h-4 w-4" /></button>
                   </div>
                   <button type="button" className={`${control} inline-flex items-center gap-2`} onClick={() => setFullScreen(false)}>
                     <X className="h-4 w-4" aria-hidden="true" />Закрыть
