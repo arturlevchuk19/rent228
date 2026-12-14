@@ -14,6 +14,13 @@ export type PaymentsExportFormat = 'pdf' | 'docx';
 
 const amounts = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const money = (amount: number) => amounts.format(amount);
+const hasAmount = (amount: number) => Math.round(Math.abs(amount) * 100) !== 0;
+
+function amountLine(values: [string, number][]) {
+  return values.filter(([, amount]) => hasAmount(amount))
+    .map(([label, amount]) => `${label}: ${money(amount)}.`).join(' ');
+}
+
 const date = (value: string) => value.slice(0, 10).split('-').reverse().join('.');
 const total = (rows: PayoutRow[]) => sumClaimAmounts(rows.map(row => row.amount));
 
@@ -73,10 +80,7 @@ function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], nameFor: (row:
     const expenseText = expenses.length ? `Расходы: ${details(expenses)}. ` : '';
     const workTotal = total(work);
     const expenseTotal = total(expenses);
-    const totals = [
-      workTotal ? `Итого работы: ${money(workTotal)}.` : '',
-      expenseTotal ? `Итого расходы: ${money(expenseTotal)}.` : '',
-    ].filter(Boolean).join(' ');
+    const totals = amountLine([['Итого работы', workTotal], ['Итого расходы', expenseTotal]]);
     paragraphs.push({ text: `${nameFor(entries[0])}: ${workText}${expenseText}${totals}`.trimEnd() });
   }
 }
@@ -90,7 +94,7 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
   const nameFor = (row: PayoutRow) => names.get(row.personKey) || row.name;
   if (personName) paragraphs.push({ text: `Сотрудник: ${names.get(personKey) || personName}` });
   const forEmployee = (row: PayoutRow) => !personKey || row.personKey === personKey;
-  const visibleEntry = (row: PayoutRow) => forEmployee(row) && (row.expense || row.amount !== 0);
+  const visibleEntry = (row: PayoutRow) => forEmployee(row) && hasAmount(row.amount);
   for (const { event, rows, metrics, balance } of report.events) {
     const entries = rows.filter(visibleEntry);
     if (personKey && !entries.length) continue;
@@ -118,11 +122,13 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
     const budget = sumClaimAmounts(metrics.map(metric => metric.budget));
     const actual = sumClaimAmounts(metrics.map(metric => metric.cost));
     const remaining = sumClaimAmounts([budget, -actual]);
-    paragraphs.push(
-      { style: 'subheading', text: 'Итого по работам мероприятия' },
-      { text: `По смете: ${money(budget)}. По факту: ${money(actual)}. ${remaining < 0 ? 'Перерасход' : 'Остаток'}: ${money(Math.abs(remaining))}.` },
-      { text: `Прибыль мероприятия: ${balance === null ? '—' : money(balance)}.` },
-    );
+    const workSummary = amountLine([
+      ['По смете', budget], ['По факту', actual],
+      [remaining < 0 ? 'Перерасход' : 'Остаток', Math.abs(remaining)],
+    ]);
+    if (workSummary) paragraphs.push({ style: 'subheading', text: 'Итого по работам мероприятия' }, { text: workSummary });
+    if (balance === null) paragraphs.push({ text: 'Прибыль мероприятия: —.' });
+    else if (hasAmount(balance)) paragraphs.push({ text: amountLine([['Прибыль мероприятия', balance]]) });
   }
   const standalone = report.rows.filter(row => !row.eventId && visibleEntry(row));
   for (const group of [
@@ -135,8 +141,8 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
   }
   if (!paragraphs.some(paragraph => paragraph.style === 'heading')) paragraphs.push({ text: 'За выбранный период записей нет.' });
   const due = reportPaymentBalance(report.rows.filter(forEmployee), payouts).due;
-  paragraphs.push({ style: 'subheading', text: 'К выплате' },
-    { text: `Наличными: ${money(due.cash)}. На карту: ${money(due.card)}. Всего: ${money(due.total)}.` });
+  const dueSummary = amountLine([['Наличными', due.cash], ['На карту', due.card], ['Всего', due.total]]);
+  if (dueSummary) paragraphs.push({ style: 'subheading', text: 'К выплате' }, { text: dueSummary });
   return paragraphs;
 }
 
