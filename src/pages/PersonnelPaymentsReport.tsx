@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, Download, Pencil, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Check, Download, Maximize, Minus, Pencil, Plus, X } from 'lucide-react';
 import { Calendar } from './Calendar';
 import { PersonnelReportBalances, PersonnelReportPayouts, type ReportPayoutData } from '../components/PersonnelReportPayouts';
 import { PeoplePicker } from '../components/PeoplePicker';
@@ -45,6 +46,48 @@ export default function PersonnelPaymentsReport() {
   const [expenseEdit, setExpenseEdit] = useState<{ row: PayoutRow; amount: string; description: string }>();
   const [expenseBusy, setExpenseBusy] = useState(false);
   const [expenseError, setExpenseError] = useState('');
+  const [fullScreen, setFullScreen] = useState(false);
+  const [tableScale, setTableScale] = useState(100);
+  const tableViewport = useRef<HTMLDivElement>(null);
+  const scaleRef = useRef(100);
+  const fullScreenDialog = useRef<HTMLDialogElement>(null);
+  const fullScreenTrigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!fullScreen) return;
+    const dialog = fullScreenDialog.current;
+    const trigger = fullScreenTrigger.current;
+    const viewport = tableViewport.current;
+    let pinch: { distance: number; scale: number } | undefined;
+    const distance = (touches: TouchList) =>
+      Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+    const startPinch = (event: TouchEvent) => {
+      if (event.touches.length === 2) {
+        pinch = { distance: distance(event.touches), scale: scaleRef.current };
+      }
+    };
+    const movePinch = (event: TouchEvent) => {
+      if (event.touches.length !== 2 || !pinch?.distance) return;
+      if (event.cancelable) event.preventDefault();
+      setTableScale(Math.max(50, Math.min(180, Math.round(pinch.scale * distance(event.touches) / pinch.distance))));
+    };
+    const endPinch = () => { pinch = undefined; };
+    dialog?.showModal();
+    viewport?.addEventListener('touchstart', startPinch, { passive: true });
+    viewport?.addEventListener('touchmove', movePinch, { passive: false });
+    viewport?.addEventListener('touchend', endPinch);
+    viewport?.addEventListener('touchcancel', endPinch);
+    return () => {
+      viewport?.removeEventListener('touchstart', startPinch);
+      viewport?.removeEventListener('touchmove', movePinch);
+      viewport?.removeEventListener('touchend', endPinch);
+      viewport?.removeEventListener('touchcancel', endPinch);
+      dialog?.close();
+      trigger?.focus();
+    };
+  }, [fullScreen]);
+  useEffect(() => { scaleRef.current = tableScale; }, [tableScale]);
+
   const paymentsTable = useRef<HTMLTableElement>(null);
   const eventsTable = useRef<HTMLTableElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -277,9 +320,67 @@ export default function PersonnelPaymentsReport() {
       {quantity !== undefined && <span className="text-[11px] text-[#4e5054]">{number.format(quantity)} {entry.days === undefined ? 'ч' : 'дн.'} × {entry.rate ? number.format(Number(entry.rate.replace(',', '.'))) : '—'}</span>}
     </div>;
   };
-  const sheetCell = 'border border-[#c9cbd0] px-2.5 py-1.5';
+  const sheetCell = 'border border-[#c9cbd0] px-1.5 py-1 sm:px-2.5 sm:py-1.5';
   const sheetNumber = sheetCell + ' whitespace-nowrap text-right tabular-nums';
-  const frozen = sheetCell + ' sticky left-0 z-10 min-w-[8rem] max-w-[11rem] text-left';
+  const frozen = sheetCell + ' sticky left-0 z-10 min-w-[6rem] max-w-[8rem] text-left sm:min-w-[8rem] sm:max-w-[11rem]';
+
+  const paymentGrid = orderedPeople.length ? <div ref={tableViewport} className={fullScreen ? 'min-h-0 flex-1 overflow-auto overscroll-contain [touch-action:pan-x_pan-y]' : 'overflow-x-auto'} role="region" aria-label="Таблица выплат по сотрудникам и мероприятиям" tabIndex={0}>
+    <table ref={paymentsTable} className="w-max min-w-full border-separate border-spacing-0 bg-white text-[11px] leading-tight text-[#202124] sm:text-xs" style={fullScreen ? { zoom: tableScale / 100 } : undefined}>
+      <thead>
+        <tr>
+          <th rowSpan={2} scope="col" className={frozen + ' bg-[#efefef]'}>Сотрудник</th>
+          {warehouseDates.length > 0 && <th colSpan={warehouseDates.length} scope="colgroup" className={sheetCell + ' bg-[#fff2cc] text-center'}>Склад</th>}
+          {groups.map(({ event, columns, balance, hasVehicleExpense }) => {
+            return <th key={event.id} colSpan={columns.length + (hasVehicleExpense ? 4 : 3)} scope="colgroup"
+              className={sheetCell + (reportPaymentChannel(event) === 'card' ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
+              {shortDate(event.event_date)}
+              {event.venue && <span className="block font-normal">{event.venue}</span>}
+              <span className={`block font-medium ${balance !== null && balance < 0 ? 'text-red-700' : ''}`}>{profitLabel(balance)}</span>
+            </th>;
+          })}
+          {hasStandalone && <th rowSpan={2} scope="col" className={sheetCell + ' bg-[#f4cccc]'}>Без мероприятия</th>}
+          <th colSpan={totalColumns.length} scope="colgroup" className={sheetCell + ' bg-[#efefef] text-center'}>{week === null ? 'Итого за месяц' : 'Итого за неделю'}</th>
+        </tr>
+        <tr>
+          {warehouseDates.map(date => <th key={date} scope="col" className={sheetCell + ' bg-[#fff2cc]'}>{shortDate(date)}</th>)}
+          {groups.map(({ event, columns, hasVehicleExpense }) => <ReportColumns key={event.id} columns={columns} hasVehicleExpense={hasVehicleExpense} cellClass={sheetCell} />)}
+          {totalColumns.map((label, index) => <th key={label} scope="col" className={`${sheetCell} ${totalColors[index]} max-w-28`}>{label}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {orderedPeople.map(([key, entries]) => <tr key={key} className="even:bg-[#f8f9fa] hover:bg-[#fffaf0]">
+          <th scope="row" className={frozen + ' bg-[#f4f4f5] font-semibold'}>{personName(key, entries)}</th>
+          {warehouseDates.map(date => <td key={date} className={sheetNumber}>{entries.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date).map(renderWork)}</td>)}
+          {groups.map(({ event, columns, hasVehicleExpense }) => {
+            const eventEntries = entries.filter(row => row.eventId === event.id);
+            return <ReportGroupCells key={event.id}
+              work={columns.map(({ key, date }) => eventEntries.filter(row => !row.expense && reportWorkKey(row.work) === key && (date === undefined || (row.workDate ?? '') === date)))}
+              vehicles={hasVehicleExpense ? eventEntries.filter(isVehicleExpense) : undefined}
+              otherExpenses={renderExpenseTotal(eventEntries.filter(isOtherExpense))}
+              expenses={sum(eventEntries.filter(row => row.expense))} total={sum(eventEntries.filter(row => !row.expense))}
+              cellClass={sheetNumber} renderWork={renderWork} format={moneyCell} />;
+          })}
+          {hasStandalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row)).map(renderWork)}</td>}
+          {summary(entries, key).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} font-medium`}>{index === 0 ? renderExpenseTotal(entries.filter(isOtherExpense)) : moneyCell(value)}</td>)}
+        </tr>)}
+      </tbody>
+      <tfoot className="bg-[#efefef] font-semibold"><tr>
+        <th scope="row" className={frozen + ' bg-[#efefef]'}>Итого</th>
+        {warehouseDates.map(date => <td key={date} className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date)))}</td>)}
+        {groups.map(({ event, columns, hasVehicleExpense }) => {
+          const entries = rows.filter(row => row.eventId === event.id);
+          return <ReportGroupTotals key={event.id} values={[
+            ...columns.map(({ key, date }) => sum(entries.filter(row => !row.expense && reportWorkKey(row.work) === key && (date === undefined || (row.workDate ?? '') === date)))),
+            ...(hasVehicleExpense ? [sum(entries.filter(isVehicleExpense))] : []),
+            renderExpenseTotal(entries.filter(isOtherExpense)),
+            sum(entries.filter(row => row.expense)), sum(entries.filter(row => !row.expense)),
+          ]} cellClass={sheetNumber} format={moneyCell} />;
+        })}
+        {hasStandalone && <td className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row))))}</td>}
+        {summary(rows).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]}`}>{index === 0 ? renderExpenseTotal(rows.filter(isOtherExpense)) : moneyCell(value)}</td>)}
+      </tr></tfoot>
+    </table>
+  </div> : <p className="px-3 py-4 text-sm text-gray-400">За выбранный период записей нет.</p>;
 
   return <div className="space-y-4">
     <Calendar monthFilter selectedPeriod={{ year: Number(month.slice(0, 4)), month: Number(month.slice(5)) - 1 }}
@@ -377,68 +478,40 @@ export default function PersonnelPaymentsReport() {
         </section>
         {saveError && <p role="alert" className="text-sm text-red-300">{saveError}</p>}
         <section aria-labelledby="work-report-title" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
-          <h2 id="work-report-title" className="border-b border-gray-800 px-3 py-2.5 font-semibold">Работы и выплаты, BYN</h2>
-          {orderedPeople.length ? <div className="overflow-x-auto" role="region" aria-label="Таблица выплат по сотрудникам и мероприятиям" tabIndex={0}>
-            <table ref={paymentsTable} className="w-max min-w-full border-separate border-spacing-0 bg-white text-xs text-[#202124]">
-              <thead>
-                <tr>
-                  <th rowSpan={2} scope="col" className={frozen + ' bg-[#efefef]'}>Сотрудник</th>
-                  {warehouseDates.length > 0 && <th colSpan={warehouseDates.length} scope="colgroup" className={sheetCell + ' bg-[#fff2cc] text-center'}>Склад</th>}
-                  {groups.map(({ event, columns, balance, hasVehicleExpense }) => {
-                    return <th key={event.id} colSpan={columns.length + (hasVehicleExpense ? 4 : 3)} scope="colgroup"
-                      className={sheetCell + (reportPaymentChannel(event) === 'card' ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
-                      {shortDate(event.event_date)}
-                      {event.venue && <span className="block font-normal">{event.venue}</span>}
-                      <span className={`block font-medium ${balance !== null && balance < 0 ? 'text-red-700' : ''}`}>{profitLabel(balance)}</span>
-                    </th>;
-                  })}
-                  {hasStandalone && <th rowSpan={2} scope="col" className={sheetCell + ' bg-[#f4cccc]'}>Без мероприятия</th>}
-                  <th colSpan={totalColumns.length} scope="colgroup" className={sheetCell + ' bg-[#efefef] text-center'}>{week === null ? 'Итого за месяц' : 'Итого за неделю'}</th>
-                </tr>
-                <tr>
-                  {warehouseDates.map(date => <th key={date} scope="col" className={sheetCell + ' bg-[#fff2cc]'}>{shortDate(date)}</th>)}
-                  {groups.map(({ event, columns, hasVehicleExpense }) => <ReportColumns key={event.id} columns={columns} hasVehicleExpense={hasVehicleExpense} cellClass={sheetCell} />)}
-                  {totalColumns.map((label, index) => <th key={label} scope="col" className={`${sheetCell} ${totalColors[index]} max-w-28`}>{label}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {orderedPeople.map(([key, entries]) => <tr key={key} className="even:bg-[#f8f9fa] hover:bg-[#fffaf0]">
-                  <th scope="row" className={frozen + ' bg-[#f4f4f5] font-semibold'}>{personName(key, entries)}</th>
-                  {warehouseDates.map(date => <td key={date} className={sheetNumber}>{entries.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date).map(renderWork)}</td>)}
-                  {groups.map(({ event, columns, hasVehicleExpense }) => {
-                    const eventEntries = entries.filter(row => row.eventId === event.id);
-                    return <ReportGroupCells key={event.id}
-                      work={columns.map(({ key, date }) => eventEntries.filter(row => !row.expense && reportWorkKey(row.work) === key && (date === undefined || (row.workDate ?? '') === date)))}
-                      vehicles={hasVehicleExpense ? eventEntries.filter(isVehicleExpense) : undefined}
-                      otherExpenses={renderExpenseTotal(eventEntries.filter(isOtherExpense))}
-                      expenses={sum(eventEntries.filter(row => row.expense))} total={sum(eventEntries.filter(row => !row.expense))}
-                      cellClass={sheetNumber} renderWork={renderWork} format={moneyCell} />;
-                  })}
-                  {hasStandalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row)).map(renderWork)}</td>}
-                  {summary(entries, key).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} font-medium`}>{index === 0 ? renderExpenseTotal(entries.filter(isOtherExpense)) : moneyCell(value)}</td>)}
-                </tr>)}
-              </tbody>
-              <tfoot className="bg-[#efefef] font-semibold"><tr>
-                <th scope="row" className={frozen + ' bg-[#efefef]'}>Итого</th>
-                {warehouseDates.map(date => <td key={date} className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date)))}</td>)}
-                {groups.map(({ event, columns, hasVehicleExpense }) => {
-                  const entries = rows.filter(row => row.eventId === event.id);
-                  return <ReportGroupTotals key={event.id} values={[
-                    ...columns.map(({ key, date }) => sum(entries.filter(row => !row.expense && reportWorkKey(row.work) === key && (date === undefined || (row.workDate ?? '') === date)))),
-                    ...(hasVehicleExpense ? [sum(entries.filter(isVehicleExpense))] : []),
-                    renderExpenseTotal(entries.filter(isOtherExpense)),
-                    sum(entries.filter(row => row.expense)), sum(entries.filter(row => !row.expense)),
-                  ]} cellClass={sheetNumber} format={moneyCell} />;
-                })}
-                {hasStandalone && <td className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row))))}</td>}
-                {summary(rows).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]}`}>{index === 0 ? renderExpenseTotal(rows.filter(isOtherExpense)) : moneyCell(value)}</td>)}
-              </tr></tfoot>
-            </table>
-          </div> : <p className="px-3 py-4 text-sm text-gray-400">За выбранный период записей нет.</p>}
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 px-3 py-2">
+            <h2 id="work-report-title" className="text-sm font-semibold sm:text-base">Работы и выплаты, BYN</h2>
+            {orderedPeople.length > 0 && <button ref={fullScreenTrigger} type="button" aria-haspopup="dialog"
+              className={`${control} inline-flex items-center gap-2`} onClick={() => setFullScreen(true)}>
+              <Maximize className="h-4 w-4" aria-hidden="true" />На весь экран
+            </button>}
+          </header>
+          {fullScreen ? createPortal(
+            <dialog ref={fullScreenDialog} aria-label="Таблица выплат на весь экран"
+              onCancel={event => { event.preventDefault(); setFullScreen(false); }}
+              className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none overflow-hidden bg-gray-900 p-0 text-gray-100">
+              <div className="flex h-full flex-col pb-[env(safe-area-inset-bottom)]">
+                <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gray-700 px-2 py-1 pt-[max(0.25rem,env(safe-area-inset-top))]">
+                  <div className="flex items-center gap-1">
+                    <button type="button" className={control} disabled={tableScale <= 50} aria-label="Уменьшить масштаб"
+                      onClick={() => setTableScale(value => Math.max(50, value - 10))}><Minus className="h-4 w-4" /></button>
+                    <button type="button" className={control} aria-label={`Масштаб ${tableScale} процентов. Сбросить до 100 процентов`}
+                      onClick={() => setTableScale(100)}>{tableScale}%</button>
+                    <button type="button" className={control} disabled={tableScale >= 180} aria-label="Увеличить масштаб"
+                      onClick={() => setTableScale(value => Math.min(180, value + 10))}><Plus className="h-4 w-4" /></button>
+                  </div>
+                  <button type="button" className={`${control} inline-flex items-center gap-2`} onClick={() => setFullScreen(false)}>
+                    <X className="h-4 w-4" aria-hidden="true" />Закрыть
+                  </button>
+                </header>
+                {saveError && <p role="alert" className="px-3 py-2 text-sm text-red-300">{saveError}</p>}
+                {paymentGrid}
+              </div>
+            </dialog>, document.body) : paymentGrid}
+
         </section>
         <section aria-labelledby="event-report-title" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
           <h2 id="event-report-title" className="border-b border-gray-800 px-3 py-2.5 font-semibold">Результат по мероприятиям, BYN</h2>
-          {report.events.length ? <div className="overflow-x-auto"><table ref={eventsTable} className="w-full min-w-[42rem] text-sm">
+          {report.events.length ? <div className="overflow-x-auto"><table ref={eventsTable} className="w-full min-w-[42rem] text-xs sm:text-sm">
             <thead className="bg-gray-800 text-xs text-gray-300"><tr>
               {['Мероприятие', 'Работа', 'По смете', 'Затраты', 'Остаток'].map((label, index) =>
                 <th key={label} scope="col" className={index >= 2 ? numericCell : cell}>{label}</th>)}
