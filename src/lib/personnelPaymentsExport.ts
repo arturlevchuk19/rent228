@@ -33,17 +33,14 @@ function reportNames(rows: PayoutRow[]) {
   const people = new Map(rows.filter(row => row.personKey).map(row => [row.personKey, row.name]));
   const nameParts = [...people].map(([key, fullName]) => {
     const [surname, firstName] = fullName.trim().split(/\s+/);
-    return { key, fullName, surname: surname.toLocaleLowerCase('ru'), firstName };
+    return { key, surname, firstName, surnameKey: surname.toLocaleLowerCase('ru') };
   });
   const surnames = new Map<string, number>();
-  const firstNames = new Map<string, number>();
-  for (const { surname, firstName } of nameParts) {
-    surnames.set(surname, (surnames.get(surname) ?? 0) + 1);
-    const first = firstName?.toLocaleLowerCase('ru') ?? surname;
-    firstNames.set(first, (firstNames.get(first) ?? 0) + 1);
+  for (const { surnameKey } of nameParts) {
+    surnames.set(surnameKey, (surnames.get(surnameKey) ?? 0) + 1);
   }
-  return new Map(nameParts.map(({ key, fullName, surname, firstName }) => [key,
-    firstName && surnames.get(surname) === 1 && firstNames.get(firstName.toLocaleLowerCase('ru')) === 1 ? firstName : fullName,
+  return new Map(nameParts.map(({ key, surname, firstName, surnameKey }) => [
+    key, firstName && (surnames.get(surnameKey) ?? 0) > 1 ? `${surname} ${firstName}` : surname,
   ]));
 }
 
