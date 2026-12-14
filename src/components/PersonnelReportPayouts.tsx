@@ -111,7 +111,7 @@ export function PersonnelReportBalances({ rows, data }: { rows: PayoutRow[]; dat
     return person;
   };
   const names = new Map(data.personnel.map(row => [row.id, row.name]));
-  for (const row of rows.filter(row => !row.direct)) get(row.personKey || row.name, row.name).rows.push(row);
+  for (const row of rows) get(row.personKey || row.name, row.name).rows.push(row);
   for (const row of data.payouts) get(row.personnel_id, names.get(row.personnel_id) || row.personnel_id).payouts.push(row);
   if (!people.size) return <p className="text-sm text-gray-400">За выбранный период начислений и выплат нет.</p>;
 

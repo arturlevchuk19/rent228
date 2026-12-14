@@ -39,16 +39,16 @@ const claims = [
     { kind: 'time', work_name: 'Монтаж', amount: 150, starts_at: '2026-11-29T07:00:00Z', ends_at: '2026-11-29T12:00:00Z' },
   ] },
   { id: 'expense', revision: 4, personnel_id: 'tech', employee_name: 'Техник', event_id: 'event', state: 'approved', lines: [
-    { kind: 'allowance', amount: 25 }, { kind: 'expense', amount: 10, description: 'Крепёж' },
+    { kind: 'allowance', amount: 25, description: 'Возмещение' }, { kind: 'expense', amount: 10, description: 'Крепёж' },
   ] },
 ];
 const report = buildPersonnelReport({ events: [event], claims }, { start: 29, end: 30 });
 assert.equal(report.rows.filter(row => row.assignment).length, 1, 'one paid claim offsets one assignment');
-assert.equal(report.rows.find(row => row.direct).amount, 10);
-assert.deepEqual(report.rows.find(row => row.direct).expenseClaim, { id: 'expense', index: 1, revision: 4, description: 'Крепёж' });
-assert.equal(report.events[0].cost, 335);
+assert.equal(report.rows.filter(row => row.expense).length, 1);
+assert.deepEqual(report.rows.find(row => row.expense).expenseClaim, { id: 'expense', index: 0, revision: 4, description: 'Возмещение' });
+assert.equal(report.events[0].cost, 325);
 assert.equal(report.events[0].revenue, 300);
-assert.equal(report.events[0].balance, -35);
+assert.equal(report.events[0].balance, -25);
 assert.equal(rateForReportAmount(person, 100), '20');
 assert.equal(rateForReportAmount(person, 0), '0');
 assert.equal(rateForReportAmount({ ...person, ends_at: person.starts_at }, 100), null);
@@ -113,7 +113,7 @@ assert.deepEqual(transportReport.rows.filter(row => row.paid).map(row => [row.dr
 assert.equal(transportReport.rows.find(row => row.id === 'transport:van:owner').expense, true);
 assert.equal(transportReport.rows.find(row => row.id === 'transport:van:0').expense, false);
 assert.deepEqual(transportReport.events[0].metrics.map(metric => metric.cost), [6], 'Work totals contain the wheel payments only');
-assert.equal(transportReport.events[0].cost, 50, 'Profit still includes all event costs');
+assert.equal(transportReport.events[0].cost, 40, 'Report costs include reimbursements and exclude direct expenses');
 const unpaidReport = buildPersonnelReport({ events: [transportEvent], claims: [], driver_rate: 0.30 });
 assert.deepEqual(unpaidReport.rows.filter(row => row.id.startsWith('person:driver')).map(row => [row.expense, row.amount]), [
   [false, 3], [true, 3.5],
@@ -128,9 +128,10 @@ const payoutReport = buildPersonnelReport({ events: payoutEvents, claims: [
   { ...claims[1], event_id: payoutEvents[2].id },
   { ...claims[1], id: 'standalone', event_id: null },
 ] });
+assert.equal(payoutReport.rows.filter(row => !row.eventId && row.expense).length, 1);
 assert.deepEqual(payoutReport.events.map(result => result.revenue), [300, 300, 300]);
 const { reportPaymentTotals } = load(resolve('src/lib/personnelPaymentsReport.ts'));
-assert.deepEqual(reportPaymentTotals(payoutReport.rows.filter(row => !row.paid && !row.direct)),
+assert.deepEqual(reportPaymentTotals(payoutReport.rows.filter(row => !row.paid)),
   { cash: 350, card: 150, total: 500 });
 
 const nonCashTransport = buildPersonnelReport({
@@ -169,7 +170,6 @@ const balances = reportPaymentBalance([
   { payment: 'cash', amount: 150, paid: false },
   { payment: 'card', amount: 100, paid: false },
   { payment: 'card', amount: 20, paid: true },
-  { payment: 'cash', amount: 30, paid: false, direct: true },
 ], [
   { channel: 'cash', amount: 50, paid_at: '2026-12-14' },
   { channel: 'card', amount: 40, paid_at: null },

@@ -42,7 +42,6 @@ export interface PayoutRow {
   payment: 'cash' | 'card';
   paid: boolean;
   expense: boolean;
-  direct: boolean;
   assignment?: ProjectPerson;
   expenseClaim?: { id: string; index: number; revision?: number; description?: string };
 }
@@ -101,10 +100,9 @@ export interface PersonnelReportPayout {
 }
 
 export function reportPaymentBalance(rows: PayoutRow[], payouts: PersonnelReportPayout[]) {
-  const payable = rows.filter(row => !row.direct);
-  const accrued = reportPaymentTotals(payable);
+  const accrued = reportPaymentTotals(rows);
   const paid = reportPaymentTotals([
-    ...payable.filter(row => row.paid),
+    ...rows.filter(row => row.paid),
     ...payouts.filter(row => row.paid_at).map(row => ({ payment: row.channel, amount: Number(row.amount) })),
   ]);
   const due = {
@@ -187,14 +185,14 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
   }
   const claimRows = (claim: ReportClaim, event?: ReportEvent, matchedLines?: Set<number>): PayoutRow[] =>
     claim.lines.flatMap((line, index) => {
-      if (matchedLines?.has(index)) return [];
-      const expense = line.kind === 'expense' || line.kind === 'allowance';
+      if (line.kind === 'expense' || matchedLines?.has(index)) return [];
+      const expense = line.kind === 'allowance';
       const row: PayoutRow = {
         id: `claim:${claim.id}:${index}`, eventId: claim.event_id, date: event?.event_date ?? (line.kind === 'warehouse' ? workDay(line.starts_at) : undefined) ?? claim.date,
         personKey: claim.personnel_id, name: claim.employee_name,
-        work: line.work_name || (line.kind === 'warehouse' ? 'Склад' : line.kind === 'expense' ? 'Хозрасходы' : 'Расходы'),
+        work: line.work_name || (line.kind === 'warehouse' ? 'Склад' : 'Расходы'),
         amount: amount(line.amount), payment: expense ? 'cash' : reportPaymentChannel(event),
-        paid: claim.state === 'paid', expense, direct: line.kind === 'expense',
+        paid: claim.state === 'paid', expense,
         ...(expense ? { expenseClaim: { id: claim.id, index, revision: claim.revision, description: line.description } } : {}),
         warehouse: line.kind === 'warehouse', workDate: workDay(line.starts_at),
         ...(line.kind === 'trip' ? { kilometers: amount(line.kilometers), ownCar: line.own_car, vehicle: line.vehicle_name } : {}),
@@ -243,7 +241,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
       const row: PayoutRow = {
         id: `person:${person.id}`, eventId: event.id, date: event.event_date, personKey: person.personnel_id || person.name,
         name: person.name, work: person.work_name || 'Работа', amount: personWorkAmount(person),
-        payment, paid: false, direct: false, expense: false, assignment: person, workDate: workDay(person.starts_at),
+        payment, paid: false, expense: false, assignment: person, workDate: workDay(person.starts_at),
         ...(person.trip ? { kilometers: amount(person.trip.kilometers), ownCar: person.trip.own_car } : {
           ...(person.days === undefined ? { hours: personWorkHours(person) } : { days: personWorkQuantity(person) }),
           rate: person.rate,
@@ -255,7 +253,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
       const work = trip.journey?.work_name || 'Доставка';
       const add = (id: string, name: string, cost: number, index: string, details: Pick<PayoutRow, 'vehicle' | 'kilometers' | 'driver' | 'expense'>) => rows.push({
         id: `transport:${trip.id}:${index}`, eventId: event.id, date: event.event_date, personKey: id,
-        name, work: details.expense ? 'Машина' : work, amount: cost, payment: details.expense ? 'cash' : payment, paid: false, direct: false, ...details,
+        name, work: details.expense ? 'Машина' : work, amount: cost, payment: details.expense ? 'cash' : payment, paid: false, ...details,
       });
       const owner = trip.journey?.owner;
       const vehicleCost = vehiclePayout(trip);

@@ -9,7 +9,7 @@ import { useAuth } from '../contexts/authContext';
 import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
-import { buildPersonnelReport, rateForReportAmount, reportWeeks, reportWorkKey, reportPaymentChannel, reportPaymentBalance, reportPaymentTotals, type PayoutRow, type PersonnelReportData, type ReportEvent } from '../lib/personnelPaymentsReport';
+import { buildPersonnelReport, rateForReportAmount, reportWeeks, reportWorkKey, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData, type ReportEvent } from '../lib/personnelPaymentsReport';
 import { installationSubworks, installationWorkName, isInstallationGroupWork } from '../lib/installationWork';
 import { canAccess } from '../lib/roles';
 import { supabase } from '../lib/supabase';
@@ -218,23 +218,19 @@ export default function PersonnelPaymentsReport() {
   });
   const hasStandalone = rows.some(row => !row.eventId && !row.warehouse && !isOtherExpense(row));
   const orderedPeople = [...byPerson].sort((a, b) => personName(...a).localeCompare(personName(...b), 'ru'));
-  const hasDirectExpenses = rows.some(row => row.direct && row.amount !== 0);
   const totalColumns = ['Иные расходы', 'Итого расходы', 'Итого работы', 'Склад', 'Всего', 'Итого нал.', 'Итого безнал.',
-    ...(hasDirectExpenses ? ['Хозрасходы вне выплат'] : []),
     'Оплачено нал.', 'Оплачено на карту', 'Остаток нал.', 'Остаток на карту', 'Остаток к выплате'];
   const totalColors = ['bg-[#fff2cc]', 'bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]',
-    ...(hasDirectExpenses ? ['bg-[#f4cccc]'] : []), 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#ffe599]'];
+    'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#ffe599]'];
   const sum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.amount));
   const summary = (entries: PayoutRow[], personKey?: string) => {
-    const accrued = reportPaymentTotals(entries);
-    const { paid, due } = reportPaymentBalance(entries, reportPayouts.filter(row => !personKey || row.personnel_id === personKey));
+    const { accrued, paid, due } = reportPaymentBalance(entries, reportPayouts.filter(row => !personKey || row.personnel_id === personKey));
     return [
       sum(entries.filter(isOtherExpense)),
       sum(entries.filter(row => row.expense)),
       sum(entries.filter(row => !row.expense && !row.warehouse)),
       sum(entries.filter(row => row.warehouse)),
       accrued.total, accrued.cash, accrued.card,
-      ...(hasDirectExpenses ? [sum(entries.filter(row => row.direct))] : []),
       paid.cash, paid.card, due.cash, due.card, due.total,
     ];
   };
@@ -459,7 +455,7 @@ export default function PersonnelPaymentsReport() {
             <div className="flex flex-wrap items-start justify-between gap-x-3 text-sm">
               <div className="min-w-0 break-words">
                 <p className="font-medium">{row.expenseClaim?.description || row.work}</p>
-                <p className="text-xs text-gray-400">{row.name} · {shortDate(row.date)}{row.direct ? ' · Хозрасход' : ''}{row.paid ? ' · Выплачено' : ''}</p>
+                <p className="text-xs text-gray-400">{row.name} · {shortDate(row.date)}{row.paid ? ' · Выплачено' : ''}</p>
               </div>
               <strong className="tabular-nums">{money.format(row.amount)} BYN</strong>
             </div>
@@ -573,7 +569,7 @@ export default function PersonnelPaymentsReport() {
             })}
           </table></div> : <p className="px-3 py-4 text-sm text-gray-400">За выбранный период мероприятий нет.</p>}
         </section>
-        <p className="text-xs leading-relaxed text-gray-400">Мероприятие относится к периоду по дате начала. Прибыль — сумма по наличным ценам выбранной в бухгалтерии сметы за вычетом всех учтённых затрат мероприятия. Расходы к возмещению, включая машину и топливо, начисляются наличными. Работы начисляются по способу расчёта мероприятия. Хозрасходы учитываются в затратах мероприятия отдельно от выплат сотрудникам.</p>
+        <p className="text-xs leading-relaxed text-gray-400">Мероприятие относится к периоду по дате начала. Прибыль — сумма по наличным ценам выбранной в бухгалтерии сметы за вычетом затрат, вошедших в отчёт. Расходы к возмещению, включая машину и топливо, начисляются наличными. Работы начисляются по способу расчёта мероприятия.</p>
       </>}
     {tab === 'payouts' && <details className="rounded-xl border border-gray-800 bg-gray-900" onToggle={event => setHistory(event.currentTarget.open)}>
       <summary className="cursor-pointer px-3 py-3 text-sm font-medium">История выплат</summary>
