@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Download, Maximize, Minus, Pencil, Plus, X } from 'lucide-react';
+import { Check, Download, Maximize, Pencil, X } from 'lucide-react';
 import { Calendar } from './Calendar';
 import { PersonnelReportBalances, PersonnelReportPayouts, type ReportPayoutData } from '../components/PersonnelReportPayouts';
 import { PeoplePicker } from '../components/PeoplePicker';
@@ -519,17 +519,11 @@ export default function PersonnelPaymentsReport() {
               onCancel={event => { event.preventDefault(); setFullScreen(false); }}
               className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none overflow-hidden bg-gray-900 p-0 text-gray-100">
               <div className="flex h-full flex-col pb-[env(safe-area-inset-bottom)]">
-                <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gray-700 px-2 py-1 pt-[max(0.25rem,env(safe-area-inset-top))]">
-                  <div className="flex items-center gap-1">
-                    <button type="button" className={control} disabled={tableScale <= minTableScale} aria-label="Уменьшить масштаб"
-                      onClick={() => setTableScale(value => Math.max(minTableScale, value - 10))}><Minus className="h-4 w-4" /></button>
-                    <button type="button" className={control} aria-label={`Масштаб ${tableScale} процентов. Сбросить до 100 процентов`}
-                      onClick={() => setTableScale(100)}>{tableScale}%</button>
-                    <button type="button" className={control} disabled={tableScale >= maxTableScale} aria-label="Увеличить масштаб"
-                      onClick={() => setTableScale(value => Math.min(maxTableScale, value + 10))}><Plus className="h-4 w-4" /></button>
-                  </div>
-                  <button type="button" className={`${control} inline-flex items-center gap-2`} onClick={() => setFullScreen(false)}>
-                    <X className="h-4 w-4" aria-hidden="true" />Закрыть
+                <header className="flex shrink-0 justify-end border-b border-gray-700 px-1 pt-[env(safe-area-inset-top)]">
+                  <button type="button" aria-label="Закрыть полноэкранный отчёт"
+                    className="grid h-11 w-11 place-items-center rounded-lg hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
+                    onClick={() => setFullScreen(false)}>
+                    <X className="h-5 w-5" aria-hidden="true" />
                   </button>
                 </header>
                 {saveError && <p role="alert" className="px-3 py-2 text-sm text-red-300">{saveError}</p>}
