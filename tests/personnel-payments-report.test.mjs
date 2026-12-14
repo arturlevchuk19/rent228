@@ -38,13 +38,14 @@ const claims = [
   { id: 'paid', personnel_id: 'tech', employee_name: 'Техник', event_id: 'event', state: 'paid', lines: [
     { kind: 'time', work_name: 'Монтаж', amount: 150, starts_at: '2026-11-29T07:00:00Z', ends_at: '2026-11-29T12:00:00Z' },
   ] },
-  { id: 'expense', personnel_id: 'tech', employee_name: 'Техник', event_id: 'event', state: 'approved', lines: [
-    { kind: 'allowance', amount: 25 }, { kind: 'expense', amount: 10 },
+  { id: 'expense', revision: 4, personnel_id: 'tech', employee_name: 'Техник', event_id: 'event', state: 'approved', lines: [
+    { kind: 'allowance', amount: 25 }, { kind: 'expense', amount: 10, description: 'Крепёж' },
   ] },
 ];
 const report = buildPersonnelReport({ events: [event], claims }, { start: 29, end: 30 });
 assert.equal(report.rows.filter(row => row.assignment).length, 1, 'one paid claim offsets one assignment');
 assert.equal(report.rows.find(row => row.direct).amount, 10);
+assert.deepEqual(report.rows.find(row => row.direct).expenseClaim, { id: 'expense', index: 1, revision: 4, description: 'Крепёж' });
 assert.equal(report.events[0].cost, 335);
 assert.equal(report.events[0].revenue, 300);
 assert.equal(report.events[0].balance, -35);

@@ -24,7 +24,7 @@ function duration(row: PayoutRow): string {
 }
 
 function workLabel(row: PayoutRow) {
-  const details = [row.vehicle, row.ownCar ? 'своя машина' : '', row.kilometers ? `${amounts.format(row.kilometers)} км` : ''].filter(Boolean);
+  const details = [row.expenseClaim?.description, row.vehicle, row.ownCar ? 'своя машина' : '', row.kilometers ? `${amounts.format(row.kilometers)} км` : ''].filter(Boolean);
   const label = row.driver ? `${row.work} — руль` : row.work;
   return details.length ? `${label} (${details.join(', ')})` : label;
 }
@@ -53,7 +53,7 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
     { text: periodLabel },
   ];
   if (personName) paragraphs.push({ text: `Сотрудник: ${personName}` });
-  const forEmployee = (row: PayoutRow) => !row.direct && (!personKey || row.personKey === personKey);
+  const forEmployee = (row: PayoutRow) => !personKey || row.personKey === personKey;
   for (const { event, rows, metrics, balance } of report.events) {
     const entries = rows.filter(forEmployee);
     if (personKey && !entries.length) continue;
@@ -90,7 +90,7 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
     appendPeople(paragraphs, group.rows);
   }
   if (!paragraphs.some(paragraph => paragraph.style === 'heading')) paragraphs.push({ text: 'За выбранный период записей нет.' });
-  const due = reportPaymentTotals(report.rows.filter(row => !row.paid && forEmployee(row)));
+  const due = reportPaymentTotals(report.rows.filter(row => !row.direct && !row.paid && forEmployee(row)));
   paragraphs.push({ style: 'subheading', text: 'К выплате' },
     { text: `Наличными: ${money(due.cash)}. На карту: ${money(due.card)}. Всего: ${money(due.total)}.` });
   return paragraphs;

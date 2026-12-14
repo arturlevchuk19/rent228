@@ -19,7 +19,7 @@ export interface ReportEvent {
   budgets: ReportBudget[];
   items: BudgetItem[];
 }
-export type ReportClaim = Pick<EmployeeClaim, 'id' | 'personnel_id' | 'employee_name' | 'event_id' | 'state' | 'lines'> & { date: string };
+export type ReportClaim = Pick<EmployeeClaim, 'id' | 'personnel_id' | 'employee_name' | 'event_id' | 'state' | 'lines'> & { date: string; revision?: number };
 export interface PersonnelReportData { events: ReportEvent[]; claims: ReportClaim[]; driver_rate?: number }
 
 export interface PayoutRow {
@@ -44,6 +44,7 @@ export interface PayoutRow {
   expense: boolean;
   direct: boolean;
   assignment?: ProjectPerson;
+  expenseClaim?: { id: string; index: number; revision?: number; description?: string };
 }
 
 export const reportWorkKey = (work: string) => isCombinedInstallationWork(work) ? workNameKey(installationWorkName) : workNameKey(work);
@@ -170,6 +171,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
         work: line.work_name || (line.kind === 'warehouse' ? 'Склад' : line.kind === 'expense' ? 'Хозрасходы' : 'Расходы'),
         amount: amount(line.amount), payment: reportPaymentChannel(event),
         paid: claim.state === 'paid', expense, direct: line.kind === 'expense',
+        ...(expense ? { expenseClaim: { id: claim.id, index, revision: claim.revision, description: line.description } } : {}),
         warehouse: line.kind === 'warehouse', workDate: workDay(line.starts_at),
         ...(line.kind === 'trip' ? { kilometers: amount(line.kilometers), ownCar: line.own_car, vehicle: line.vehicle_name } : {}),
         ...(line.minutes ? { hours: line.minutes / 60, rate: String(line.rate ?? '') } : {}),

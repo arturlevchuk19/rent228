@@ -20,6 +20,7 @@ const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const cell = 'border-r border-gray-800 px-3 py-2 text-left last:border-r-0';
 const numericCell = cell + ' text-right tabular-nums whitespace-nowrap';
 const isVehicleExpense = (row: PayoutRow) => row.expense && row.work === 'Машина';
+const isOtherExpense = (row: PayoutRow) => row.expense && !isVehicleExpense(row);
 const control = 'min-h-11 rounded-lg border border-gray-700 bg-gray-900 px-3 text-sm text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500';
 
 export default function PersonnelPaymentsReport() {
@@ -37,6 +38,10 @@ export default function PersonnelPaymentsReport() {
   const savingRef = useRef(false);
   const [saveError, setSaveError] = useState('');
   const [history, setHistory] = useState(false);
+  const [expenseIds, setExpenseIds] = useState<string[]>();
+  const [expenseEdit, setExpenseEdit] = useState<{ row: PayoutRow; amount: string; description: string }>();
+  const [expenseBusy, setExpenseBusy] = useState(false);
+  const [expenseError, setExpenseError] = useState('');
   const paymentsTable = useRef<HTMLTableElement>(null);
   const eventsTable = useRef<HTMLTableElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -98,10 +103,10 @@ export default function PersonnelPaymentsReport() {
     }
   };
 
-  const payoutRows = (report?.rows ?? []).filter(row => !row.direct);
+  const payoutRows = report?.rows ?? [];
   const people = new Map(payoutRows.filter(row => row.personKey).map(row => [row.personKey, row.name]));
   const rows = payoutRows.filter(row => !person || row.personKey === person);
-  const amountDue = reportPaymentTotals(rows.filter(row => !row.paid));
+  const amountDue = reportPaymentTotals(rows.filter(row => !row.direct && !row.paid));
   const byPerson = new Map<string, PayoutRow[]>();
   for (const row of rows) {
     const key = row.personKey || row.name;
@@ -135,18 +140,20 @@ export default function PersonnelPaymentsReport() {
     const hasVehicleExpense = rows.some(row => row.eventId === event.id && isVehicleExpense(row) && row.amount !== 0);
     return { event, columns, balance, hasVehicleExpense };
   });
-  const hasStandalone = rows.some(row => !row.eventId && !row.warehouse);
+  const hasStandalone = rows.some(row => !row.eventId && !row.warehouse && !isOtherExpense(row));
   const orderedPeople = [...byPerson].sort((a, b) => a[1][0].name.localeCompare(b[1][0].name, 'ru'));
-  const totalColumns = ['Итого расходы', 'Итого работы', 'Склад', 'Всего', 'Начислено нал.', 'Начислено на карту',
+  const totalColumns = ['Иные расходы', 'Итого расходы', 'Итого работы', 'Склад', 'Всего', 'Начислено нал.', 'Начислено на карту',
     'Оплачено нал.', 'Оплачено на карту', 'Остаток нал.', 'Остаток на карту', 'Остаток к выплате'];
-  const totalColors = ['bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]',
+  const totalColors = ['bg-[#fff2cc]', 'bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]',
     'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#ffe599]'];
   const sum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.amount));
   const summary = (entries: PayoutRow[]) => {
-    const accrued = reportPaymentTotals(entries);
-    const paid = reportPaymentTotals(entries.filter(row => row.paid));
-    const due = reportPaymentTotals(entries.filter(row => !row.paid));
+    const payable = entries.filter(row => !row.direct);
+    const accrued = reportPaymentTotals(payable);
+    const paid = reportPaymentTotals(payable.filter(row => row.paid));
+    const due = reportPaymentTotals(payable.filter(row => !row.paid));
     return [
+      sum(entries.filter(isOtherExpense)),
       sum(entries.filter(row => row.expense)),
       sum(entries.filter(row => !row.expense && !row.warehouse)),
       sum(entries.filter(row => row.warehouse)),
@@ -155,6 +162,44 @@ export default function PersonnelPaymentsReport() {
   };
   const shortDate = (date: string) => date.slice(5, 10).split('-').reverse().join('.');
   const moneyCell = (value: number) => value ? money.format(value) : '—';
+
+  const openExpenses = (entries: PayoutRow[]) => {
+    setExpenseIds(entries.map(row => row.id));
+    setExpenseEdit(undefined);
+    setExpenseError('');
+  };
+  const renderExpenseTotal = (entries: PayoutRow[]) => entries.length
+    ? <button type="button" className="min-h-8 rounded px-1 text-[#705000] underline underline-offset-2 hover:bg-[#fff2cc]"
+      aria-label={`Показать иные расходы, ${money.format(sum(entries))} BYN`} onClick={() => openExpenses(entries)}>{money.format(sum(entries))}</button>
+    : moneyCell(0);
+  const saveExpense = async () => {
+    const source = expenseEdit?.row.expenseClaim;
+    if (!expenseEdit || !source || source.revision === undefined || !canEdit || expenseBusy || expenseEdit.row.paid) return;
+    const raw = expenseEdit.amount.trim().replace(',', '.');
+    const amount = /^\d+(?:\.\d{1,2})?$/.test(raw) ? Number(raw) : NaN;
+    const description = expenseEdit.description.trim();
+    if (!(amount > 0 && amount <= 10000000) || !description || description.length > 2000) {
+      setExpenseError('Укажите назначение и положительную сумму с точностью до копеек.');
+      return;
+    }
+    setExpenseBusy(true);
+    setExpenseError('');
+    try {
+      const { data: revision, error } = await supabase.rpc('personnel_report_update_expense', {
+        p_claim: source.id, p_revision: source.revision, p_line: source.index, p_amount: amount, p_description: description,
+      });
+      if (error) throw error;
+      setData(current => current && { ...current, claims: current.claims.map(claim => claim.id !== source.id ? claim : {
+        ...claim, revision, lines: claim.lines.map((line, index) => index === source.index ? { ...line, amount, description } : line),
+      }) });
+      setExpenseEdit(undefined);
+    } catch (caught) {
+      setExpenseError(getErrorMessage(caught));
+    } finally {
+      setExpenseBusy(false);
+    }
+  };
+  const expenseEntries = expenseIds ? rows.filter(row => expenseIds.includes(row.id)) : [];
 
   const save = async () => {
     if (!data || !editing?.row.assignment || savingRef.current || !canEdit) return;
@@ -252,6 +297,42 @@ export default function PersonnelPaymentsReport() {
         <Download aria-hidden="true" className="h-4 w-4" />Скачать отчёт
       </button>
     </div>
+    {expenseIds && <PeoplePicker title="Иные расходы" closeLabel="Закрыть список расходов"
+      onClose={() => { if (!expenseBusy) setExpenseIds(undefined); }}>
+      <div className="space-y-3">
+        <ul className="divide-y divide-gray-800">
+          {expenseEntries.map(row => <li key={row.id} className="space-y-2 py-3">
+            <div className="flex flex-wrap items-start justify-between gap-x-3 text-sm">
+              <div className="min-w-0 break-words">
+                <p className="font-medium">{row.expenseClaim?.description || row.work}</p>
+                <p className="text-xs text-gray-400">{row.name} · {shortDate(row.date)}{row.direct ? ' · Хозрасход' : ''}{row.paid ? ' · Выплачено' : ''}</p>
+              </div>
+              <strong className="tabular-nums">{money.format(row.amount)} BYN</strong>
+            </div>
+            {expenseEdit?.row.id === row.id ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); void saveExpense(); }}>
+              <label className="grid gap-1 text-sm">Назначение
+                <input value={expenseEdit.description} maxLength={2000} disabled={expenseBusy} className={control}
+                  onChange={event => setExpenseEdit({ ...expenseEdit, description: event.target.value })} />
+              </label>
+              <label className="grid gap-1 text-sm">Сумма, BYN
+                <input inputMode="decimal" value={expenseEdit.amount} disabled={expenseBusy} className={control}
+                  onChange={event => setExpenseEdit({ ...expenseEdit, amount: event.target.value })} />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" disabled={expenseBusy} className={control}>Сохранить</button>
+                <button type="button" disabled={expenseBusy} className={control} onClick={() => { setExpenseEdit(undefined); setExpenseError(''); }}>Отмена</button>
+              </div>
+              {expenseError && <p role="alert" className="text-sm text-red-300">{expenseError}</p>}
+            </form> : canEdit && !row.paid && row.expenseClaim?.revision !== undefined && <button type="button" disabled={expenseBusy}
+              className="min-h-11 text-sm text-accent-300 hover:underline"
+              onClick={() => { setExpenseError(''); setExpenseEdit({ row, amount: String(row.amount), description: row.expenseClaim?.description || '' }); }}>
+              Изменить расход
+            </button>}
+          </li>)}
+        </ul>
+        <p className="border-t border-gray-800 pt-3 text-right text-sm font-semibold">Итого {money.format(sum(expenseEntries))} BYN</p>
+      </div>
+    </PeoplePicker>}
     {exportOpen && <PeoplePicker title="Скачать отчёт" closeLabel="Закрыть выбор формата"
       onClose={() => { if (!exporting) setExportOpen(false); }}>
       <div className="grid gap-2">
@@ -304,7 +385,7 @@ export default function PersonnelPaymentsReport() {
                   <th rowSpan={2} scope="col" className={frozen + ' bg-[#efefef]'}>Сотрудник</th>
                   {warehouseDates.length > 0 && <th colSpan={warehouseDates.length} scope="colgroup" className={sheetCell + ' bg-[#fff2cc] text-center'}>Склад</th>}
                   {groups.map(({ event, columns, balance, hasVehicleExpense }) => {
-                    return <th key={event.id} colSpan={columns.length + (hasVehicleExpense ? 3 : 2)} scope="colgroup"
+                    return <th key={event.id} colSpan={columns.length + (hasVehicleExpense ? 4 : 3)} scope="colgroup"
                       className={sheetCell + (reportPaymentChannel(event) === 'card' ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
                       {shortDate(event.event_date)}
                       {event.venue && <span className="block font-normal">{event.venue}</span>}
@@ -329,11 +410,12 @@ export default function PersonnelPaymentsReport() {
                     return <ReportGroupCells key={event.id}
                       work={columns.map(({ key, date }) => eventEntries.filter(row => !row.expense && reportWorkKey(row.work) === key && (date === undefined || (row.workDate ?? '') === date)))}
                       vehicles={hasVehicleExpense ? eventEntries.filter(isVehicleExpense) : undefined}
+                      otherExpenses={renderExpenseTotal(eventEntries.filter(isOtherExpense))}
                       expenses={sum(eventEntries.filter(row => row.expense))} total={sum(eventEntries.filter(row => !row.expense))}
                       cellClass={sheetNumber} renderWork={renderWork} format={moneyCell} />;
                   })}
-                  {hasStandalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse).map(renderWork)}</td>}
-                  {summary(entries).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} font-medium`}>{moneyCell(value)}</td>)}
+                  {hasStandalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row)).map(renderWork)}</td>}
+                  {summary(entries).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} font-medium`}>{index === 0 ? renderExpenseTotal(entries.filter(isOtherExpense)) : moneyCell(value)}</td>)}
                 </tr>)}
               </tbody>
               <tfoot className="bg-[#efefef] font-semibold"><tr>
@@ -344,11 +426,12 @@ export default function PersonnelPaymentsReport() {
                   return <ReportGroupTotals key={event.id} values={[
                     ...columns.map(({ key, date }) => sum(entries.filter(row => !row.expense && reportWorkKey(row.work) === key && (date === undefined || (row.workDate ?? '') === date)))),
                     ...(hasVehicleExpense ? [sum(entries.filter(isVehicleExpense))] : []),
+                    renderExpenseTotal(entries.filter(isOtherExpense)),
                     sum(entries.filter(row => row.expense)), sum(entries.filter(row => !row.expense)),
                   ]} cellClass={sheetNumber} format={moneyCell} />;
                 })}
-                {hasStandalone && <td className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && !row.warehouse)))}</td>}
-                {summary(rows).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]}`}>{moneyCell(value)}</td>)}
+                {hasStandalone && <td className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row))))}</td>}
+                {summary(rows).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]}`}>{index === 0 ? renderExpenseTotal(rows.filter(isOtherExpense)) : moneyCell(value)}</td>)}
               </tr></tfoot>
             </table>
           </div> : <p className="px-3 py-4 text-sm text-gray-400">За выбранный период записей нет.</p>}
@@ -400,23 +483,25 @@ function ReportColumns({ columns, hasVehicleExpense, cellClass }: { columns: Rep
       {name}{date && <span className="block font-normal">{date.slice(5).split('-').reverse().join('.')}</span>}
     </th>)}
     {hasVehicleExpense && <th scope="col" className={cellClass + ' bg-[#f3f3f3]'}>Машина</th>}
+    <th scope="col" className={cellClass + ' bg-[#f3f3f3]'}>Иные расходы</th>
     <th scope="col" className={cellClass + ' bg-[#fff2cc]'}>Итого расходы</th>
     <th scope="col" className={cellClass + ' bg-[#ffe599]'}>Итого работы</th>
   </Fragment>;
 }
 
-function ReportGroupCells({ work, vehicles, expenses, total, cellClass, renderWork, format }: {
-  work: PayoutRow[][]; vehicles?: PayoutRow[]; expenses: number; total: number; cellClass: string;
+function ReportGroupCells({ work, vehicles, otherExpenses, expenses, total, cellClass, renderWork, format }: {
+  work: PayoutRow[][]; vehicles?: PayoutRow[]; otherExpenses: ReactNode; expenses: number; total: number; cellClass: string;
   renderWork: (row: PayoutRow) => ReactNode; format: (value: number) => string;
 }) {
   return <Fragment>
     {work.map((entries, index) => <td key={index} className={cellClass}>{entries.map(renderWork)}</td>)}
     {vehicles && <td className={cellClass}>{vehicles.filter(row => row.amount !== 0).map(renderWork)}</td>}
+    <td className={cellClass}>{otherExpenses}</td>
     <td className={cellClass + ' bg-[#fff2cc]'}>{format(expenses)}</td>
     <td className={cellClass + ' bg-[#ffe599] font-medium'}>{format(total)}</td>
   </Fragment>;
 }
 
-function ReportGroupTotals({ values, cellClass, format }: { values: number[]; cellClass: string; format: (value: number) => string }) {
-  return <Fragment>{values.map((value, index) => <td key={index} className={cellClass}>{format(value)}</td>)}</Fragment>;
+function ReportGroupTotals({ values, cellClass, format }: { values: (number | ReactNode)[]; cellClass: string; format: (value: number) => string }) {
+  return <Fragment>{values.map((value, index) => <td key={index} className={cellClass}>{typeof value === 'number' ? format(value) : value}</td>)}</Fragment>;
 }
