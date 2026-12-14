@@ -11,7 +11,7 @@ type Report = ReturnType<typeof buildPersonnelReport>;
 export type PaymentsExportFormat = 'pdf' | 'docx';
 
 const amounts = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
-const money = (amount: number) => `${amounts.format(amount)} BYN`;
+const money = (amount: number) => amounts.format(amount);
 const date = (value: string) => value.slice(0, 10).split('-').reverse().join('.');
 const total = (rows: PayoutRow[]) => sumClaimAmounts(rows.map(row => row.amount));
 
@@ -29,7 +29,25 @@ function workLabel(row: PayoutRow) {
   return details.length ? `${label} (${details.join(', ')})` : label;
 }
 
-function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[]) {
+function reportNames(rows: PayoutRow[]) {
+  const people = new Map(rows.filter(row => row.personKey).map(row => [row.personKey, row.name]));
+  const nameParts = [...people].map(([key, fullName]) => {
+    const [surname, firstName] = fullName.trim().split(/\s+/);
+    return { key, fullName, surname: surname.toLocaleLowerCase('ru'), firstName };
+  });
+  const surnames = new Map<string, number>();
+  const firstNames = new Map<string, number>();
+  for (const { surname, firstName } of nameParts) {
+    surnames.set(surname, (surnames.get(surname) ?? 0) + 1);
+    const first = firstName?.toLocaleLowerCase('ru') ?? surname;
+    firstNames.set(first, (firstNames.get(first) ?? 0) + 1);
+  }
+  return new Map(nameParts.map(({ key, fullName, surname, firstName }) => [key,
+    firstName && surnames.get(surname) === 1 && firstNames.get(firstName.toLocaleLowerCase('ru')) === 1 ? firstName : fullName,
+  ]));
+}
+
+function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], nameFor: (row: PayoutRow) => string) {
   const people = new Map<string, PayoutRow[]>();
   for (const row of rows) {
     const key = row.personKey || row.name;
@@ -43,7 +61,7 @@ function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[]) {
     const details = (group: PayoutRow[]) => group.map(row => `${workLabel(row)}${row.workDate ? ` ${date(row.workDate)}` : ''} — ${money(row.amount)}`).join(', ');
     const workText = work.length ? `Работы: ${details(work)}. ` : '';
     const expenseText = expenses.length ? `Расходы: ${details(expenses)}. ` : '';
-    paragraphs.push({ text: `${entries[0].name}: ${workText}${expenseText}Итого работы: ${money(total(work))}. Итого расходы: ${money(total(expenses))}.` });
+    paragraphs.push({ text: `${nameFor(entries[0])}: ${workText}${expenseText}Итого работы: ${money(total(work))}. Итого расходы: ${money(total(expenses))}.` });
   }
 }
 
@@ -52,24 +70,33 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
     { style: 'title', text: 'Отчёт по выплатам' },
     { text: periodLabel },
   ];
-  if (personName) paragraphs.push({ text: `Сотрудник: ${personName}` });
+  const names = reportNames(report.rows);
+  const nameFor = (row: PayoutRow) => names.get(row.personKey) || row.name;
+  if (personName) paragraphs.push({ text: `Сотрудник: ${names.get(personKey) || personName}` });
   const forEmployee = (row: PayoutRow) => !personKey || row.personKey === personKey;
   for (const { event, rows, metrics, balance } of report.events) {
     const entries = rows.filter(forEmployee);
     if (personKey && !entries.length) continue;
     paragraphs.push({ style: 'heading', text: [date(event.event_date), event.venue].filter(Boolean).join(' ') });
-    const works = new Map<string, string[]>();
+    const works = new Map<string, Map<string, { time: string; amount: number; names: string[] }>>();
     for (const row of entries.filter(row => !row.expense)) {
       const label = `${workLabel(row)}${row.workDate ? ` ${date(row.workDate)}` : ''}`;
-      const names = works.get(label) ?? [];
+      const groups = works.get(label) ?? new Map();
       const time = duration(row);
-      names.push(time ? `${row.name} (${time})` : row.name);
-      works.set(label, names);
+      const key = JSON.stringify([row.days ?? null, Math.round((row.hours ?? 0) * 60), row.amount]);
+      const group = groups.get(key) ?? { time, amount: row.amount, names: [] };
+      group.names.push(nameFor(row));
+      groups.set(key, group);
+      works.set(label, groups);
     }
     if (works.size) paragraphs.push({ style: 'subheading', text: 'Выполненные работы' });
-    for (const [label, names] of works) paragraphs.push({ text: `${label}: ${names.join(', ')}.` });
+    for (const [label, groups] of works) {
+      const details = [...groups.values()].map(({ names, time, amount }) =>
+        `${names.join(', ')} — ${[time, `по ${money(amount)}`].filter(Boolean).join(', ')}`);
+      paragraphs.push({ text: `${label}: ${details.join(' / ')}.` });
+    }
     if (entries.length) paragraphs.push({ style: 'subheading', text: 'Начисления по сотрудникам' });
-    appendPeople(paragraphs, entries);
+    appendPeople(paragraphs, entries, nameFor);
 
     const budget = sumClaimAmounts(metrics.map(metric => metric.budget));
     const actual = sumClaimAmounts(metrics.map(metric => metric.cost));
@@ -87,7 +114,7 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
   ]) {
     if (!group.rows.length) continue;
     paragraphs.push({ style: 'heading', text: group.title });
-    appendPeople(paragraphs, group.rows);
+    appendPeople(paragraphs, group.rows, nameFor);
   }
   if (!paragraphs.some(paragraph => paragraph.style === 'heading')) paragraphs.push({ text: 'За выбранный период записей нет.' });
   const due = reportPaymentBalance(report.rows.filter(forEmployee), payouts).due;
