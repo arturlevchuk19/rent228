@@ -95,7 +95,7 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
   if (personName) paragraphs.push({ text: `Сотрудник: ${names.get(personKey) || personName}` });
   const forEmployee = (row: PayoutRow) => !personKey || row.personKey === personKey;
   const visibleEntry = (row: PayoutRow) => forEmployee(row) && hasAmount(row.amount);
-  for (const { event, rows, metrics, balance } of report.events) {
+  for (const { event, rows, metrics } of report.events) {
     const entries = rows.filter(visibleEntry);
     if (personKey && !entries.length) continue;
     paragraphs.push({ style: 'heading', text: [date(event.event_date), event.venue].filter(Boolean).join(' ') });
@@ -127,8 +127,6 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
       [remaining < 0 ? 'Перерасход' : 'Остаток', Math.abs(remaining)],
     ]);
     if (workSummary) paragraphs.push({ style: 'subheading', text: 'Итого по работам мероприятия' }, { text: workSummary });
-    if (balance === null) paragraphs.push({ text: 'Прибыль мероприятия: —.' });
-    else if (hasAmount(balance)) paragraphs.push({ text: amountLine([['Прибыль мероприятия', balance]]) });
   }
   const standalone = report.rows.filter(row => !row.eventId && visibleEntry(row));
   for (const group of [
