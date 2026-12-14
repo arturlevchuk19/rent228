@@ -229,8 +229,8 @@ export function LedSpecificationPanel({ budgetItemId, budgetItems, eventId, onCl
 
   if (loading) {
     return (
-      <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[70]">
-        <div className="bg-gray-900 border border-gray-800 rounded-xl shadow-2xl w-[500px] overflow-hidden">
+      <div className="fixed inset-x-0 top-0 z-[70] flex h-[100dvh] items-center justify-center bg-black/50 px-2 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="bg-gray-900 border border-gray-800 rounded-xl shadow-2xl w-full max-w-[500px] overflow-hidden">
           <div className="flex justify-center items-center p-8">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-500"></div>
           </div>
@@ -240,24 +240,26 @@ export function LedSpecificationPanel({ budgetItemId, budgetItems, eventId, onCl
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[70]">
-      <div className="bg-gray-900 border border-gray-800 rounded-xl shadow-2xl w-[600px] overflow-hidden max-h-[80vh]">
-        <div className="px-6 py-4 border-b border-gray-800 flex justify-between items-center">
+    <div className="fixed inset-x-0 top-0 z-[70] flex h-[100dvh] items-center justify-center bg-black/50 px-2 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div role="dialog" aria-modal="true" aria-labelledby="led-specification-title" className="flex max-h-full w-full max-w-[600px] min-w-0 flex-col overflow-hidden rounded-xl border border-gray-800 bg-gray-900 shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-800 px-3 py-2 sm:px-6 sm:py-4">
           <div className="flex items-center gap-2">
-            <Calculator className="w-5 h-5 text-green-500" />
-            <h3 className="text-lg font-bold text-white">
+            <Calculator aria-hidden="true" className="h-5 w-5 shrink-0 text-green-500" />
+            <h3 id="led-specification-title" className="text-base font-bold text-white sm:text-lg">
               Спецификация модулей LED экрана
             </h3>
           </div>
           <button
+            type="button"
+            aria-label="Закрыть спецификацию модулей"
             onClick={onClose}
-            className="text-gray-500 hover:text-white transition-colors"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-gray-400 hover:text-white"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
         
-        <div className="p-6 overflow-y-auto max-h-[calc(80vh-120px)]">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-6">
           <div className="bg-gray-800/50 rounded-lg p-4 mb-4">
             <h4 className="text-sm font-medium text-white mb-2">
               {budgetItem?.equipment?.name || 'LED экран'}
@@ -300,9 +302,9 @@ export function LedSpecificationPanel({ budgetItemId, budgetItems, eventId, onCl
           <div className="space-y-4">
             {modules.map((module) => (
               <div key={module.id} className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex-1">
-                    <h5 className="text-sm font-medium text-white">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1 basis-full sm:basis-0">
+                    <h5 className="break-words text-sm font-medium text-white">
                       {module.child_name}
                     </h5>
                   </div>
@@ -333,7 +335,7 @@ export function LedSpecificationPanel({ budgetItemId, budgetItems, eventId, onCl
                       <Plus className="w-4 h-4" />
                     </button>
                   </div>
-                  <div className="text-xs text-gray-500 ml-2">шт.</div>
+                  <div className="mr-auto text-xs text-gray-400 sm:mr-0">шт.</div>
                 </div>
               </div>
             ))}
@@ -422,23 +424,23 @@ export function LedSpecificationPanel({ budgetItemId, budgetItems, eventId, onCl
           </div>
         </div>
 
-        <div className="px-6 py-4 border-t border-gray-800 bg-gray-800/30">
-          <div className="flex items-center justify-between">
+        <div className="shrink-0 border-t border-gray-800 bg-gray-800/30 p-3 sm:px-6 sm:py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm text-gray-400">
               Общее количество модулей: 
               <span className="text-white font-bold ml-1">{totalModules}</span>
             </div>
-            <div className="flex gap-3">
+            <div className="ml-auto flex flex-wrap gap-2">
               <button
                 onClick={onClose}
-                className="px-4 py-2 text-sm font-medium text-gray-400 hover:text-white transition-colors"
+                className="min-h-11 px-4 py-2 text-sm font-medium text-gray-400 hover:text-white transition-colors"
               >
                 Отмена
               </button>
               <button
                 onClick={handleSave}
                 disabled={saving}
-                className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
+                className="min-h-11 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
               >
                 {saving ? 'Сохранение...' : 'Сохранить'}
               </button>

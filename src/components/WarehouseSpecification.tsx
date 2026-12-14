@@ -2601,7 +2601,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                               const returnPicked = cableObj?.return_picked || false;
                               const cableDraftKey = buildCableDraftKey(template.type, length);
                               const cableDraftValue = inputDraftValues[cableDraftKey];
-                              const cableDisplayValue = cableDraftValue !== undefined ? cableDraftValue : String(quantity);
+                              const cableDisplayValue = cableDraftValue ?? (quantity > 0 ? String(quantity) : '');
 
                               return (
                                 <tr key={length} className="hover:bg-gray-800 transition-colors">
@@ -2636,8 +2636,12 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                                         type="text"
                                         inputMode="numeric"
                                         pattern="[0-9]*"
+                                        aria-label={`Количество кабелей: ${template.type} ${lengthLabel}`}
                                         value={cableDisplayValue}
-                                        onChange={(e) => setInputDraftValues(prev => ({ ...prev, [cableDraftKey]: e.target.value }))}
+                                        onChange={(e) => setInputDraftValues(prev => ({ ...prev, [cableDraftKey]: e.target.value.replace(/\D/g, '') }))}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') e.currentTarget.blur();
+                                        }}
                                         onBlur={(e) => {
                                           if (inputDraftValues[cableDraftKey] === undefined) return;
                                           const val = parseInt(e.target.value, 10);
