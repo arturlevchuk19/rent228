@@ -19,6 +19,7 @@ const profitLabel = (balance: number | null) => `Прибыль: ${balance === n
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const cell = 'border-r border-gray-800 px-3 py-2 text-left last:border-r-0';
 const numericCell = cell + ' text-right tabular-nums whitespace-nowrap';
+const isVehicleExpense = (row: PayoutRow) => row.expense && row.work === 'Машина';
 const control = 'min-h-11 rounded-lg border border-gray-700 bg-gray-900 px-3 text-sm text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500';
 
 export default function PersonnelPaymentsReport() {
@@ -131,7 +132,8 @@ export default function PersonnelPaymentsReport() {
       const dates = [...new Set(matches.map(row => row.workDate ?? ''))].sort();
       return dates.length > 1 ? dates.map(date => ({ key, name, date })) : [{ key, name, date: undefined }];
     });
-    return { event, columns, balance };
+    const hasVehicleExpense = rows.some(row => row.eventId === event.id && isVehicleExpense(row) && row.amount !== 0);
+    return { event, columns, balance, hasVehicleExpense };
   });
   const hasStandalone = rows.some(row => !row.eventId && !row.warehouse);
   const orderedPeople = [...byPerson].sort((a, b) => a[1][0].name.localeCompare(b[1][0].name, 'ru'));
@@ -217,6 +219,7 @@ export default function PersonnelPaymentsReport() {
         className="inline-flex min-h-8 items-center gap-1 rounded px-1 font-medium text-[#705000] hover:bg-[#fff2cc]">
         {money.format(entry.amount)}<Pencil aria-hidden="true" className="h-3 w-3" />
       </button> : <span className="font-medium">{money.format(entry.amount)}</span>}
+      {entry.expense && entry.vehicle && <span className="text-[11px] text-[#4e5054]">{entry.vehicle}</span>}
       {quantity !== undefined && <span className="text-[11px] text-[#4e5054]">{number.format(quantity)} {entry.days === undefined ? 'ч' : 'дн.'} × {entry.rate ? number.format(Number(entry.rate.replace(',', '.'))) : '—'}</span>}
     </div>;
   };
@@ -300,8 +303,8 @@ export default function PersonnelPaymentsReport() {
                 <tr>
                   <th rowSpan={2} scope="col" className={frozen + ' bg-[#efefef]'}>Сотрудник</th>
                   {warehouseDates.length > 0 && <th colSpan={warehouseDates.length} scope="colgroup" className={sheetCell + ' bg-[#fff2cc] text-center'}>Склад</th>}
-                  {groups.map(({ event, columns, balance }) => {
-                    return <th key={event.id} colSpan={columns.length + 2} scope="colgroup"
+                  {groups.map(({ event, columns, balance, hasVehicleExpense }) => {
+                    return <th key={event.id} colSpan={columns.length + (hasVehicleExpense ? 3 : 2)} scope="colgroup"
                       className={sheetCell + (reportPaymentChannel(event) === 'card' ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
                       {shortDate(event.event_date)}
                       {event.venue && <span className="block font-normal">{event.venue}</span>}
@@ -313,7 +316,7 @@ export default function PersonnelPaymentsReport() {
                 </tr>
                 <tr>
                   {warehouseDates.map(date => <th key={date} scope="col" className={sheetCell + ' bg-[#fff2cc]'}>{shortDate(date)}</th>)}
-                  {groups.map(({ event, columns }) => <ReportColumns key={event.id} columns={columns} cellClass={sheetCell} />)}
+                  {groups.map(({ event, columns, hasVehicleExpense }) => <ReportColumns key={event.id} columns={columns} hasVehicleExpense={hasVehicleExpense} cellClass={sheetCell} />)}
                   {totalColumns.map((label, index) => <th key={label} scope="col" className={`${sheetCell} ${totalColors[index]} max-w-28`}>{label}</th>)}
                 </tr>
               </thead>
@@ -321,10 +324,11 @@ export default function PersonnelPaymentsReport() {
                 {orderedPeople.map(([key, entries]) => <tr key={key} className="even:bg-[#f8f9fa] hover:bg-[#fffaf0]">
                   <th scope="row" className={frozen + ' bg-[#f4f4f5] font-semibold'}>{entries[0].name}</th>
                   {warehouseDates.map(date => <td key={date} className={sheetNumber}>{entries.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date).map(renderWork)}</td>)}
-                  {groups.map(({ event, columns }) => {
+                  {groups.map(({ event, columns, hasVehicleExpense }) => {
                     const eventEntries = entries.filter(row => row.eventId === event.id);
                     return <ReportGroupCells key={event.id}
                       work={columns.map(({ key, date }) => eventEntries.filter(row => !row.expense && reportWorkKey(row.work) === key && (date === undefined || (row.workDate ?? '') === date)))}
+                      vehicles={hasVehicleExpense ? eventEntries.filter(isVehicleExpense) : undefined}
                       expenses={sum(eventEntries.filter(row => row.expense))} total={sum(eventEntries.filter(row => !row.expense))}
                       cellClass={sheetNumber} renderWork={renderWork} format={moneyCell} />;
                   })}
@@ -335,10 +339,11 @@ export default function PersonnelPaymentsReport() {
               <tfoot className="bg-[#efefef] font-semibold"><tr>
                 <th scope="row" className={frozen + ' bg-[#efefef]'}>Итого</th>
                 {warehouseDates.map(date => <td key={date} className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date)))}</td>)}
-                {groups.map(({ event, columns }) => {
+                {groups.map(({ event, columns, hasVehicleExpense }) => {
                   const entries = rows.filter(row => row.eventId === event.id);
                   return <ReportGroupTotals key={event.id} values={[
                     ...columns.map(({ key, date }) => sum(entries.filter(row => !row.expense && reportWorkKey(row.work) === key && (date === undefined || (row.workDate ?? '') === date)))),
+                    ...(hasVehicleExpense ? [sum(entries.filter(isVehicleExpense))] : []),
                     sum(entries.filter(row => row.expense)), sum(entries.filter(row => !row.expense)),
                   ]} cellClass={sheetNumber} format={moneyCell} />;
                 })}
@@ -389,22 +394,24 @@ export default function PersonnelPaymentsReport() {
 }
 
 
-function ReportColumns({ columns, cellClass }: { columns: ReportColumn[]; cellClass: string }) {
+function ReportColumns({ columns, hasVehicleExpense, cellClass }: { columns: ReportColumn[]; hasVehicleExpense: boolean; cellClass: string }) {
   return <Fragment>
     {columns.map(({ key, name, date }) => <th key={key + date} scope="col" className={cellClass + ' min-w-24 max-w-36 bg-[#f3f3f3] text-left capitalize'}>
       {name}{date && <span className="block font-normal">{date.slice(5).split('-').reverse().join('.')}</span>}
     </th>)}
+    {hasVehicleExpense && <th scope="col" className={cellClass + ' bg-[#f3f3f3]'}>Машина</th>}
     <th scope="col" className={cellClass + ' bg-[#fff2cc]'}>Итого расходы</th>
     <th scope="col" className={cellClass + ' bg-[#ffe599]'}>Итого работы</th>
   </Fragment>;
 }
 
-function ReportGroupCells({ work, expenses, total, cellClass, renderWork, format }: {
-  work: PayoutRow[][]; expenses: number; total: number; cellClass: string;
+function ReportGroupCells({ work, vehicles, expenses, total, cellClass, renderWork, format }: {
+  work: PayoutRow[][]; vehicles?: PayoutRow[]; expenses: number; total: number; cellClass: string;
   renderWork: (row: PayoutRow) => ReactNode; format: (value: number) => string;
 }) {
   return <Fragment>
     {work.map((entries, index) => <td key={index} className={cellClass}>{entries.map(renderWork)}</td>)}
+    {vehicles && <td className={cellClass}>{vehicles.filter(row => row.amount !== 0).map(renderWork)}</td>}
     <td className={cellClass + ' bg-[#fff2cc]'}>{format(expenses)}</td>
     <td className={cellClass + ' bg-[#ffe599] font-medium'}>{format(total)}</td>
   </Fragment>;
