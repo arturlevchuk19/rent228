@@ -50,6 +50,7 @@ export default function PersonnelPaymentsReport() {
   const [expenseError, setExpenseError] = useState('');
   const [fullScreen, setFullScreen] = useState(false);
   const [tableScale, setTableScale] = useState(100);
+  const [tableSize, setTableSize] = useState({ width: 0, height: 0 });
   const tableViewport = useRef<HTMLDivElement>(null);
   const scaleRef = useRef(100);
   const fullScreenDialog = useRef<HTMLDialogElement>(null);
@@ -75,11 +76,19 @@ export default function PersonnelPaymentsReport() {
     };
     const endPinch = () => { pinch = undefined; };
     dialog?.showModal();
+    const table = paymentsTable.current;
+    const measureTable = () => {
+      if (table) setTableSize({ width: table.offsetWidth, height: table.offsetHeight });
+    };
+    const observer = new ResizeObserver(measureTable);
+    if (table) observer.observe(table);
+    measureTable();
     viewport?.addEventListener('touchstart', startPinch, { passive: true });
     viewport?.addEventListener('touchmove', movePinch, { passive: false });
     viewport?.addEventListener('touchend', endPinch);
     viewport?.addEventListener('touchcancel', endPinch);
     return () => {
+      observer.disconnect();
       viewport?.removeEventListener('touchstart', startPinch);
       viewport?.removeEventListener('touchmove', movePinch);
       viewport?.removeEventListener('touchend', endPinch);
@@ -88,7 +97,13 @@ export default function PersonnelPaymentsReport() {
       trigger?.focus();
     };
   }, [fullScreen]);
-  useEffect(() => { scaleRef.current = tableScale; }, [tableScale]);
+  const syncFrozenColumn = (viewport: HTMLDivElement) => {
+    viewport.style.setProperty('--report-frozen-offset', `${Math.max(0, viewport.scrollLeft) / (scaleRef.current / 100)}px`);
+  };
+  useEffect(() => {
+    scaleRef.current = tableScale;
+    if (fullScreen && tableViewport.current) syncFrozenColumn(tableViewport.current);
+  }, [fullScreen, tableScale]);
 
   const paymentsTable = useRef<HTMLTableElement>(null);
   const eventsTable = useRef<HTMLTableElement>(null);
@@ -324,12 +339,16 @@ export default function PersonnelPaymentsReport() {
   };
   const sheetCell = 'border border-[#c9cbd0] px-1.5 py-1 sm:px-2.5 sm:py-1.5';
   const sheetNumber = sheetCell + ' whitespace-nowrap text-right tabular-nums';
-  const frozen = sheetCell + ' sticky left-0 z-10 min-w-[6rem] max-w-[8rem] text-left sm:min-w-[8rem] sm:max-w-[11rem]';
+  const frozen = `${sheetCell} z-10 min-w-[6rem] max-w-[8rem] text-left sm:min-w-[8rem] sm:max-w-[11rem] ${fullScreen
+    ? 'relative [transform:translateX(var(--report-frozen-offset,0px))]' : 'sticky left-0'}`;
+  const gridScale = tableScale / 100;
 
-  const paymentGrid = orderedPeople.length ? <div ref={tableViewport} className={fullScreen ? 'min-h-0 flex-1 overflow-auto overscroll-contain [touch-action:pan-x_pan-y]' : 'overflow-x-auto'} role="region" aria-label="Таблица выплат по сотрудникам и мероприятиям" tabIndex={0}>
-    <div className={fullScreen ? 'w-max [text-size-adjust:100%] [-webkit-text-size-adjust:100%]' : 'min-w-full'}
-      style={fullScreen ? { zoom: tableScale / 100 } : undefined}>
-      <table ref={paymentsTable} className="w-max min-w-full border-separate border-spacing-0 bg-white text-[11px] leading-tight text-[#202124] sm:text-xs">
+  const paymentGrid = orderedPeople.length ? <div ref={tableViewport} onScroll={fullScreen ? event => syncFrozenColumn(event.currentTarget) : undefined} className={fullScreen ? 'min-h-0 flex-1 overflow-auto overscroll-contain [touch-action:pan-x_pan-y]' : 'overflow-x-auto'} role="region" aria-label="Таблица выплат по сотрудникам и мероприятиям" tabIndex={0}>
+    <div className={fullScreen ? 'relative overflow-hidden' : 'min-w-full'}
+      style={fullScreen ? { width: Math.ceil(tableSize.width * gridScale), height: Math.ceil(tableSize.height * gridScale) } : undefined}>
+      <table ref={paymentsTable} className={`w-max border-separate border-spacing-0 bg-white text-[11px] leading-tight text-[#202124] sm:text-xs ${fullScreen
+        ? 'absolute left-0 top-0 origin-top-left [text-size-adjust:100%] [-webkit-text-size-adjust:100%]' : 'min-w-full'}`}
+        style={fullScreen ? { transform: `scale(${gridScale})` } : undefined}>
         <thead>
           <tr>
             <th rowSpan={2} scope="col" className={frozen + ' bg-[#efefef]'}>Сотрудник</th>
