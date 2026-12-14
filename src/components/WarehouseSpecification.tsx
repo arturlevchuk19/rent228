@@ -728,7 +728,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
           return budgetSpecificationPreview(items);
         }
         const items = await getSpecificationBudgetItems(eventId, budgetId);
-        if (items.length || !mayEditMainSpecification(user, current.site_manager_id) || (await liveItemsRequest)?.length === 0) return items;
+        if (items.length || (await liveItemsRequest)?.length === 0) return items;
         await ensureWarehouseSpecificationSnapshot(eventId, budgetId);
         return getSpecificationBudgetItems(eventId, budgetId);
       });
