@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { getErrorMessage } from '../lib/errors';
 import { reportPaymentBalance, type PayoutRow, type PersonnelReportPayout } from '../lib/personnelPaymentsReport';
-import { minskToday } from '../lib/employeeClaimMath';
+import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import { supabase } from '../lib/supabase';
 
 export interface ReportPayoutData {
@@ -20,6 +20,7 @@ export function PersonnelReportPayouts({ data, start, end, canEdit, onChanged }:
   const working = useRef(false);
   const [person, setPerson] = useState('');
   const [channel, setChannel] = useState<'cash' | 'card'>('cash');
+  const [status, setStatus] = useState<'paid' | 'planned'>('paid');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(() => {
     const today = minskToday();
@@ -54,12 +55,13 @@ export function PersonnelReportPayouts({ data, start, end, canEdit, onChanged }:
         setError('Проверьте сотрудника, дату и сумму выплаты.');
         return;
       }
-      void run(() => supabase.rpc('personnel_report_schedule_payout', {
+      const action = status === 'paid' ? 'personnel_report_record_payout' : 'personnel_report_schedule_payout';
+      void run(() => supabase.rpc(action, {
         p_id: request.current, p_personnel: person, p_date: date, p_channel: channel, p_amount: value,
       }));
     }}>
-      <h2 className="font-semibold">Назначить выплату</h2>
-      <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <h2 className="font-semibold">Добавить выплату</h2>
+      <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className="grid gap-1 text-sm">Сотрудник
           <select required className={field} value={person} onChange={event => setPerson(event.target.value)}>
             <option value="">Выберите сотрудника</option>
@@ -71,6 +73,11 @@ export function PersonnelReportPayouts({ data, start, end, canEdit, onChanged }:
             <option value="cash">Наличными</option><option value="card">Безналом</option>
           </select>
         </label>
+        <label className="grid gap-1 text-sm">Статус выплаты
+          <select className={field} value={status} onChange={event => setStatus(event.target.value === 'planned' ? 'planned' : 'paid')}>
+            <option value="paid">Выплачено</option><option value="planned">Запланировано</option>
+          </select>
+        </label>
         <label className="grid gap-1 text-sm">Дата в расчётном периоде
           <input required type="date" min={start} max={end} className={field} value={date} onChange={event => setDate(event.target.value)} />
         </label>
@@ -78,7 +85,7 @@ export function PersonnelReportPayouts({ data, start, end, canEdit, onChanged }:
           <input required inputMode="decimal" className={field} value={amount} onChange={event => setAmount(event.target.value)} />
         </label>
       </fieldset>
-      <button type="submit" className={button} disabled={busy}>Назначить выплату</button>
+      <button type="submit" className={button} disabled={busy}>{status === 'paid' ? 'Записать выплату' : 'Запланировать выплату'}</button>
     </form>}
     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {data.payouts.length ? <ul className="divide-y divide-gray-800 rounded-xl border border-gray-800 bg-gray-900">
@@ -111,15 +118,16 @@ export function PersonnelReportBalances({ rows, data }: { rows: PayoutRow[]; dat
   return <div className="overflow-x-auto rounded-xl border border-gray-800 bg-gray-900">
     <table className="w-full min-w-[36rem] text-sm">
       <thead className="bg-gray-800 text-gray-300"><tr>
-        {['Сотрудник', 'Начислено', 'Выплачено', 'Остаток наличными', 'Остаток безналом', 'Общий остаток'].map((label, index) =>
+        {['Сотрудник', 'Начислено', 'Выплачено', 'Запланировано', 'Остаток наличными', 'Остаток безналом', 'Общий остаток'].map((label, index) =>
           <th key={label} scope="col" className={`px-3 py-2 ${index ? 'text-right' : 'text-left'}`}>{label}</th>)}
       </tr></thead>
       <tbody className="divide-y divide-gray-800">
         {[...people].sort((a, b) => a[1].name.localeCompare(b[1].name, 'ru')).map(([id, person]) => {
           const { accrued, paid, due } = reportPaymentBalance(person.rows, person.payouts);
+          const planned = sumClaimAmounts(person.payouts.filter(row => !row.paid_at).map(row => Number(row.amount)));
           return <tr key={id}>
             <th scope="row" className="px-3 py-2 text-left font-medium">{person.name}</th>
-            {[accrued.total, paid.total, due.cash, due.card, due.total].map((value, index) =>
+            {[accrued.total, paid.total, planned, due.cash, due.card, due.total].map((value, index) =>
               <td key={index} className={`whitespace-nowrap px-3 py-2 text-right tabular-nums ${value < 0 ? 'text-amber-300' : ''}`}>{money.format(value)}</td>)}
           </tr>;
         })}
