@@ -20,6 +20,13 @@ export function isCombinedInstallationWork(name: string) {
   return /^монтаж\s*(?:[/\\и–—-]\s*)?демонтаж$/i.test(name.trim());
 }
 
+export function accountingWorkLabel(name: string) {
+  return name.trim()
+    .replace(/^склад\s*\/\s*/i, '')
+    .replace(/\s*\/\s*склад(?=\s*\(|\s*$)/i, '')
+    .replace(/\s*\(\s*(монтаж|демонтаж)\s*\)/gi, ' ($1)');
+}
+
 export function workNameKey(name: string) {
   return name.trim().toLowerCase().replace(/\s*([/()])\s*/g, '$1');
 }

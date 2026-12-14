@@ -1,3 +1,4 @@
+import { accountingWorkLabel } from '../lib/installationWork';
 import { useEffect, useState } from 'react';
 import { ChevronDown, Pencil } from 'lucide-react';
 import { accrualWorkComparator, type AccountingAccrualWorkLayout, driverMileagePayout, driverMileageRate, passengerMileageRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, vehiclePayout } from '../lib/eventPeople';
@@ -137,9 +138,9 @@ export function PersonalAccountingWork({ refresh, month, search, claims, events,
               if ('row' in entry) {
                 const { row } = entry;
                 return <li key={`${row.kind}:${row.target_id}`} className="flex items-center gap-2 py-2 text-sm">
-                  <div className="min-w-0 flex-1 break-words">{row.work_name || 'Работа'}{row.kind !== 'person' && ` · ${row.kind === 'owner' ? 'Автомобиль' : 'Водитель'} · ${row.item.vehicle}`}
+                  <div className="min-w-0 flex-1 break-words">{accountingWorkLabel(row.work_name || 'Работа')}{row.kind !== 'person' && ` · ${row.kind === 'owner' ? 'Автомобиль' : 'Водитель'} · ${row.item.vehicle}`}
                     <p className="text-sm tabular-nums text-gray-300">{assignmentCalculation(row)}</p></div>
-                  <button type="button" aria-label={`Предложить правку: ${row.work_name || 'Работа'}`} title="Предложить правку"
+                  <button type="button" aria-label={`Предложить правку: ${accountingWorkLabel(row.work_name || 'Работа')}`} title="Предложить правку"
                     className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-accent-300 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
                     onClick={() => setEditing(row)}>
                     <Pencil aria-hidden="true" className="h-[18px] w-[18px]" />
@@ -148,7 +149,7 @@ export function PersonalAccountingWork({ refresh, month, search, claims, events,
               }
               const { claim, line, index } = entry;
               return <li key={`${claim.id}:${index}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                <div className="min-w-0 break-words">{line.work_name || 'Работа'}{line.vehicle_name && ` · ${line.vehicle_name}`}
+                <div className="min-w-0 break-words">{accountingWorkLabel(line.work_name || 'Работа')}{line.vehicle_name && ` · ${line.vehicle_name}`}
                   <p className="text-sm tabular-nums text-gray-300">{claimCalculation(line)}</p></div>
                 <button type="button" className={button} onClick={() => onOpenClaim(claim)}>Открыть заявку</button>
               </li>;
@@ -195,7 +196,7 @@ function ProposalForm({ assignment: row, onClose, onSaved }: { assignment: Assig
       } catch (caught) { setError(getErrorMessage(caught)); }
       finally { setBusy(false); }
     }}>
-      <p className="text-sm text-gray-300">{row.event_name} · {row.work_name}</p>
+      <p className="text-sm text-gray-300">{row.event_name} · {accountingWorkLabel(row.work_name)}</p>
       {trip && <label className="block text-sm">Километраж, км<input type="number" min="0.01" step="any" required className={input} value={km} onChange={e => setKm(e.target.value)} /></label>}
       {timed && <><label className="block text-sm">С<input aria-label="С — начало работы" type="datetime-local" required className={input} value={start} onChange={e => setStart(e.target.value)} /></label>
         <label className="block text-sm">По<input aria-label="По — окончание работы" type="datetime-local" required className={input} value={end} onChange={e => setEnd(e.target.value)} /></label></>}
@@ -235,7 +236,7 @@ export function AccountingWorkCorrections({ review, canReview = false, archived,
   }, [version, archived, review, user?.id]);
   const query = search.trim().toLocaleLowerCase('ru-RU');
   const visible = rows.filter(row => (!month || accountingMonth(row.created_at) === month) &&
-    `${row.event_name} ${row.work_name}`.toLocaleLowerCase('ru-RU').includes(query) &&
+    `${row.event_name} ${accountingWorkLabel(row.work_name)}`.toLocaleLowerCase('ru-RU').includes(query) &&
     (archived ? row.state !== 'submitted' : row.state === 'submitted' || (!review && !row.archived_at)));
   const act = async (row: Correction, action: 'approve' | 'reject' | 'archive') => {
     if (busy) return;
@@ -253,15 +254,15 @@ export function AccountingWorkCorrections({ review, canReview = false, archived,
     {!visible.length && !error && <p className="text-sm text-gray-400">Правок в этом списке пока нет.</p>}
     {visible.map(row => <button key={row.id} type="button" className={`${button} block w-full text-left`}
       onClick={() => { setSelected(row); setNote(''); setError(''); }}>
-      {review && `${row.employee_name} · `}{row.event_name} · {row.work_name}
+      {review && `${row.employee_name} · `}{row.event_name} · {accountingWorkLabel(row.work_name)}
       <span className="block text-xs text-gray-400">{states[row.state]}{row.review_note && ` · ${row.review_note}`}</span>
     </button>)}
     {selected && <PeoplePicker title={`Правка · ${states[selected.state]}`} onClose={busy ? () => {} : () => setSelected(undefined)}>
       <div className="space-y-3 text-sm">
-        <p>{selected.employee_name} · {selected.event_name} · {selected.work_name}</p>
+        <p>{selected.employee_name} · {selected.event_name} · {accountingWorkLabel(selected.work_name)}</p>
         {selected.target_kind === 'claim' && Array.isArray(selected.proposal.lines) ? <ol className="space-y-2">
           {selected.proposal.lines.map((line, index) => <li key={index} className="rounded-lg border border-gray-800 p-2">
-            <p>{line.work_name || line.description || `Позиция ${index + 1}`}</p>
+            <p>{(line.work_name && accountingWorkLabel(line.work_name)) || line.description || `Позиция ${index + 1}`}</p>
             <dl>{(['description','starts_at','ends_at','kilometers','amount','rate'] as const).filter(key =>
               line[key] !== selected.original.lines?.[index]?.[key] && line[key] !== undefined).map(key => <div key={key} className="flex flex-wrap gap-2">
                 <dt className="text-gray-400">{proposalLabels[key] ?? key}</dt>

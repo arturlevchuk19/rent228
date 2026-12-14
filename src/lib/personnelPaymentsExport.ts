@@ -1,4 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
+import { accountingWorkLabel, workNameKey } from './installationWork';
+import { deliveryCategory } from './eventPeople';
 import { sumClaimAmounts } from './employeeClaimMath';
 import { reportPaymentBalance, type buildPersonnelReport, type PayoutRow, type PersonnelReportPayout } from './personnelPaymentsReport';
 
@@ -23,9 +25,20 @@ function duration(row: PayoutRow): string {
   return [hours ? `${hours} ч` : '', minutes % 60 ? `${minutes % 60} мин` : ''].filter(Boolean).join(' ');
 }
 
+const shortWorkLabels: Record<string, string> = {
+  'монтаж': 'М',
+  'демонтаж': 'Д',
+  'загрузка(монтаж)': 'Загр(М)',
+  'разгрузка(монтаж)': 'Разгр(М)',
+  'загрузка(демонтаж)': 'Загр(Д)',
+  'разгрузка(демонтаж)': 'Разгр(Д)',
+};
+
 function workLabel(row: PayoutRow) {
   const details = [row.expenseClaim?.description, row.vehicle, row.ownCar ? 'своя машина' : '', row.kilometers ? `${amounts.format(row.kilometers)} км` : ''].filter(Boolean);
-  const label = row.driver ? `${row.work} — руль` : row.work;
+  const work = accountingWorkLabel(row.work);
+  const label = deliveryCategory(work) ? (row.expense ? 'Машина' : 'Руль')
+    : row.driver ? `${work} — руль` : shortWorkLabels[workNameKey(work)] ?? work;
   return details.length ? `${label} (${details.join(', ')})` : label;
 }
 
@@ -58,7 +71,13 @@ function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], nameFor: (row:
     const details = (group: PayoutRow[]) => group.map(row => `${workLabel(row)}${row.workDate ? ` ${date(row.workDate)}` : ''} — ${money(row.amount)}`).join(', ');
     const workText = work.length ? `Работы: ${details(work)}. ` : '';
     const expenseText = expenses.length ? `Расходы: ${details(expenses)}. ` : '';
-    paragraphs.push({ text: `${nameFor(entries[0])}: ${workText}${expenseText}Итого работы: ${money(total(work))}. Итого расходы: ${money(total(expenses))}.` });
+    const workTotal = total(work);
+    const expenseTotal = total(expenses);
+    const totals = [
+      workTotal ? `Итого работы: ${money(workTotal)}.` : '',
+      expenseTotal ? `Итого расходы: ${money(expenseTotal)}.` : '',
+    ].filter(Boolean).join(' ');
+    paragraphs.push({ text: `${nameFor(entries[0])}: ${workText}${expenseText}${totals}`.trimEnd() });
   }
 }
 

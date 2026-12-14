@@ -7,7 +7,7 @@ import { isAssignablePersonnel, type Personnel } from '../lib/personnel';
 import type { EventBudget } from '../lib/eventBudgets';
 import { journeyDrivers, newProjectId, type PeopleWorkOrder, type ProjectPerson, type ProjectTransport, type ProjectTrip } from '../lib/eventProject';
 import { addWorkPeople, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, isRoadWork, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, accountingWorkOptions, accountingWorkGroupId, accountingWorkOrder, installationCategoryId, moveWorkId, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
-import { installationWorkName, isCombinedInstallationWork, isInstallationGroupWork, workNameKey } from '../lib/installationWork';
+import { accountingWorkLabel, installationWorkName, isCombinedInstallationWork, isInstallationGroupWork, workNameKey } from '../lib/installationWork';
 import { dayNumber } from '../lib/calendar';
 import { EventDeliveryVehicleForm } from './EventDeliveryVehicleForm';
 import { EventDriverTrip } from './EventDriverTrip';
@@ -350,12 +350,12 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
       const orderType = inInstallation ? 'item' : 'category';
       return <div key={key} {...dropTarget(orderType, key)} className={`overflow-hidden rounded-xl border border-gray-800 ${dragOver === key ? 'budget-touch-target' : ''}`}>
         <div className="flex items-stretch bg-gray-800/60">
-        {dragHandle(orderType, key, group.name)}
+        {dragHandle(orderType, key, accountingWorkLabel(group.name))}
         <button type="button" aria-expanded={expanded.has(key)} onClick={() => setExpanded(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; })} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-3 py-3 text-left text-sm font-semibold text-gray-200">
-          <span className="min-w-0 break-words">{group.name} · {group.rows.length + claimEntries.filter(entry => !entry.assignmentId).length}{showPrices && !group.inBudget && !inInstallation && <span className="ml-2 text-xs font-normal text-gray-500">Вне выбранной сметы</span>}</span>
+          <span className="min-w-0 break-words">{accountingWorkLabel(group.name)} · {group.rows.length + claimEntries.filter(entry => !entry.assignmentId).length}{showPrices && !group.inBudget && !inInstallation && <span className="ml-2 text-xs font-normal text-gray-500">Вне выбранной сметы</span>}</span>
           <span className="ml-auto flex flex-wrap items-center justify-end gap-1 text-xs tabular-nums">{totals && <span>{money(totals.amount)}{!inInstallation && ` / ${loadingWorks ? '…' : money(totals.budgetAmount)}`} BYN</span>}{totals && !inInstallation && !loadingWorks && <span className={totals.difference > 0 ? 'text-emerald-400' : totals.difference < 0 ? 'text-red-400' : 'text-gray-400'}>({totals.difference > 0 ? '+' : ''}{money(totals.difference)})</span>}<ChevronDown aria-hidden="true" className={`ml-1 h-4 w-4 shrink-0 transition-transform ${expanded.has(key) ? 'rotate-180' : ''}`} /></span>
         </button>
-        {editable && <button type="button" aria-label={`Скопировать людей из работы ${group.name}`} title="Скопировать людей в другую работу" disabled={!group.rows.length || orderedGroups.length < 2} onClick={() => setCopySource(key)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg px-3 text-gray-300 hover:bg-gray-700/50 disabled:opacity-30"><Copy className="h-4 w-4" /></button>}
+        {editable && <button type="button" aria-label={`Скопировать людей из работы ${accountingWorkLabel(group.name)}`} title="Скопировать людей в другую работу" disabled={!group.rows.length || orderedGroups.length < 2} onClick={() => setCopySource(key)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg px-3 text-gray-300 hover:bg-gray-700/50 disabled:opacity-30"><Copy className="h-4 w-4" /></button>}
         </div>
         {expanded.has(key) && <div className="space-y-3 p-3">
           {showPrices && !!group.transportAmount && <p className="text-sm text-gray-300">Затраты на транспорт: {money(group.transportAmount)} BYN</p>}
@@ -402,7 +402,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
               patch(person.id, { personnel_id: next.id, name: next.full_name, group: next.employment_type === 'freelance' ? 'freelance' : 'team', rate: person.trip || roadWork ? person.rate : peopleWorkRate(next, group.name) });
             }} className={`${input} block`}><option value="">Указать вручную</option>{person.personnel_id && !personnel.some(row => row.id === person.personnel_id) && <option value={person.personnel_id}>{person.name}</option>}{personnel.filter(row => row.id === person.personnel_id || (isAssignablePersonnel(row) && !group.rows.some(existing => existing.personnel_id === row.id))).map(row => <option key={row.id} value={row.id}>{row.full_name} — {row.employment_type === 'freelance' ? 'Фриланс' : 'Штат'}</option>)}</select>
           </label>{!person.personnel_id && <input aria-label="ФИО вручную" placeholder="ФИО вручную" value={person.name} onChange={event => patch(person.id, { name: event.target.value })} className={input} />}</div> : <p className="text-sm text-gray-200">{person.name}</p>}
-          {editable && <button type="button" aria-label={`Удалить ${person.name} из работы ${group.name}`} onClick={() => onChange(people.filter(row => row.id !== person.id))} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg p-2 text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4" /></button>}
+          {editable && <button type="button" aria-label={`Удалить ${person.name} из работы ${accountingWorkLabel(group.name)}`} onClick={() => onChange(people.filter(row => row.id !== person.id))} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg p-2 text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4" /></button>}
           </div>
           {claimLink(person.id)}
           {person.trip ? <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-300">
@@ -477,20 +477,20 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
       </> : <>
         <p className="mb-4 text-sm text-gray-400">Выберите работу, куда скопировать людей. Уже добавленные участники не дублируются.</p>
         <div className="space-y-2">{orderedGroups.filter(([key]) => key !== copySource).map(([key, group]) => <button type="button" key={key} onClick={() => copyTo({ id: key, name: group.name })}
-          className="flex w-full items-center gap-2 rounded-xl border border-gray-700 px-4 py-3 text-left text-sm text-gray-200 hover:border-accent-600"><Copy className="h-4 w-4 text-accent-400" />{group.name}</button>)}</div>
+          className="flex w-full items-center gap-2 rounded-xl border border-gray-700 px-4 py-3 text-left text-sm text-gray-200 hover:border-accent-600"><Copy className="h-4 w-4 text-accent-400" />{accountingWorkLabel(group.name)}</button>)}</div>
       </>}
     </PeoplePicker>}
     {editable && tripEditor && <PeoplePicker title="Изменить поездку" onClose={() => setTripEditor(null)}>
       <EventDriverTrip initial={tripEditor.trip} initialRate={tripEditor.rate} showPrices={showPrices} saveLabel="Сохранить поездку"
         onSave={(trip, rate) => { patch(tripEditor.id, { trip, rate }); setTripEditor(null); }} />
     </PeoplePicker>}
-    {editable && adding && <PeoplePicker onClose={() => setAdding(false)} title={editingPeriod ? (enteringRoad ? 'Расчёт дороги' : deliveryCategory(work?.name || '') ? 'Расчёт поездки' : 'Время работы') : work ? work.name : 'Выберите работу'}>
+    {editable && adding && <PeoplePicker onClose={() => setAdding(false)} title={editingPeriod ? (enteringRoad ? 'Расчёт дороги' : deliveryCategory(work?.name || '') ? 'Расчёт поездки' : 'Время работы') : work ? accountingWorkLabel(work.name) : 'Выберите работу'}>
       {work && deliveryCategory(work.name) && (manualDriver || editingPeriod) ? <>
         {!manualDriver && <button type="button" onClick={() => setEditingPeriod(false)} className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К выбору сотрудников</button>}
         <EventDriverTrip manual={manualDriver} showPrices={showPrices} saveLabel={manualDriver ? 'Добавить водителя' : `Добавить выбранных (${selected.size})`} onSave={addTrip} />
       </> : work && editingPeriod ? <form className="space-y-3" onSubmit={event => { event.preventDefault(); event.stopPropagation(); addSelected(); }}>
         <button type="button" onClick={() => setEditingPeriod(false)} className="inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К выбору сотрудников</button>
-        <p className="text-sm text-gray-300">{work.name} · Выбрано сотрудников: {selected.size}</p>
+        <p className="text-sm text-gray-300">{accountingWorkLabel(work.name)} · Выбрано сотрудников: {selected.size}</p>
         {enteringRoad ? <RoadWorkFields value={road} eventDate={eventDate} onChange={change => setRoad(current => ({ ...current, ...change }))} showPrices={showPrices} /> : <>
           {dateField('shared:start', 'С', 'С — общее начало работы', period.starts_at, starts_at => setPeriod(current => ({ ...current, starts_at })), true)}
           {dateField('shared:end', 'По', 'По — общее окончание работы', period.ends_at, ends_at => setPeriod(current => ({ ...current, ends_at })), true)}
@@ -527,9 +527,9 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
         </div>}
         <button type="button" disabled={!selected.size} onClick={() => setEditingPeriod(true)} className="mt-4 w-full min-h-11 rounded-lg bg-accent-500 px-4 py-3 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40">Далее ({selected.size})</button>
       </> : <div className="space-y-3">
-        {loadingWorks ? <p className="text-sm text-gray-400">Загрузка работ…</p> : orderedWorkOptions.map(row => <button type="button" key={row.id} onClick={() => { setWork(row); setSelected(new Set()); }} className="flex w-full items-center justify-between gap-2 rounded-xl border border-gray-700 px-4 py-3 text-left text-sm text-gray-200 hover:border-accent-600"><span>{row.name}</span>{showPrices && !(hasInstallation && isInstallationGroupWork(row.name)) && <span className="text-xs text-gray-500">{money(row.budgetAmount || 0)} BYN</span>}</button>)}
+        {loadingWorks ? <p className="text-sm text-gray-400">Загрузка работ…</p> : orderedWorkOptions.map(row => <button type="button" key={row.id} onClick={() => { setWork(row); setSelected(new Set()); }} className="flex w-full items-center justify-between gap-2 rounded-xl border border-gray-700 px-4 py-3 text-left text-sm text-gray-200 hover:border-accent-600"><span>{accountingWorkLabel(row.name)}</span>{showPrices && !(hasInstallation && isInstallationGroupWork(row.name)) && <span className="text-xs text-gray-500">{money(row.budgetAmount || 0)} BYN</span>}</button>)}
         {!workOptions.length && !loadingWorks && <p className="text-sm text-gray-500">В выбранной смете нет работ.</p>}
-        {onCustomWorksChange && <div className="space-y-2 border-t border-gray-700 pt-3"><label className="block space-y-1 text-xs text-gray-400">Добавить работу из справочника<select aria-label="Работа из справочника" value={newWorkId} onChange={event => setNewWorkId(event.target.value)} className={input}><option value="">Выберите работу</option>{catalogWorks.filter(row => !(hasInstallation && isInstallationGroupWork(row.name)) && !workOptions.some(existing => existing.id === row.id || sameName(existing.name, row.name))).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>{manualCategoryPrices && <label className="block space-y-1 text-xs text-gray-400">Сумма категории, BYN
+        {onCustomWorksChange && <div className="space-y-2 border-t border-gray-700 pt-3"><label className="block space-y-1 text-xs text-gray-400">Добавить работу из справочника<select aria-label="Работа из справочника" value={newWorkId} onChange={event => setNewWorkId(event.target.value)} className={input}><option value="">Выберите работу</option>{catalogWorks.filter(row => !(hasInstallation && isInstallationGroupWork(row.name)) && !workOptions.some(existing => existing.id === row.id || sameName(existing.name, row.name))).map(row => <option key={row.id} value={row.id}>{accountingWorkLabel(row.name)}</option>)}</select></label>{manualCategoryPrices && <label className="block space-y-1 text-xs text-gray-400">Сумма категории, BYN
           <input type="number" min="0" step="0.01" value={newWorkAmount} onChange={event => setNewWorkAmount(event.target.value)} className={input} />
         </label>}<button type="button" disabled={!newWorkId || (manualCategoryPrices && (!Number.isFinite(Number(newWorkAmount)) || Number(newWorkAmount) < 0))} onClick={createCustomWork} className="min-h-11 rounded-lg bg-gray-800 px-3 py-2 text-sm text-accent-400 disabled:opacity-40">Добавить работу</button></div>}
       </div>}

@@ -118,7 +118,7 @@ states = [];
 currentRows = [];
 works = [{ id: 'combined', name: 'Монтаж/демонтаж', budgetAmount: 300 }];
 const loading = 'Склад/Загрузка(монтаж)';
-for (const [name, end] of [[loading, '2026-11-22T02:30'], ['Монтаж', '2026-11-22T03:00']]) {
+for (const [name, end] of [['Загрузка (монтаж)', '2026-11-22T02:30'], ['Монтаж', '2026-11-22T03:00']]) {
   nodes(render()).find(node => node.type === 'button' && text(node) === 'Добавить').props.onClick();
   nodes(render()).find(node => node.type === 'button' && text(node) === name).props.onClick();
   nodes(render()).find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } });

@@ -18,7 +18,7 @@ import { PeoplePicker } from '../components/PeoplePicker';
 import { ClaimPersonPicker } from '../components/ClaimPersonPicker';
 import { dayNumber, eventOverlapsMonth } from '../lib/calendar';
 import { searchInputProps } from '../lib/searchInput';
-import { isHourlyClaimWork } from '../lib/installationWork';
+import { accountingWorkLabel, isHourlyClaimWork } from '../lib/installationWork';
 const input='min-h-11 w-full min-w-0 rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100 focus:border-accent-500';
 const primary='min-h-11 rounded-lg bg-accent-500 px-4 py-2 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40';
 const secondary='min-h-11 rounded-lg border border-gray-700 px-3 py-2 text-sm text-gray-200 hover:bg-gray-800 disabled:opacity-40';
@@ -569,7 +569,7 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
       const work_name = event.target.value;
       patch(index, { work_name, rate: undefined, amount: undefined, calculation: undefined,
         ...(deliveryCategory(work_name) === 'cargo' ? {} : { vehicle_id: undefined, vehicle_name: undefined }) });
-    }} className={input}><option value="">{line.kind === 'trip' ? 'Выберите вид доставки' : 'Выберите работу'}</option>{line.work_name&&!workChoices.includes(line.work_name)&&<option>{line.work_name}</option>}{workChoices.map(name=><option key={name}>{name}</option>)}</select></label>}
+    }} className={input}><option value="">{line.kind === 'trip' ? 'Выберите вид доставки' : 'Выберите работу'}</option>{line.work_name&&!workChoices.includes(line.work_name)&&<option value={line.work_name}>{accountingWorkLabel(line.work_name)}</option>}{workChoices.map(name=><option key={name} value={name}>{accountingWorkLabel(name)}</option>)}</select></label>}
     {(line.kind === 'time' || line.kind === 'warehouse') && <div className="grid min-w-0 gap-3 sm:grid-cols-2">
       <ClaimDateTime label="Начало работы" position={index + 1} value={line.starts_at}
         onChange={starts_at => patch(index, { starts_at })} />
