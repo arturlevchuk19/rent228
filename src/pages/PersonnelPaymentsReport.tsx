@@ -564,7 +564,7 @@ export default function PersonnelPaymentsReport() {
             })}
           </table></div> : <p className="px-3 py-4 text-sm text-gray-400">За выбранный период мероприятий нет.</p>}
         </section>
-        <p className="text-xs leading-relaxed text-gray-400">Мероприятие относится к периоду по дате начала. Прибыль — сумма по наличным ценам выбранной в бухгалтерии сметы за вычетом всех учтённых затрат мероприятия. Хозрасходы учитываются в затратах мероприятия и исключаются из выплат сотрудникам.</p>
+        <p className="text-xs leading-relaxed text-gray-400">Мероприятие относится к периоду по дате начала. Прибыль — сумма по наличным ценам выбранной в бухгалтерии сметы за вычетом всех учтённых затрат мероприятия. Расходы к возмещению, включая машину и топливо, начисляются наличными. Работы начисляются по способу расчёта мероприятия. Хозрасходы учитываются в затратах мероприятия отдельно от выплат сотрудникам.</p>
       </>}
     {tab === 'payouts' && <details className="rounded-xl border border-gray-800 bg-gray-900" onToggle={event => setHistory(event.currentTarget.open)}>
       <summary className="cursor-pointer px-3 py-3 text-sm font-medium">История выплат</summary>

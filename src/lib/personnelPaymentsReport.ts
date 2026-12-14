@@ -171,7 +171,7 @@ function splitTrip(row: PayoutRow, ownCar: boolean, ownFuel: boolean, driverRate
   const driving = Math.max(0, Math.min(row.amount, roundBudgetPrice(row.kilometers * driverRate)));
   const expense = sumClaimAmounts([row.amount, -driving]);
   const vehicle: PayoutRow = {
-    ...row, id: `${row.id}:vehicle`, work: ownCar ? 'Машина' : 'Топливо', amount: expense, expense: true,
+    ...row, id: `${row.id}:vehicle`, work: ownCar ? 'Машина' : 'Топливо', amount: expense, expense: true, payment: 'cash',
   };
   return expense === 0 ? [driver] : driving === 0 ? [vehicle] : [{ ...driver, amount: driving }, vehicle];
 }
@@ -193,7 +193,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
         id: `claim:${claim.id}:${index}`, eventId: claim.event_id, date: event?.event_date ?? (line.kind === 'warehouse' ? workDay(line.starts_at) : undefined) ?? claim.date,
         personKey: claim.personnel_id, name: claim.employee_name,
         work: line.work_name || (line.kind === 'warehouse' ? 'Склад' : line.kind === 'expense' ? 'Хозрасходы' : 'Расходы'),
-        amount: amount(line.amount), payment: reportPaymentChannel(event),
+        amount: amount(line.amount), payment: expense ? 'cash' : reportPaymentChannel(event),
         paid: claim.state === 'paid', expense, direct: line.kind === 'expense',
         ...(expense ? { expenseClaim: { id: claim.id, index, revision: claim.revision, description: line.description } } : {}),
         warehouse: line.kind === 'warehouse', workDate: workDay(line.starts_at),
@@ -255,7 +255,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
       const work = trip.journey?.work_name || 'Доставка';
       const add = (id: string, name: string, cost: number, index: string, details: Pick<PayoutRow, 'vehicle' | 'kilometers' | 'driver' | 'expense'>) => rows.push({
         id: `transport:${trip.id}:${index}`, eventId: event.id, date: event.event_date, personKey: id,
-        name, work: details.expense ? 'Машина' : work, amount: cost, payment, paid: false, direct: false, ...details,
+        name, work: details.expense ? 'Машина' : work, amount: cost, payment: details.expense ? 'cash' : payment, paid: false, direct: false, ...details,
       });
       const owner = trip.journey?.owner;
       const vehicleCost = vehiclePayout(trip);
