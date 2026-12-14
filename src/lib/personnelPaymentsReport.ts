@@ -85,10 +85,34 @@ export function reportPaymentChannel(event?: ReportEvent): PayoutRow['payment'] 
   return mode === 'byn_noncash' ? 'card' : 'cash';
 }
 
-export function reportPaymentTotals(rows: PayoutRow[]) {
+export function reportPaymentTotals(rows: Pick<PayoutRow, 'payment' | 'amount'>[]) {
   const cash = sumClaimAmounts(rows.filter(row => row.payment === 'cash').map(row => row.amount));
   const card = sumClaimAmounts(rows.filter(row => row.payment === 'card').map(row => row.amount));
   return { cash, card, total: sumClaimAmounts([cash, card]) };
+}
+
+export interface PersonnelReportPayout {
+  id: string;
+  personnel_id: string;
+  date: string;
+  channel: PayoutRow['payment'];
+  amount: number;
+  paid_at: string | null;
+}
+
+export function reportPaymentBalance(rows: PayoutRow[], payouts: PersonnelReportPayout[]) {
+  const payable = rows.filter(row => !row.direct);
+  const accrued = reportPaymentTotals(payable);
+  const paid = reportPaymentTotals([
+    ...payable.filter(row => row.paid),
+    ...payouts.filter(row => row.paid_at).map(row => ({ payment: row.channel, amount: Number(row.amount) })),
+  ]);
+  const due = {
+    cash: sumClaimAmounts([accrued.cash, -paid.cash]),
+    card: sumClaimAmounts([accrued.card, -paid.card]),
+    total: sumClaimAmounts([accrued.total, -paid.total]),
+  };
+  return { accrued, paid, due };
 }
 
 function budgetReport(event: ReportEvent) {

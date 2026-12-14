@@ -1,12 +1,14 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { CalendarDays, Check, ChevronDown, Download, Pencil, X } from 'lucide-react';
+import { Check, Download, Pencil, X } from 'lucide-react';
+import { Calendar } from './Calendar';
+import { PersonnelReportBalances, PersonnelReportPayouts, type ReportPayoutData } from '../components/PersonnelReportPayouts';
 import { PeoplePicker } from '../components/PeoplePicker';
 import { PersonnelPaymentsHistory } from '../components/PersonnelPaymentsHistory';
 import { useAuth } from '../contexts/authContext';
 import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
-import { buildPersonnelReport, rateForReportAmount, reportWeeks, reportWorkKey, reportPaymentChannel, reportPaymentTotals, type PayoutRow, type PersonnelReportData, type ReportEvent } from '../lib/personnelPaymentsReport';
+import { buildPersonnelReport, rateForReportAmount, reportWeeks, reportWorkKey, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData, type ReportEvent } from '../lib/personnelPaymentsReport';
 import { installationSubworks, installationWorkName, isInstallationGroupWork } from '../lib/installationWork';
 import { canAccess } from '../lib/roles';
 import { supabase } from '../lib/supabase';
@@ -28,7 +30,8 @@ export default function PersonnelPaymentsReport() {
   const canEdit = canAccess(user, 'personnel-report', 2) && canAccess(user, 'payments', 2);
   const [month, setMonth] = useState(() => minskToday().slice(0, 7));
   const [week, setWeek] = useState<number | null>(null);
-  const [periodDraft, setPeriodDraft] = useState<{ month: string; week: number | null } | null>(null);
+  const [tab, setTab] = useState<'payouts' | 'balance' | 'report'>('report');
+  const [payoutData, setPayoutData] = useState<ReportPayoutData>();
   const [data, setData] = useState<PersonnelReportData>();
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -51,14 +54,22 @@ export default function PersonnelPaymentsReport() {
   useEffect(() => {
     let current = true;
     setData(undefined);
+    setPayoutData(undefined);
     setError('');
     setEditing(undefined);
     setSaveError('');
     setPerson('');
-    void supabase.rpc('personnel_payments_report', { p_month: month + '-01' }).then(({ data, error }) => {
+    const args = { p_month: month + '-01' };
+    void Promise.all([
+      supabase.rpc('personnel_payments_report', args),
+      supabase.rpc('personnel_report_payouts_for_month', args),
+    ]).then(([reportResult, payoutResult]) => {
       if (!current) return;
-      if (error) setError(getErrorMessage(error));
-      else setData(data as PersonnelReportData);
+      if (reportResult.error || payoutResult.error) setError(getErrorMessage(reportResult.error || payoutResult.error));
+      else {
+        setData(reportResult.data as PersonnelReportData);
+        setPayoutData(payoutResult.data as ReportPayoutData);
+      }
     });
     return () => { current = false; };
   }, [month, reload, user?.id]);
@@ -69,17 +80,11 @@ export default function PersonnelPaymentsReport() {
   const monthLabel = monthFormat.format(new Date(`${month}-01T00:00:00Z`));
   const periodLabel = selectedWeek ? `${monthLabel}, ${selectedWeek.start}–${selectedWeek.end}` : monthLabel;
 
-  const applyPeriod = () => {
-    if (!periodDraft || saving) return;
-    if (periodDraft.month !== month || periodDraft.week !== week) {
-      setMonth(periodDraft.month);
-      setWeek(periodDraft.week);
-      setPerson('');
-      setEditing(undefined);
-      setSaveError('');
-    }
-    setPeriodDraft(null);
-  };
+  const periodStart = `${month}-${String(selectedWeek?.start ?? 1).padStart(2, '0')}`;
+  const periodEnd = `${month}-${String(selectedWeek?.end ?? weeks[weeks.length - 1]?.end ?? 31).padStart(2, '0')}`;
+  const periodPayouts = (payoutData?.payouts ?? []).filter(row => row.date >= periodStart && row.date <= periodEnd);
+  const reportPayouts = periodPayouts.filter(row => !person || row.personnel_id === person);
+
   const download = async (format: PaymentsExportFormat) => {
     if (!report || exporting) return;
     setExporting(true);
@@ -93,7 +98,7 @@ export default function PersonnelPaymentsReport() {
         ], periodLabel, people.get(person));
       } else {
         const { downloadPersonnelPaymentsWord } = await import('../lib/personnelPaymentsExport');
-        downloadPersonnelPaymentsWord(report, periodLabel, person, people.get(person));
+        downloadPersonnelPaymentsWord(report, periodLabel, person, people.get(person), reportPayouts);
       }
       setExportOpen(false);
     } catch (caught) {
@@ -106,7 +111,7 @@ export default function PersonnelPaymentsReport() {
   const payoutRows = report?.rows ?? [];
   const people = new Map(payoutRows.filter(row => row.personKey).map(row => [row.personKey, row.name]));
   const rows = payoutRows.filter(row => !person || row.personKey === person);
-  const amountDue = reportPaymentTotals(rows.filter(row => !row.direct && !row.paid));
+  const amountDue = reportPaymentBalance(rows, reportPayouts).due;
   const byPerson = new Map<string, PayoutRow[]>();
   for (const row of rows) {
     const key = row.personKey || row.name;
@@ -114,6 +119,13 @@ export default function PersonnelPaymentsReport() {
     entries.push(row);
     byPerson.set(key, entries);
   }
+  for (const payout of reportPayouts) {
+    if (!byPerson.has(payout.personnel_id)) byPerson.set(payout.personnel_id, []);
+  }
+  for (const entry of payoutData?.personnel ?? []) {
+    if (periodPayouts.some(row => row.personnel_id === entry.id)) people.set(entry.id, entry.name);
+  }
+  const personName = (key: string, entries: PayoutRow[]) => entries[0]?.name || people.get(key) || key;
   const warehouseDates = [...new Set(rows.filter(row => row.warehouse && !row.eventId).map(row => row.workDate || row.date))].sort();
   const groups = (report?.events ?? []).map(({ event, metrics, balance }) => {
     const work = new Map<string, string>();
@@ -141,17 +153,14 @@ export default function PersonnelPaymentsReport() {
     return { event, columns, balance, hasVehicleExpense };
   });
   const hasStandalone = rows.some(row => !row.eventId && !row.warehouse && !isOtherExpense(row));
-  const orderedPeople = [...byPerson].sort((a, b) => a[1][0].name.localeCompare(b[1][0].name, 'ru'));
+  const orderedPeople = [...byPerson].sort((a, b) => personName(...a).localeCompare(personName(...b), 'ru'));
   const totalColumns = ['Иные расходы', 'Итого расходы', 'Итого работы', 'Склад', 'Всего', 'Начислено нал.', 'Начислено на карту',
     'Оплачено нал.', 'Оплачено на карту', 'Остаток нал.', 'Остаток на карту', 'Остаток к выплате'];
   const totalColors = ['bg-[#fff2cc]', 'bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]',
     'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#ffe599]'];
   const sum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.amount));
-  const summary = (entries: PayoutRow[]) => {
-    const payable = entries.filter(row => !row.direct);
-    const accrued = reportPaymentTotals(payable);
-    const paid = reportPaymentTotals(payable.filter(row => row.paid));
-    const due = reportPaymentTotals(payable.filter(row => !row.paid));
+  const summary = (entries: PayoutRow[], personKey?: string) => {
+    const { accrued, paid, due } = reportPaymentBalance(entries, reportPayouts.filter(row => !personKey || row.personnel_id === personKey));
     return [
       sum(entries.filter(isOtherExpense)),
       sum(entries.filter(row => row.expense)),
@@ -273,17 +282,28 @@ export default function PersonnelPaymentsReport() {
   const frozen = sheetCell + ' sticky left-0 z-10 min-w-[8rem] max-w-[11rem] text-left';
 
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-end gap-3">
-      <div className="grid gap-1">
-        <span className="text-xs font-medium text-gray-400">Период</span>
-        <button type="button" className={`${control} inline-flex items-center gap-2 text-left`} disabled={saving}
-          aria-label={`Период отчёта: ${periodLabel}`} aria-haspopup="dialog"
-          onClick={() => setPeriodDraft({ month, week })}>
-          <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0" />
-          <span>{periodLabel}</span>
-          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0" />
-        </button>
-      </div>
+    <Calendar monthFilter selectedPeriod={{ year: Number(month.slice(0, 4)), month: Number(month.slice(5)) - 1 }}
+      onPeriodChange={period => {
+        if (saving || expenseBusy || exporting) return;
+        setMonth(`${String(period.year).padStart(4, '0')}-${String(period.month + 1).padStart(2, '0')}`);
+        setWeek(null);
+      }}
+      toolbarActions={<label className="grid gap-1 text-xs text-gray-400">Неделя
+        <select className={control} disabled={saving || expenseBusy || exporting} value={week ?? ''} onChange={event => {
+          setWeek(event.target.value === '' ? null : Number(event.target.value));
+          setEditing(undefined);
+          setSaveError('');
+        }}>
+          <option value="">Весь месяц</option>
+          {weeks.map(({ start, end }, index) => <option key={start} value={index}>{start}–{end}</option>)}
+        </select>
+      </label>} />
+    <nav aria-label="Разделы отчёта по выплатам" className="flex flex-wrap gap-2">
+      {([['payouts', 'Выплаты'], ['balance', 'Остаток'], ['report', 'Отчёт']] as const).map(([key, label]) =>
+        <button key={key} type="button" aria-pressed={tab === key} className={`${control} ${tab === key ? '!border-accent-500 text-accent-300' : ''}`}
+          onClick={() => setTab(key)}>{label}</button>)}
+    </nav>
+    {tab === 'report' && <div className="flex flex-wrap items-end gap-3">
       <label className="grid gap-1 text-xs font-medium text-gray-400">Сотрудник
         <select value={person} disabled={saving} onChange={event => { setPerson(event.target.value); setEditing(undefined); }} className={control}>
           <option value="">Все сотрудники</option>
@@ -296,7 +316,7 @@ export default function PersonnelPaymentsReport() {
         onClick={() => { setExportError(''); setExportOpen(true); }}>
         <Download aria-hidden="true" className="h-4 w-4" />Скачать отчёт
       </button>
-    </div>
+    </div>}
     {expenseIds && <PeoplePicker title="Иные расходы" closeLabel="Закрыть список расходов"
       onClose={() => { if (!expenseBusy) setExpenseIds(undefined); }}>
       <div className="space-y-3">
@@ -342,31 +362,11 @@ export default function PersonnelPaymentsReport() {
         {exportError && <p role="alert" className="text-sm text-red-300">{exportError}</p>}
       </div>
     </PeoplePicker>}
-    {periodDraft && <PeoplePicker title="Период отчёта" closeLabel="Закрыть выбор периода" onClose={() => setPeriodDraft(null)}>
-      <form className="space-y-3" onSubmit={event => { event.preventDefault(); applyPeriod(); }}>
-        <label className="grid gap-1 text-xs font-medium text-gray-400">Месяц
-          <input type="month" value={periodDraft.month} className={`${control} min-w-0`} onChange={event => {
-            const value = event.target.value;
-            if (/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(value)) setPeriodDraft({ month: value, week: null });
-          }} />
-        </label>
-        <label className="grid gap-1 text-xs font-medium text-gray-400">Неделя
-          <select aria-label="Неделя" value={periodDraft.week ?? ''} className={control} onChange={event => {
-            const value = event.target.value;
-            setPeriodDraft({ ...periodDraft, week: value === '' ? null : Number(value) });
-          }}>
-            <option value="">Весь месяц</option>
-            {reportWeeks(periodDraft.month).map(({ start, end }, index) => <option key={start} value={index}>
-              {index + 1} неделя ({start === end ? end : `${start}–${end}`})
-            </option>)}
-          </select>
-        </label>
-        <button type="submit" className="min-h-11 w-full rounded-lg bg-accent-500 px-4 text-sm font-semibold text-gray-950 hover:bg-accent-400">Применить</button>
-      </form>
-    </PeoplePicker>}
-
     {error ? <p role="alert" className="rounded-lg border border-red-800 bg-gray-900 px-3 py-2 text-sm text-red-300">{error}</p> :
-      !report ? <p role="status" className="text-sm text-gray-400">Загрузка отчёта…</p> : <>
+      !report || !payoutData ? <p role="status" className="text-sm text-gray-400">Загрузка отчёта…</p> :
+      tab === 'payouts' ? <PersonnelReportPayouts key={periodStart + periodEnd + reload} data={{ ...payoutData, payouts: periodPayouts }}
+        start={periodStart} end={periodEnd} canEdit={canEdit} onChanged={() => setReload(value => value + 1)} /> :
+      tab === 'balance' ? <PersonnelReportBalances rows={payoutRows} data={{ ...payoutData, payouts: periodPayouts }} /> : <>
         <section aria-labelledby="payouts-summary" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
           <h2 id="payouts-summary" className="border-b border-gray-800 px-3 py-2.5 text-base font-semibold">К выплате, BYN</h2>
           <dl className="grid grid-cols-3 divide-x divide-gray-800">
@@ -378,7 +378,7 @@ export default function PersonnelPaymentsReport() {
         {saveError && <p role="alert" className="text-sm text-red-300">{saveError}</p>}
         <section aria-labelledby="work-report-title" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
           <h2 id="work-report-title" className="border-b border-gray-800 px-3 py-2.5 font-semibold">Работы и выплаты, BYN</h2>
-          {rows.length ? <div className="overflow-x-auto" role="region" aria-label="Таблица выплат по сотрудникам и мероприятиям" tabIndex={0}>
+          {orderedPeople.length ? <div className="overflow-x-auto" role="region" aria-label="Таблица выплат по сотрудникам и мероприятиям" tabIndex={0}>
             <table ref={paymentsTable} className="w-max min-w-full border-separate border-spacing-0 bg-white text-xs text-[#202124]">
               <thead>
                 <tr>
@@ -403,7 +403,7 @@ export default function PersonnelPaymentsReport() {
               </thead>
               <tbody>
                 {orderedPeople.map(([key, entries]) => <tr key={key} className="even:bg-[#f8f9fa] hover:bg-[#fffaf0]">
-                  <th scope="row" className={frozen + ' bg-[#f4f4f5] font-semibold'}>{entries[0].name}</th>
+                  <th scope="row" className={frozen + ' bg-[#f4f4f5] font-semibold'}>{personName(key, entries)}</th>
                   {warehouseDates.map(date => <td key={date} className={sheetNumber}>{entries.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date).map(renderWork)}</td>)}
                   {groups.map(({ event, columns, hasVehicleExpense }) => {
                     const eventEntries = entries.filter(row => row.eventId === event.id);
@@ -415,7 +415,7 @@ export default function PersonnelPaymentsReport() {
                       cellClass={sheetNumber} renderWork={renderWork} format={moneyCell} />;
                   })}
                   {hasStandalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row)).map(renderWork)}</td>}
-                  {summary(entries).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} font-medium`}>{index === 0 ? renderExpenseTotal(entries.filter(isOtherExpense)) : moneyCell(value)}</td>)}
+                  {summary(entries, key).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} font-medium`}>{index === 0 ? renderExpenseTotal(entries.filter(isOtherExpense)) : moneyCell(value)}</td>)}
                 </tr>)}
               </tbody>
               <tfoot className="bg-[#efefef] font-semibold"><tr>
@@ -469,10 +469,10 @@ export default function PersonnelPaymentsReport() {
         </section>
         <p className="text-xs leading-relaxed text-gray-400">Мероприятие относится к периоду по дате начала. Прибыль — сумма по наличным ценам выбранной в бухгалтерии сметы за вычетом всех учтённых затрат мероприятия. Хозрасходы учитываются в затратах мероприятия и исключаются из выплат сотрудникам.</p>
       </>}
-    <details className="rounded-xl border border-gray-800 bg-gray-900" onToggle={event => setHistory(event.currentTarget.open)}>
+    {tab === 'payouts' && <details className="rounded-xl border border-gray-800 bg-gray-900" onToggle={event => setHistory(event.currentTarget.open)}>
       <summary className="cursor-pointer px-3 py-3 text-sm font-medium">История выплат</summary>
       {history && <PersonnelPaymentsHistory />}
-    </details>
+    </details>}
   </div>;
 }
 

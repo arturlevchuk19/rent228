@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import { sumClaimAmounts } from './employeeClaimMath';
-import { reportPaymentTotals, type buildPersonnelReport, type PayoutRow } from './personnelPaymentsReport';
+import { reportPaymentBalance, type buildPersonnelReport, type PayoutRow, type PersonnelReportPayout } from './personnelPaymentsReport';
 
 interface Paragraph {
   text: string;
@@ -47,7 +47,7 @@ function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[]) {
   }
 }
 
-export function buildPaymentReportParagraphs(report: Report, periodLabel: string, personKey: string, personName?: string): Paragraph[] {
+export function buildPaymentReportParagraphs(report: Report, periodLabel: string, personKey: string, personName?: string, payouts: PersonnelReportPayout[] = []): Paragraph[] {
   const paragraphs: Paragraph[] = [
     { style: 'title', text: 'Отчёт по выплатам' },
     { text: periodLabel },
@@ -90,7 +90,7 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
     appendPeople(paragraphs, group.rows);
   }
   if (!paragraphs.some(paragraph => paragraph.style === 'heading')) paragraphs.push({ text: 'За выбранный период записей нет.' });
-  const due = reportPaymentTotals(report.rows.filter(row => !row.direct && !row.paid && forEmployee(row)));
+  const due = reportPaymentBalance(report.rows.filter(forEmployee), payouts).due;
   paragraphs.push({ style: 'subheading', text: 'К выплате' },
     { text: `Наличными: ${money(due.cash)}. На карту: ${money(due.card)}. Всего: ${money(due.total)}.` });
   return paragraphs;
@@ -110,8 +110,8 @@ export function buildPaymentReportDocx(paragraphs: Paragraph[]): Uint8Array {
   });
 }
 
-export function downloadPersonnelPaymentsWord(report: Report, periodLabel: string, personKey: string, personName?: string) {
-  const paragraphs = buildPaymentReportParagraphs(report, periodLabel, personKey, personName);
+export function downloadPersonnelPaymentsWord(report: Report, periodLabel: string, personKey: string, personName?: string, payouts: PersonnelReportPayout[] = []) {
+  const paragraphs = buildPaymentReportParagraphs(report, periodLabel, personKey, personName, payouts);
   const filename = `Отчёт по выплатам — ${periodLabel}.docx`;
   const bytes = buildPaymentReportDocx(paragraphs);
   const url = URL.createObjectURL(new Blob([bytes.slice().buffer], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));

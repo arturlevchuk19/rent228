@@ -1,0 +1,129 @@
+import { useRef, useState } from 'react';
+import { getErrorMessage } from '../lib/errors';
+import { reportPaymentBalance, type PayoutRow, type PersonnelReportPayout } from '../lib/personnelPaymentsReport';
+import { minskToday } from '../lib/employeeClaimMath';
+import { supabase } from '../lib/supabase';
+
+export interface ReportPayoutData {
+  personnel: { id: string; name: string }[];
+  payouts: PersonnelReportPayout[];
+}
+
+const field = 'min-h-11 w-full rounded-lg border border-gray-700 bg-gray-900 px-3 text-sm text-gray-100';
+const button = 'min-h-11 rounded-lg bg-accent-500 px-4 text-sm font-semibold text-gray-950 disabled:opacity-50';
+const money = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function PersonnelReportPayouts({ data, start, end, canEdit, onChanged }: {
+  data: ReportPayoutData; start: string; end: string; canEdit: boolean; onChanged: () => void;
+}) {
+  const request = useRef(crypto.randomUUID());
+  const working = useRef(false);
+  const [person, setPerson] = useState('');
+  const [channel, setChannel] = useState<'cash' | 'card'>('cash');
+  const [amount, setAmount] = useState('');
+  const [date, setDate] = useState(() => {
+    const today = minskToday();
+    return today >= start && today <= end ? today : end;
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const names = new Map(data.personnel.map(row => [row.id, row.name]));
+  const run = async (action: () => PromiseLike<{ error: unknown }>) => {
+    if (!canEdit || working.current) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await action();
+      if (result.error) throw result.error;
+      onChanged();
+    } catch (caught) {
+      setError(getErrorMessage(caught));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  };
+
+  return <section className="space-y-4">
+    {canEdit && <form className="space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-4" onSubmit={event => {
+      event.preventDefault();
+      const raw = amount.trim().replace(',', '.');
+      const value = /^\d+(?:\.\d{1,2})?$/.test(raw) ? Number(raw) : NaN;
+      if (!(value > 0 && value <= 10000000) || !person || date < start || date > end) {
+        setError('Проверьте сотрудника, дату и сумму выплаты.');
+        return;
+      }
+      void run(() => supabase.rpc('personnel_report_schedule_payout', {
+        p_id: request.current, p_personnel: person, p_date: date, p_channel: channel, p_amount: value,
+      }));
+    }}>
+      <h2 className="font-semibold">Назначить выплату</h2>
+      <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="grid gap-1 text-sm">Сотрудник
+          <select required className={field} value={person} onChange={event => setPerson(event.target.value)}>
+            <option value="">Выберите сотрудника</option>
+            {data.personnel.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">Способ выплаты
+          <select className={field} value={channel} onChange={event => setChannel(event.target.value === 'card' ? 'card' : 'cash')}>
+            <option value="cash">Наличными</option><option value="card">Безналом</option>
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">Дата в расчётном периоде
+          <input required type="date" min={start} max={end} className={field} value={date} onChange={event => setDate(event.target.value)} />
+        </label>
+        <label className="grid gap-1 text-sm">Сумма, BYN
+          <input required inputMode="decimal" className={field} value={amount} onChange={event => setAmount(event.target.value)} />
+        </label>
+      </fieldset>
+      <button type="submit" className={button} disabled={busy}>Назначить выплату</button>
+    </form>}
+    {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+    {data.payouts.length ? <ul className="divide-y divide-gray-800 rounded-xl border border-gray-800 bg-gray-900">
+      {data.payouts.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
+        <div>
+          <p className="font-semibold">{names.get(row.personnel_id) || row.personnel_id}</p>
+          <p className="text-gray-400">{row.date.split('-').reverse().join('.')} · {row.channel === 'cash' ? 'Наличными' : 'Безналом'} · {row.paid_at ? 'Выплачено' : 'Запланировано'}</p>
+        </div>
+        <strong className="tabular-nums">{money.format(row.amount)} BYN</strong>
+        {canEdit && !row.paid_at && <button type="button" className={button} disabled={busy} onClick={() => {
+          if (window.confirm('Отметить эту выплату как проведённую?')) void run(() => supabase.rpc('personnel_report_mark_payout_paid', { p_id: row.id }));
+        }}>Отметить выплату</button>}
+      </li>)}
+    </ul> : <p className="text-sm text-gray-400">За выбранный период выплат нет.</p>}
+  </section>;
+}
+
+export function PersonnelReportBalances({ rows, data }: { rows: PayoutRow[]; data: ReportPayoutData }) {
+  const people = new Map<string, { name: string; rows: PayoutRow[]; payouts: PersonnelReportPayout[] }>();
+  const get = (id: string, name: string) => {
+    const person = people.get(id) ?? { name, rows: [], payouts: [] };
+    people.set(id, person);
+    return person;
+  };
+  const names = new Map(data.personnel.map(row => [row.id, row.name]));
+  for (const row of rows.filter(row => !row.direct)) get(row.personKey || row.name, row.name).rows.push(row);
+  for (const row of data.payouts) get(row.personnel_id, names.get(row.personnel_id) || row.personnel_id).payouts.push(row);
+  if (!people.size) return <p className="text-sm text-gray-400">За выбранный период начислений и выплат нет.</p>;
+
+  return <div className="overflow-x-auto rounded-xl border border-gray-800 bg-gray-900">
+    <table className="w-full min-w-[36rem] text-sm">
+      <thead className="bg-gray-800 text-gray-300"><tr>
+        {['Сотрудник', 'Начислено', 'Выплачено', 'Остаток наличными', 'Остаток безналом', 'Общий остаток'].map((label, index) =>
+          <th key={label} scope="col" className={`px-3 py-2 ${index ? 'text-right' : 'text-left'}`}>{label}</th>)}
+      </tr></thead>
+      <tbody className="divide-y divide-gray-800">
+        {[...people].sort((a, b) => a[1].name.localeCompare(b[1].name, 'ru')).map(([id, person]) => {
+          const { accrued, paid, due } = reportPaymentBalance(person.rows, person.payouts);
+          return <tr key={id}>
+            <th scope="row" className="px-3 py-2 text-left font-medium">{person.name}</th>
+            {[accrued.total, paid.total, due.cash, due.card, due.total].map((value, index) =>
+              <td key={index} className={`whitespace-nowrap px-3 py-2 text-right tabular-nums ${value < 0 ? 'text-amber-300' : ''}`}>{money.format(value)}</td>)}
+          </tr>;
+        })}
+      </tbody>
+    </table>
+  </div>;
+}

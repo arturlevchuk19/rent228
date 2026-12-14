@@ -156,3 +156,19 @@ const paidVehicle = buildPersonnelReport({ events: [recordedVehicleEvent], claim
 assert.deepEqual(paidVehicle.rows.map(row => [row.work, row.amount, row.paid, row.vehicle]), [
   ['Машина', 5, false, 'Микроавтобус'], ['Доставка тех. персонала', 4, true, 'Микроавтобус'],
 ], 'A paid claim replaces the driver assignment and keeps its saved amount and vehicle');
+
+const { reportPaymentBalance } = load(resolve('src/lib/personnelPaymentsReport.ts'));
+const balances = reportPaymentBalance([
+  { payment: 'cash', amount: 150, paid: false },
+  { payment: 'card', amount: 100, paid: false },
+  { payment: 'card', amount: 20, paid: true },
+  { payment: 'cash', amount: 30, paid: false, direct: true },
+], [
+  { channel: 'cash', amount: 50, paid_at: '2026-12-14' },
+  { channel: 'card', amount: 40, paid_at: null },
+]);
+assert.deepEqual(balances, {
+  accrued: { cash: 150, card: 120, total: 270 },
+  paid: { cash: 50, card: 20, total: 70 },
+  due: { cash: 100, card: 100, total: 200 },
+});
