@@ -9,7 +9,7 @@ import { useAuth } from '../contexts/authContext';
 import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
-import { buildPersonnelReport, rateForReportAmount, reportWeeks, reportWorkKey, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData, type ReportEvent } from '../lib/personnelPaymentsReport';
+import { buildPersonnelReport, rateForReportAmount, reportWeeks, reportWorkKey, reportPaymentChannel, reportPaymentBalance, reportPaymentTotals, type PayoutRow, type PersonnelReportData, type ReportEvent } from '../lib/personnelPaymentsReport';
 import { installationSubworks, installationWorkName, isInstallationGroupWork } from '../lib/installationWork';
 import { canAccess } from '../lib/roles';
 import { supabase } from '../lib/supabase';
@@ -204,6 +204,10 @@ export default function PersonnelPaymentsReport() {
       }
       work.set(reportWorkKey(metric.name), metric.name);
     }
+    for (const row of eventRows) {
+      const key = reportWorkKey(row.work);
+      if (!work.has(key)) work.set(key, row.work);
+    }
     const columns = [...work].flatMap<ReportColumn>(([key, name]) => {
       const matches = eventRows.filter(row => reportWorkKey(row.work) === key);
       const dates = [...new Set(matches.map(row => row.workDate ?? ''))].sort();
@@ -214,19 +218,24 @@ export default function PersonnelPaymentsReport() {
   });
   const hasStandalone = rows.some(row => !row.eventId && !row.warehouse && !isOtherExpense(row));
   const orderedPeople = [...byPerson].sort((a, b) => personName(...a).localeCompare(personName(...b), 'ru'));
-  const totalColumns = ['Иные расходы', 'Итого расходы', 'Итого работы', 'Склад', 'Всего', 'Начислено нал.', 'Начислено на карту',
+  const hasDirectExpenses = rows.some(row => row.direct && row.amount !== 0);
+  const totalColumns = ['Иные расходы', 'Итого расходы', 'Итого работы', 'Склад', 'Всего', 'Итого нал.', 'Итого безнал.',
+    ...(hasDirectExpenses ? ['Хозрасходы вне выплат'] : []),
     'Оплачено нал.', 'Оплачено на карту', 'Остаток нал.', 'Остаток на карту', 'Остаток к выплате'];
   const totalColors = ['bg-[#fff2cc]', 'bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]',
-    'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#ffe599]'];
+    ...(hasDirectExpenses ? ['bg-[#f4cccc]'] : []), 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#ffe599]'];
   const sum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.amount));
   const summary = (entries: PayoutRow[], personKey?: string) => {
-    const { accrued, paid, due } = reportPaymentBalance(entries, reportPayouts.filter(row => !personKey || row.personnel_id === personKey));
+    const accrued = reportPaymentTotals(entries);
+    const { paid, due } = reportPaymentBalance(entries, reportPayouts.filter(row => !personKey || row.personnel_id === personKey));
     return [
       sum(entries.filter(isOtherExpense)),
       sum(entries.filter(row => row.expense)),
       sum(entries.filter(row => !row.expense && !row.warehouse)),
       sum(entries.filter(row => row.warehouse)),
-      accrued.total, accrued.cash, accrued.card, paid.cash, paid.card, due.cash, due.card, due.total,
+      accrued.total, accrued.cash, accrued.card,
+      ...(hasDirectExpenses ? [sum(entries.filter(row => row.direct))] : []),
+      paid.cash, paid.card, due.cash, due.card, due.total,
     ];
   };
   const shortDate = (date: string) => date.slice(5, 10).split('-').reverse().join('.');
