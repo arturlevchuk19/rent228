@@ -90,8 +90,9 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
   const nameFor = (row: PayoutRow) => names.get(row.personKey) || row.name;
   if (personName) paragraphs.push({ text: `Сотрудник: ${names.get(personKey) || personName}` });
   const forEmployee = (row: PayoutRow) => !personKey || row.personKey === personKey;
+  const visibleEntry = (row: PayoutRow) => forEmployee(row) && (row.expense || row.amount !== 0);
   for (const { event, rows, metrics, balance } of report.events) {
-    const entries = rows.filter(forEmployee);
+    const entries = rows.filter(visibleEntry);
     if (personKey && !entries.length) continue;
     paragraphs.push({ style: 'heading', text: [date(event.event_date), event.venue].filter(Boolean).join(' ') });
     const works = new Map<string, Map<string, { time: string; amount: number; names: string[] }>>();
@@ -123,7 +124,7 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
       { text: `Прибыль мероприятия: ${balance === null ? '—' : money(balance)}.` },
     );
   }
-  const standalone = report.rows.filter(row => !row.eventId && forEmployee(row));
+  const standalone = report.rows.filter(row => !row.eventId && visibleEntry(row));
   for (const group of [
     { title: 'Работа на складе', rows: standalone.filter(row => row.warehouse) },
     { title: 'Заявки без мероприятия', rows: standalone.filter(row => !row.warehouse) },
