@@ -3,10 +3,11 @@ import { ArrowLeft, Calculator, Layers, Package, Plus, Receipt, Settings, Users,
 
 export type MobileBudgetTab = 'equipment' | 'personnel' | 'estimate' | 'total' | 'groups';
 
-export function MobileBudgetNavigation({ name, tab, onTabChange, count, onBack, onSettings, onCategory, onLocation, onService, onTemplate, categoryMenu, showGroupsTab }: {
+export function MobileBudgetNavigation({ name, tab, onTabChange, count, onBack, onSettings, onCategory, onLocation, onService, onTemplate, onPosition, positionLoading, categoryMenu, showGroupsTab }: {
   name: string; tab: MobileBudgetTab; onTabChange: (tab: MobileBudgetTab) => void;
   count: number; onBack: () => void; onSettings: () => void;
   onCategory: () => void; onLocation: () => void; onService: () => void; onTemplate: () => void;
+  onPosition?: () => void; positionLoading?: boolean;
   categoryMenu: ReactNode; showGroupsTab?: boolean;
 }) {
   return <div className="shrink-0 bg-gray-950 md:hidden">
@@ -34,6 +35,8 @@ export function MobileBudgetNavigation({ name, tab, onTabChange, count, onBack, 
       <div className="category-dropdown-container relative px-3">
       <div aria-label="Добавление в смету" className="flex items-center gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap py-2 text-sm font-semibold text-gray-200">
         <Plus aria-hidden="true" className="h-4 w-4 shrink-0 text-white" />
+        {onPosition && <button type="button" aria-label="Добавить позицию" onClick={onPosition} disabled={positionLoading}
+          className="min-h-11 active:text-accent-400 disabled:opacity-50">Позиция</button>}
         <button type="button" onClick={onCategory} className="min-h-11 active:text-accent-400">Категория</button>
         <button type="button" onClick={onLocation} className="min-h-11 active:text-accent-400">Зона</button>
         <button type="button" onClick={onService} className="min-h-11 active:text-accent-400">Доп. услуга</button>

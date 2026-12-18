@@ -20,7 +20,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { X, Plus, Package, Download, Settings, StickyNote, ChevronDown, ChevronRight, MapPin, Pencil, Trash2, GripVertical } from 'lucide-react';
 import { getErrorMessage } from '../lib/errors';
 import { type Event, type BudgetItem, type Client, getBudgetItems, createBudgetItem, updateBudgetItem, deleteBudgetItem, getClients } from '../lib/events';
-import { EquipmentItem, getEquipmentItems } from '../lib/equipment';
+import { type EquipmentItem, type EquipmentClassification, getEquipmentItems, getEquipmentCategories, getEquipmentClassifications } from '../lib/equipment';
+import { EquipmentForm } from './EquipmentForm';
 import { WorkItem, getWorkItems } from '../lib/personnel';
 import { Category, createCategory, getCategories, getCategoriesForEvent, updateCategory } from '../lib/categories';
 import { Location, createLocation, getLocationsForEvent, updateLocation, deleteLocation } from '../lib/locations';
@@ -95,6 +96,24 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
   const [globalCategories, setGlobalCategories] = useState<Category[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [equipment, setEquipment] = useState<EquipmentItem[]>([]);
+  const [equipmentDirectory, setEquipmentDirectory] = useState<{ categories: string[]; classifications: EquipmentClassification[] } | null>(null);
+  const [loadingEquipmentDirectory, setLoadingEquipmentDirectory] = useState(false);
+  const [equipmentCreationMessage, setEquipmentCreationMessage] = useState<{ text: string; error?: boolean } | null>(null);
+
+  const openEquipmentCreation = async () => {
+    if (!canAccess(user, 'equipment', 2) || loadingEquipmentDirectory) return;
+    setShowCategoryDropdown(false);
+    setEquipmentCreationMessage(null);
+    setLoadingEquipmentDirectory(true);
+    try {
+      const [categories, classifications] = await Promise.all([getEquipmentCategories(), getEquipmentClassifications()]);
+      setEquipmentDirectory({ categories, classifications });
+    } catch (error) {
+      setEquipmentCreationMessage({ text: getErrorMessage(error), error: true });
+    } finally {
+      setLoadingEquipmentDirectory(false);
+    }
+  };
   const [workItems, setWorkItems] = useState<WorkItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [generatingPDF, setGeneratingPDF] = useState(false);
@@ -2261,8 +2280,15 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
           onCategory={() => setShowCategoryDropdown(!showCategoryDropdown)}
           onLocation={() => setShowLocationDialog(true)} onService={handleCreateExtraServiceCategory}
           onTemplate={() => setShowTemplates(true)} categoryMenu={categoryMenu}
+          onPosition={canAccess(user, 'equipment', 2) ? openEquipmentCreation : undefined}
+          positionLoading={loadingEquipmentDirectory}
         />
         </div>
+
+        {equipmentCreationMessage && <p role={equipmentCreationMessage.error ? 'alert' : 'status'}
+          className={`shrink-0 px-4 py-1.5 text-xs ${equipmentCreationMessage.error ? 'text-red-300' : 'text-gray-300'}`}>
+          {equipmentCreationMessage.text}
+        </p>}
 
         {(autosave.error || autosave.status === 'saving') && <div role={autosave.error ? 'alert' : 'status'} aria-live="polite" className={`shrink-0 px-4 py-1.5 text-xs ${autosave.error ? 'bg-red-950 text-red-200' : 'text-gray-500'}`}>
           {autosave.error ? <>Не удалось сохранить изменения: {autosave.error}. Автосохранение повторится после восстановления соединения. <button type="button" onClick={() => { void autosave.flush().catch(() => {}); }} className="ml-1 underline">Повторить</button></> : 'Сохранение…'}
@@ -2278,6 +2304,11 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
               <div className="relative category-dropdown-container">
                 <div className="flex items-center gap-3 overflow-x-auto whitespace-nowrap text-xs font-semibold sm:gap-5 sm:text-sm">
                   <Plus aria-hidden="true" className="h-4 w-4 shrink-0 text-white" />
+                  {canAccess(user, 'equipment', 2) && <button type="button" onClick={openEquipmentCreation}
+                    disabled={loadingEquipmentDirectory} aria-label="Добавить позицию"
+                    className="py-1 text-gray-200 transition-colors hover:text-accent-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-400 disabled:opacity-50">
+                    Позиция
+                  </button>}
                   <button
                     type="button"
                     onClick={() => setShowCategoryDropdown(!showCategoryDropdown)}
@@ -3164,6 +3195,23 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
           initialMode={uShapeMode}
         />
       )}
+
+      {equipmentDirectory && <EquipmentForm
+        item={null}
+        categories={equipmentDirectory.categories}
+        classifications={equipmentDirectory.classifications}
+        onCategoriesChanged={categories => setEquipmentDirectory(current => current && { ...current, categories })}
+        onClassificationAdded={row => setEquipmentDirectory(current => {
+          if (!current || current.classifications.some(existing =>
+            existing.category === row.category && existing.type === row.type && existing.subtype === row.subtype)) return current;
+          return { ...current, classifications: [...current.classifications, row] };
+        })}
+        onSaved={saved => {
+          setEquipment(previous => [saved, ...previous.filter(item => item.id !== saved.id)]);
+          setEquipmentCreationMessage({ text: `«${saved.name}» добавлено в каталог оборудования.` });
+        }}
+        onClose={() => setEquipmentDirectory(null)}
+      />}
 
       <StickyNotePanel
         notes={stickyNotes}
