@@ -60,7 +60,8 @@ export function getPodiumModules(selected: PodiumModule[], options: PodiumOption
     if (saved) matchedIds.add(saved.id);
     rows.push(saved ? { ...option, ...saved } : { ...option, quantity: 0 });
   }
-  return [...selected.filter(item => !matchedIds.has(item.id)), ...rows];
+  return [...selected.filter(item => !matchedIds.has(item.id)), ...rows]
+    .filter(item => getPodiumModuleTab(item) !== 'platform' || isPodiumPlatform(item));
 }
 
 export function getPodiumModuleTab(item: ModuleIdentity): PodiumTab {
@@ -70,7 +71,7 @@ export function getPodiumModuleTab(item: ModuleIdentity): PodiumTab {
 }
 
 export function isPodiumPlatform({ name, sku }: ModuleIdentity) {
-  return /подиум|площадк|настил|панел/i.test(name) || /^SCN_PDM_(?:IN|OUT)_/i.test(sku);
+  return /^(?:сценический\s+)?подиум(?:\s|$|[-(])/i.test(name.trim()) || /^SCN_PDM_(?:IN|OUT)_/i.test(sku);
 }
 
 export function getPodiumBracing(catalog: EquipmentItem[]) {
