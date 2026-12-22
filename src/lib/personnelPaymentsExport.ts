@@ -24,64 +24,69 @@ function amountLine(values: [string, number][]) {
 const date = (value: string) => value.slice(0, 10).split('-').reverse().join('.');
 const total = (rows: PayoutRow[]) => sumClaimAmounts(rows.map(row => row.amount));
 
-function duration(row: PayoutRow): string {
-  if (row.days !== undefined) return row.days > 0 ? `${amounts.format(row.days)} дн.` : '';
-  const minutes = Math.round((row.hours ?? 0) * 60);
-  if (minutes <= 0) return '';
-  const hours = Math.floor(minutes / 60);
-  return [hours ? `${hours} ч` : '', minutes % 60 ? `${minutes % 60} мин` : ''].filter(Boolean).join(' ');
-}
-
-const shortWorkLabels: Record<string, string> = {
-  'монтаж': 'М',
-  'демонтаж': 'Д',
-  'загрузка(монтаж)': 'Загр(М)',
-  'разгрузка(монтаж)': 'Разгр(М)',
-  'загрузка(демонтаж)': 'Загр(Д)',
-  'разгрузка(демонтаж)': 'Разгр(Д)',
-};
-
-function workLabel(row: PayoutRow) {
-  const details = [row.expenseClaim?.description, row.vehicle, row.ownCar ? 'своя машина' : '', row.kilometers ? `${amounts.format(row.kilometers)} км` : ''].filter(Boolean);
-  const work = accountingWorkLabel(row.work);
-  const label = deliveryCategory(work) ? (row.expense ? 'Машина' : 'Руль')
-    : row.driver ? `${work} — руль` : shortWorkLabels[workNameKey(work)] ?? work;
-  return details.length ? `${label} (${details.join(', ')})` : label;
-}
-
-function reportNames(rows: PayoutRow[]) {
-  const people = new Map(rows.filter(row => row.personKey).map(row => [row.personKey, row.name]));
-  const nameParts = [...people].map(([key, fullName]) => {
-    const [surname, firstName] = fullName.trim().split(/\s+/);
-    return { key, surname, firstName, surnameKey: surname.toLocaleLowerCase('ru') };
-  });
-  const surnames = new Map<string, number>();
-  for (const { surnameKey } of nameParts) {
-    surnames.set(surnameKey, (surnames.get(surnameKey) ?? 0) + 1);
-  }
-  return new Map(nameParts.map(({ key, surname, firstName, surnameKey }) => [
-    key, firstName && (surnames.get(surnameKey) ?? 0) > 1 ? `${surname} ${firstName}` : surname,
-  ]));
-}
-
-function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], nameFor: (row: PayoutRow) => string) {
-  const people = new Map<string, PayoutRow[]>();
+function groupRows(rows: PayoutRow[], keyFor: (row: PayoutRow) => string) {
+  const groups = new Map<string, PayoutRow[]>();
   for (const row of rows) {
-    const key = row.personKey || row.name;
-    const entries = people.get(key) ?? [];
-    entries.push(row);
-    people.set(key, entries);
+    const key = keyFor(row);
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
   }
+  return groups;
+}
+
+function category(row: PayoutRow) {
+  const work = accountingWorkLabel(row.work);
+  const key = workNameKey(work);
+  if (row.driver || (!row.expenseClaim && (key === 'машина' || deliveryCategory(work)))) return 'водитель';
+  if (row.expense) return 'Расходы';
+  if (row.warehouse) return 'Склад';
+  if (['сборы', 'монтаж', 'загрузка(монтаж)', 'загрузка'].includes(key)) return 'м';
+  if (['демонтаж', 'разгрузка(монтаж)', 'загрузка(демонтаж)', 'разгрузка(демонтаж)', 'разгрузка'].includes(key)) return 'д';
+  if (/^сопр(овождение)?\.?($|\s)/.test(key)) return 'сопр';
+  return work;
+}
+
+function quantity(label: string, rows: PayoutRow[]) {
+  if (label === 'водитель') {
+    // The vehicle payment can repeat the driver's distance for the same trip.
+    const trips = groupRows(rows, row => row.id.startsWith('transport:')
+      ? row.id.replace(/:[^:]+$/, '') : row.id.replace(/:vehicle$/, ''));
+    let km = 0;
+    for (const trip of trips.values()) {
+      const drivers = trip.filter(row => !row.expense);
+      km += (drivers.length ? drivers : trip).reduce((sum, row) => sum + (row.kilometers ?? 0), 0);
+    }
+    return km ? `${money(km)}км` : '';
+  }
+  const minutes = Math.round(rows.reduce((sum, row) => sum + (row.hours ?? 0), 0) * 60);
+  const days = rows.reduce((sum, row) => sum + (row.days ?? 0), 0);
+  return [days && `${money(days)} дн.`, minutes >= 60 && `${Math.floor(minutes / 60)}ч`,
+    minutes % 60 && `${minutes % 60}мин`].filter(Boolean).join(' ');
+}
+
+function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], warehouse = false) {
+  const people = groupRows(rows, row => row.personKey || row.name);
   for (const entries of [...people.values()].sort((a, b) => a[0].name.localeCompare(b[0].name, 'ru'))) {
-    const work = entries.filter(row => !row.expense);
-    const expenses = entries.filter(row => row.expense);
-    const details = (group: PayoutRow[]) => group.map(row => `${workLabel(row)} — ${money(row.amount)}`).join(', ');
-    const workText = work.length ? `Работы: ${details(work)}. ` : '';
-    const expenseText = expenses.length ? `Расходы: ${details(expenses)}. ` : '';
-    const workTotal = total(work);
-    const expenseTotal = total(expenses);
-    const totals = amountLine([['Итого работы', workTotal], ['Итого расходы', expenseTotal]]);
-    paragraphs.push({ text: `${nameFor(entries[0])}: ${workText}${expenseText}${totals}`.trimEnd() });
+    const groups = groupRows(entries, category);
+    const expenses = groups.get('Расходы') ?? [];
+    groups.delete('Расходы');
+    const order = ['м', 'д', 'сопр', 'водитель'];
+    const labels = [...new Set([...order, ...groups.keys()])];
+    const parts: string[] = [];
+    for (const label of labels) {
+      const group = groups.get(label);
+      if (!group) continue;
+      const units = quantity(label, group);
+      parts.push([warehouse ? '' : label, units && `(${units})`, `${money(total(group))}р`].filter(Boolean).join(' '));
+    }
+    if (expenses.length) {
+      const kinds = new Set(expenses.map(row => row.expenseClaim?.description?.trim() || row.work));
+      const kind = kinds.size === 1 && !kinds.has('Расходы') ? [...kinds][0] : '';
+      parts.push(`Расходы: ${kind ? kind + ' ' : ''}${money(total(expenses))}р`);
+    }
+    const name = entries[0].name.trim().split(/\s+/).slice(0, 2).join(' ');
+    paragraphs.push({ text: `${name}${warehouse ? '' : ':'} ${parts.join(', ')}` });
   }
 }
 
@@ -90,61 +95,39 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
     { style: 'title', text: 'Отчёт по выплатам' },
     { text: periodLabel },
   ];
-  const names = reportNames(report.rows);
-  const nameFor = (row: PayoutRow) => names.get(row.personKey) || row.name;
-  if (personName) paragraphs.push({ text: `Сотрудник: ${names.get(personKey) || personName}` });
+  if (personName) paragraphs.push({ text: `Сотрудник: ${personName}` });
   const forEmployee = (row: PayoutRow) => !personKey || row.personKey === personKey;
-  const visibleEntry = (row: PayoutRow) => forEmployee(row) && hasAmount(row.amount);
-  for (const { event, rows, metrics } of report.events) {
-    const entries = rows.filter(visibleEntry);
-    if (personKey && !entries.length) continue;
+  const visible = report.rows.filter(row => forEmployee(row) && hasAmount(row.amount));
+  const sites: PayoutRow[] = [];
+  for (const { event, rows } of report.events) {
+    const entries = rows.filter(row => !row.warehouse && forEmployee(row) && hasAmount(row.amount));
+    if (!entries.length) continue;
+    sites.push(...entries);
     paragraphs.push({ style: 'heading', text: [date(event.event_date), event.venue].filter(Boolean).join(' ') });
-    const works = new Map<string, Map<string, { time: string; amount: number; names: string[] }>>();
-    for (const row of entries.filter(row => !row.expense)) {
-      const label = workLabel(row);
-      const groups = works.get(label) ?? new Map();
-      const time = duration(row);
-      const key = JSON.stringify([row.days ?? null, Math.round((row.hours ?? 0) * 60), row.amount]);
-      const group = groups.get(key) ?? { time, amount: row.amount, names: [] };
-      group.names.push(nameFor(row));
-      groups.set(key, group);
-      works.set(label, groups);
-    }
-    if (works.size) paragraphs.push({ style: 'subheading', text: 'Выполненные работы' });
-    for (const [label, groups] of works) {
-      const details = [...groups.values()].map(({ names, time, amount }) =>
-        `${names.join(', ')} — ${[time, `по ${money(amount)}`].filter(Boolean).join(', ')}`);
-      paragraphs.push({ text: `${label}: ${details.join(' / ')}.` });
-    }
-    if (entries.length) paragraphs.push({ style: 'subheading', text: 'Начисления по сотрудникам' });
-    appendPeople(paragraphs, entries, nameFor);
-
-    const budget = sumClaimAmounts(metrics.map(metric => metric.budget));
-    const actual = sumClaimAmounts(metrics.map(metric => metric.cost));
-    const remaining = sumClaimAmounts([budget, -actual]);
-    const workSummary = amountLine([
-      ['По смете', budget], ['По факту', actual],
-      [remaining < 0 ? 'Перерасход' : 'Остаток', Math.abs(remaining)],
-    ]);
-    if (workSummary) paragraphs.push({ style: 'subheading', text: 'Итого по работам мероприятия' }, { text: workSummary });
+    appendPeople(paragraphs, entries);
   }
-  const standalone = report.rows.filter(row => !row.eventId && visibleEntry(row));
-  for (const group of [
-    { title: 'Работа на складе', rows: standalone.filter(row => row.warehouse) },
-    { title: 'Заявки без мероприятия', rows: standalone.filter(row => !row.warehouse) },
-  ]) {
-    if (!group.rows.length) continue;
-    paragraphs.push({ style: 'heading', text: group.title });
-    appendPeople(paragraphs, group.rows, nameFor);
+  const warehouse = groupRows(visible.filter(row => row.warehouse), row => row.workDate || row.date);
+  for (const day of [...warehouse.keys()].sort()) {
+    paragraphs.push({ style: 'heading', text: `${date(day)} Склад` });
+    appendPeople(paragraphs, warehouse.get(day)!, true);
+  }
+  const standalone = visible.filter(row => !row.eventId && !row.warehouse);
+  if (standalone.length) {
+    paragraphs.push({ style: 'heading', text: 'Заявки без мероприятия' });
+    appendPeople(paragraphs, standalone);
   }
   if (!paragraphs.some(paragraph => paragraph.style === 'heading')) paragraphs.push({ text: 'За выбранный период записей нет.' });
   const due = reportPaymentBalance(report.rows.filter(forEmployee), payouts).due;
   const dueSummary = amountLine([['Наличными', due.cash], ['На карту', due.card], ['Всего', due.total]]);
   if (dueSummary) paragraphs.push({ style: 'subheading', text: 'К выплате' }, { text: dueSummary });
+  if (sites.length) {
+    paragraphs.push({ style: 'heading', text: 'Итого по всем площадкам' });
+    appendPeople(paragraphs, sites);
+  }
   return paragraphs;
 }
 
-const xmlEscape = (text: string) => text.replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '')
+const xmlEscape = (text: string) => text.replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export function buildPaymentReportDocx(paragraphs: Paragraph[]): Uint8Array {

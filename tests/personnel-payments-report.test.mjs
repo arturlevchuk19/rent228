@@ -1,3 +1,4 @@
+import * as fflate from 'fflate';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -11,6 +12,7 @@ function load(path) {
   const source = readFileSync(path, 'utf8');
   const compiled = ts.transpile(source, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 });
   new Function('exports', 'require', compiled)(module, name => {
+    if (name === 'fflate') return fflate;
     if (['./personnel', './supabase'].includes(name)) return {};
     return load(resolve(dirname(path), name + '.ts'));
   });
@@ -179,3 +181,30 @@ assert.deepEqual(balances, {
   paid: { cash: 50, card: 20, total: 70 },
   due: { cash: 100, card: 100, total: 200 },
 });
+
+{
+  const { buildPaymentReportParagraphs, buildPaymentReportDocx } = load(resolve('src/lib/personnelPaymentsExport.ts'));
+  const entry = (work, hours, amount, extra = {}) => ({
+    name: 'Левчук Артур', personKey: 'a', eventId: 'one', payment: 'cash', work, hours, amount, ...extra,
+  });
+  const first = [
+    entry('Сборы', 1, 25), entry('Склад/Загрузка(монтаж)', 1, 25), entry('Монтаж', 2, 50),
+    entry('Разгрузка(монтаж)', 0.5, 12.5), entry('Демонтаж', 1, 25),
+    entry('Загрузка(демонтаж)', 1, 25), entry('Разгрузка/склад(демонтаж)', 0.5, 12.5),
+    entry('Сопровождение', 4, 300),
+    entry('Доставка', 0, 15, { id: 'claim:t:1', driver: true, kilometers: 50 }),
+    entry('Машина', 0, 35, { id: 'claim:t:1:vehicle', expense: true, kilometers: 50 }),
+    entry('Расходы', 0, 30, { expense: true, expenseClaim: { description: 'еда' } }),
+  ];
+  const second = [entry('Монтаж', 1, 25, { eventId: 'two' }),
+    entry('Такси', 0, 10, { eventId: 'two', expense: true })];
+  const events = [first, second].map((rows, i) => ({ rows, event: { event_date: '2026-03-01', venue: 'Зал ' + i } }));
+  const rows = [...first, ...second, entry('Склад', 4, 40, { eventId: null, warehouse: true, date: '2026-03-02' })];
+  const paragraphs = buildPaymentReportParagraphs({ rows, events }, 'Март', '');
+  const lines = paragraphs.map(p => p.text);
+  assert.equal(lines[3], 'Левчук Артур: м (4ч) 100р, д (3ч) 75р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: еда 30р');
+  assert.equal(lines[lines.indexOf('02.03.2026 Склад') + 1], 'Левчук Артур (4ч) 40р');
+  assert.equal(lines.at(-1), 'Левчук Артур: м (5ч) 125р, д (3ч) 75р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: 40р');
+  const xml = fflate.strFromU8(fflate.unzipSync(buildPaymentReportDocx(paragraphs))['word/document.xml']);
+  assert.ok(xml.includes(lines.at(-1)));
+}
