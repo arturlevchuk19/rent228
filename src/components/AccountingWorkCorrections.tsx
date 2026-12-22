@@ -61,7 +61,8 @@ function claimCalculation(line: ClaimLine) {
   return unitCalculation(duration, Number(line.rate ?? 0), 'ч', amount);
 }
 
-export function PersonalAccountingWork({ ready, driverRate, refresh, month, search, claims, events, onOpenClaim }: {
+export function PersonalAccountingWork({ children, ready, driverRate, refresh, month, search, claims, events, onOpenClaim }: {
+  children: React.ReactNode;
   ready: boolean; driverRate?: number; refresh: number; month: string; search: string; claims: EmployeeClaim[]; events: ClaimEvent[]; onOpenClaim: (claim: EmployeeClaim) => void;
 }) {
   const { user } = useAuth();
@@ -160,6 +161,7 @@ export function PersonalAccountingWork({ ready, driverRate, refresh, month, sear
         </div>
       </details>;
     })}
+    {children}
     {ready && !loading && !error && report.rows.length > 0 && <section className="rounded-xl border border-gray-700 bg-gray-900 p-3 text-sm">
       <h3 className="font-semibold">Итого за месяц</h3>
       <ul className="mt-2 space-y-1 tabular-nums text-gray-300">

@@ -139,10 +139,11 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
   <div hidden={tab !== 'events'}>{review
     ? <AccountingEventWork events={boot?.events ?? []} claims={rows}
       month={month} search={eventSearch} loading={loading} onMarkerChange={updateEventMarker} onPendingChange={onPendingChange} editable={manager} refreshSignal={refresh + (refreshSignal ?? 0)} onOpenClaim={claim => setEditor({claim})} />
-    : <><PersonalAccountingWork key={user?.id} ready={!loading && !error && !!boot} driverRate={boot?.settings.driver_rate} refresh={refresh} month={month} search={eventSearch} claims={rows} events={boot?.events ?? []} onOpenClaim={claim => setEditor({claim})} />
+    : <PersonalAccountingWork key={user?.id} ready={!loading && !error && !!boot} driverRate={boot?.settings.driver_rate} refresh={refresh} month={month} search={eventSearch} claims={rows} events={boot?.events ?? []} onOpenClaim={claim => setEditor({claim})}>
       <WarehouseWork claims={rows} month={month} loading={loading} onOpen={claim => setEditor({claim})} personal />
       <AccountingExpenseGroups claims={rows.filter(row => !row.event_id &&
-        accountingMonth(row.approved_at ?? row.submitted_at ?? row.created_at) === month)} onOpen={claim => setEditor({claim})} /></>}</div>
+        accountingMonth(row.approved_at ?? row.submitted_at ?? row.created_at) === month)} onOpen={claim => setEditor({claim})} />
+    </PersonalAccountingWork>}</div>
   {review && tab === 'warehouse' && <WarehouseWork claims={rows} month={month} loading={loading} onOpen={claim => setEditor({claim})} />}
   {tab !== 'events' && tab !== 'warehouse' && (!review || tab !== 'moderation') && <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
     <div className="relative min-w-0">
