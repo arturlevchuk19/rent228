@@ -103,8 +103,11 @@ function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], section: 'even
       parts.push([warehouse ? '' : label, units && `(${units})`, `${money(total(group))}р`].filter(Boolean).join(' '));
     }
     if (section === 'period') {
+      const deliveryTotal = total(groups.get('водитель') ?? []);
+      groups.delete('водитель');
       const workTotal = total([...groups.values()].flat());
       if (hasAmount(workTotal)) parts.push(`ИТОГО РАБОТЫ ${money(workTotal)}р`);
+      if (hasAmount(deliveryTotal)) parts.push(`ИТОГО ДОСТАВКА ${money(deliveryTotal)}р`);
     }
     if (hasAmount(total(expenses))) {
       const kinds = new Set(expenses.map(row => row.expenseClaim?.description?.trim() || row.work));

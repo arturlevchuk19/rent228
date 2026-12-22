@@ -204,7 +204,7 @@ assert.deepEqual(balances, {
   const lines = paragraphs.map(p => p.text);
   assert.equal(lines[3], 'Левчук Артур: м (4ч 30мин) 112,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: еда 30р');
   assert.equal(lines[lines.indexOf('02.03.2026 Склад') + 1], 'Левчук Артур (4ч) 40р');
-  assert.equal(lines.at(-1), 'Левчук Артур: м (5ч 30мин) 137,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, ИТОГО РАБОТЫ 550р, Расходы: 40р');
+  assert.equal(lines.at(-1), 'Левчук Артур: м (5ч 30мин) 137,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, ИТОГО РАБОТЫ 500р, ИТОГО ДОСТАВКА 50р, Расходы: 40р');
   const xml = fflate.strFromU8(fflate.unzipSync(buildPaymentReportDocx(paragraphs))['word/document.xml']);
   assert.ok(xml.includes(lines.at(-1)));
 
@@ -254,6 +254,11 @@ assert.deepEqual(balances, {
   const events = [{ event: { event_date: '2026-12-01' }, rows, metrics: [], revenue: 0 }];
   const lines = buildPaymentReportParagraphs({ rows, events }, 'Декабрь', '');
   assert.equal(lines.at(-1).text.replaceAll('\u00a0', ' '),
-    'Левчук Артур: м (87ч) 2 068,33р, д (34ч 30мин) 757,5р, водитель (950км) 275р, Дорога (4 дн. 30мин) 59,5р, Старший (30ч) 525р, Светорежиссёр (1ч) 160р, Техник (5ч 30мин) 210р, ИТОГО РАБОТЫ 4 055,33р, Расходы: 593,13р');
+    'Левчук Артур: м (87ч) 2 068,33р, д (34ч 30мин) 757,5р, водитель (950км) 275р, Дорога (4 дн. 30мин) 59,5р, Старший (30ч) 525р, Светорежиссёр (1ч) 160р, Техник (5ч 30мин) 210р, ИТОГО РАБОТЫ 3 780,33р, ИТОГО ДОСТАВКА 275р, Расходы: 593,13р');
   assert.ok(lines.every(line => !/Помощник|Коррекция|\/ 0р/.test(line.text)));
+  const driving = rows.filter(row => row.driver);
+  const driverOnly = buildPaymentReportParagraphs({
+    rows: driving, events: [{ ...events[0], rows: driving }],
+  }, 'Декабрь', '');
+  assert.equal(driverOnly.at(-1).text, 'Левчук Артур: водитель (950км) 275р, ИТОГО ДОСТАВКА 275р');
 }
