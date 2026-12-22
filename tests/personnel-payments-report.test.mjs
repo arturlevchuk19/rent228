@@ -141,7 +141,7 @@ const nonCashTransport = buildPersonnelReport({
 });
 assert.ok(nonCashTransport.rows.some(row => row.expense && row.amount > 0));
 assert.ok(nonCashTransport.rows.some(row => row.driver && row.amount > 0));
-assert.ok(nonCashTransport.rows.every(row => row.payment === (row.expense ? 'cash' : 'card')));
+assert.ok(nonCashTransport.rows.every(row => row.payment === 'cash'));
 
 const supportWorks = [
   { ...person, id: 'preparation', work_name: 'Сборы', hours: '2', starts_at: undefined, ends_at: undefined, rate: '15' },
@@ -149,7 +149,7 @@ const supportWorks = [
 ];
 const supportEvent = { ...installationEvent, details: { people: supportWorks } };
 const supportReport = buildPersonnelReport({ events: [supportEvent], claims: [] });
-assert.deepEqual(supportReport.events[0].metrics, [{ name: 'Монтаж/демонтаж', budget: 300, cost: 110 }]);
+assert.deepEqual(supportReport.events[0].metrics, [{ name: 'Монтаж/демонтаж', budget: 300, cost: 30 }]);
 assert.deepEqual(supportReport.rows.map(row => [row.work, row.amount]), [['Сборы', 30], ['Дорога', 80]]);
 
 const recordedVehicleEvent = { ...transportEvent, details: {
@@ -207,12 +207,12 @@ assert.deepEqual(balances, {
   const rows = [...first, ...second, ...separate];
   const noEvents = buildPaymentReportParagraphs({ rows: separate, events: [] }, 'Март', 'a');
   assert.equal(noEvents.at(-2).text, 'Итого за период');
-  assert.equal(noEvents.at(-1).text, 'Левчук Артур: Склад (4ч) 40р, Техник (2ч) 60р, ИТОГО РАБОТЫ 100р, Расходы: 15р');
+  assert.equal(noEvents.at(-1).text, 'Левчук Артур: сопр (6ч) 100р, ИТОГО РАБОТЫ 100р, Расходы: 15р');
   const paragraphs = buildPaymentReportParagraphs({ rows, events }, 'Март', '');
   const lines = paragraphs.map(p => p.text);
-  assert.equal(lines[3], 'Левчук Артур: м (4ч 30мин) 112,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: еда 30р');
+  assert.equal(lines[3], 'Левчук Артур: м (2ч) 50р, д (1ч) 25р, Загр/Разгр (4ч) 100р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: еда 30р');
   assert.equal(lines[lines.indexOf('02.03.2026 Склад') + 1], 'Левчук Артур (4ч) 40р');
-  assert.equal(lines.at(-1), 'Левчук Артур: м (5ч 30мин) 137,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, Склад (4ч) 40р, Техник (2ч) 60р, ИТОГО РАБОТЫ 600р, ИТОГО ДОСТАВКА 50р, Расходы: 55р');
+  assert.equal(lines.at(-1), 'Левчук Артур: м (3ч) 75р, д (1ч) 25р, Загр/Разгр (4ч) 100р, сопр (10ч) 400р, водитель (50км) 50р, ИТОГО РАБОТЫ 600р, ИТОГО ДОСТАВКА 50р, Расходы: 55р');
   const xml = fflate.strFromU8(fflate.unzipSync(buildPaymentReportDocx(paragraphs))['word/document.xml']);
   assert.ok(xml.includes(lines.at(-1)));
 
@@ -223,7 +223,7 @@ assert.deepEqual(balances, {
   const summary = buildPaymentReportParagraphs({
     events: [{ event: events[0].event, rows: tasks }], rows: tasks,
   }, 'Март', '');
-  const expected = 'Левчук Артур: м (2ч) 50р, д (1ч 30мин) 30р, Загрузка (1ч) 25р';
+  const expected = 'Левчук Артур: м (2ч) 50р, Загр/Разгр (2ч 30мин) 55р';
   assert.equal(summary[3].text, expected);
   assert.equal(summary.at(-1).text, expected + ', ИТОГО РАБОТЫ 105р');
 }
@@ -262,7 +262,7 @@ assert.deepEqual(balances, {
   const events = [{ event: { event_date: '2026-12-01' }, rows, metrics: [], revenue: 0 }];
   const lines = buildPaymentReportParagraphs({ rows, events }, 'Декабрь', '');
   assert.equal(lines.at(-1).text.replaceAll('\u00a0', ' '),
-    'Левчук Артур: м (87ч) 2 068,33р, д (34ч 30мин) 757,5р, водитель (950км) 275р, Дорога (4 дн. 30мин) 59,5р, Старший (30ч) 525р, Светорежиссёр (1ч) 160р, Техник (5ч 30мин) 210р, ИТОГО РАБОТЫ 3 780,33р, ИТОГО ДОСТАВКА 275р, Расходы: 593,13р');
+    'Левчук Артур: м (87ч) 2 068,33р, д (34ч 30мин) 757,5р, сопр (36ч 30мин) 895р, водитель (950км) 275р, ИТОГО РАБОТЫ 3 720,83р, ИТОГО ДОСТАВКА 275р, Расходы: 652,63р');
   assert.ok(lines.every(line => !/Помощник|Коррекция|\/ 0р/.test(line.text)));
   const driving = rows.filter(row => row.driver);
   const driverOnly = buildPaymentReportParagraphs({
@@ -299,3 +299,36 @@ ledger.moves.push({ kind:'refund',personnel_id:'a',period_date:'2026-01-02',cash
 assert.equal(employee('2026-01-09','2026-01-16').initial.total,0);
 ledger.moves.at(-1).void_at = '2026-01-03';
 assert.equal(employee('2026-02-01','2026-02-28').initial.total,-300.01);
+
+{
+  const otherBudget = { ...event.budgets[0], id: 'other', is_primary: false };
+  const mixed = {
+    ...transportEvent, budgets: [...event.budgets, otherBudget],
+    items: [...event.items, { ...deliveryEvent.items[0], id: 'passengers', budget_id: 'other' }],
+  };
+  for (const [budgetId, channel] of [['main', 'cash'], ['other', 'card']]) {
+    const selected = { ...mixed, details: { ...mixed.details, people_budget_id: budgetId } };
+    for (const claimList of [[], [paidTrip]]) {
+      const { rows } = buildPersonnelReport({ events: [selected], claims: claimList });
+      assert.ok(rows.some(row => row.driver));
+      assert.ok(rows.some(row => row.work === 'Машина'));
+      assert.ok(rows.every(row => row.payment === channel), budgetId);
+    }
+  }
+  const cashEvent = { ...transportEvent, budgets: payoutEvents[0].budgets };
+  assert.ok(buildPersonnelReport({ events: [cashEvent], claims: [] }).rows.every(row => row.payment === 'cash'));
+  const cargo = { ...event, details: { people: [], transport: [{
+    id: 'truck', vehicle: 'Грузовик', category: 'cargo',
+    journey: { work_name: 'Доставка оборудования', drivers: [{ id: 'driver', name: 'Водитель', kilometers: 100 }] },
+  }] } };
+  const extra = { ...claims[1], lines: [
+    { kind: 'warehouse', work_name: 'Склад', amount: 40 },
+    { kind: 'time', work_name: 'Дорога', amount: 60 },
+    { kind: 'allowance', work_name: 'Еда', amount: 25 },
+  ] };
+  const { rows } = buildPersonnelReport({ events: [cargo], claims: [extra] });
+  assert.equal(rows.find(row => row.driver).payment, 'card');
+  assert.deepEqual(reportPaymentTotals(rows), { card: 85, cash: 65, total: 150 });
+  assert.ok(rows.find(row => row.work === 'Дорога').expense);
+  assert.ok(roadReport.rows.every(row => row.expense && row.payment === 'card'));
+}

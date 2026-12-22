@@ -56,14 +56,16 @@ function paymentTotals(rows: PayoutRow[], budget?: number | null) {
   return parts.join('   ');
 }
 
-function category(row: PayoutRow) {
+function category(row: PayoutRow, period = false) {
   const work = accountingWorkLabel(row.work);
   const key = workNameKey(work);
   if (row.driver || (!row.expenseClaim && isDelivery(work))) return 'водитель';
-  if (row.expense) return 'Расходы';
-  if (row.warehouse) return 'Склад';
-  if (['сборы', 'монтаж', 'загрузка(монтаж)', 'разгрузка(монтаж)'].includes(key)) return 'м';
-  if (['демонтаж', 'загрузка(демонтаж)', 'разгрузка(демонтаж)', 'разгрузка', 'разбор на складе'].includes(key)) return 'д';
+  if (row.expense || key === 'дорога') return 'Расходы';
+  if (row.warehouse) return period ? 'сопр' : 'Склад';
+  if (key === 'монтаж') return 'м';
+  if (key === 'демонтаж') return 'д';
+  if (/^(сборы|загрузка|разгрузка)(\((де)?монтаж\))?$/.test(key) || key === 'разбор на складе') return 'Загр/Разгр';
+  if (period) return 'сопр';
   if (/^сопр(овождение)?\.?($|\s)/.test(key)) return 'сопр';
   return work;
 }
@@ -90,10 +92,10 @@ function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], section: 'even
   const warehouse = section === 'warehouse';
   const people = groupRows(rows, row => row.personKey || row.name);
   for (const entries of [...people.values()].sort((a, b) => a[0].name.localeCompare(b[0].name, 'ru'))) {
-    const groups = groupRows(entries, category);
+    const groups = groupRows(entries, row => category(row, section === 'period'));
     const expenses = groups.get('Расходы') ?? [];
     groups.delete('Расходы');
-    const order = ['м', 'д', 'сопр', 'водитель'];
+    const order = ['м', 'д', 'Загр/Разгр', 'сопр', 'водитель'];
     const labels = [...new Set([...order, ...groups.keys()])];
     const parts: string[] = [];
     for (const label of labels) {
