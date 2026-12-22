@@ -363,3 +363,15 @@ assert.deepEqual(reportPaymentBalance(december.rows, [{ channel: 'card', amount:
     'ИТОГО РАБОТЫ 300р', 'ИТОГО ДОСТАВКА 3р', 'Расходы: 25р',
   ]);
 }
+
+{
+  const { personalVenueReport } = load(resolve('src/lib/personalAccruals.ts'));
+  const { employeeSummaryParts } = load(resolve('src/lib/personnelPaymentsExport.ts'));
+  const outside = { ...claims[1], id: 'outside', event_id: null, approved_at: '2026-10-31T22:00:00Z' };
+  const report = personalVenueReport([
+    { id: 'event', name: 'Зал', eventDate: '2026-11-02', works: [], confirmed: [claims[1]] },
+  ], undefined, [outside, { ...outside, state: 'submitted' }, { ...outside, approved_at: '2026-12-01T10:00:00Z' }], '2026-11');
+  assert.equal(report.events[0].cost, 25);
+  assert.deepEqual(employeeSummaryParts(report.rows, 'period'), ['Расходы: 50р']);
+  assert.equal(personalVenueReport([], undefined, [outside], '2026-11').rows[0].amount, 25);
+}

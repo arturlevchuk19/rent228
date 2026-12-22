@@ -1,4 +1,5 @@
 import type { ProjectPerson, ProjectTransport, TransportDriver } from './eventProject';
+import { minskInput } from './employeeClaimMath';
 import type { EmployeeClaim } from './employeeClaims';
 import { buildPersonnelReport } from './personnelPaymentsReport';
 
@@ -11,7 +12,7 @@ export type Assignment = { event_id: string; event_date: string; event_name: str
 // Reassemble only the current employee's roles returned by accounting_my_accruals.
 export function personalVenueReport(venues: {
   id: string; name: string; eventDate: string; works: Assignment[]; confirmed: EmployeeClaim[];
-}[], driverRate?: number) {
+}[], driverRate?: number, standalone: EmployeeClaim[] = [], month?: string) {
   const events = venues.map(({ id, name, eventDate, works }) => {
     const people = works.flatMap(row => row.kind === 'person' ? [row.item] : []);
     const trips = new Map<string, ProjectTransport>();
@@ -34,5 +35,9 @@ export function personalVenueReport(venues: {
       details: { people, transport: [...trips.values()] } };
   });
   const claims = venues.flatMap(venue => venue.confirmed.map(claim => ({ ...claim, date: venue.eventDate })));
-  return buildPersonnelReport({ events, claims, driver_rate: driverRate });
+  const otherClaims = standalone.filter(claim => !claim.event_id && ['approved', 'paid'].includes(claim.state))
+    .map(claim => ({ ...claim, event_id: null, date: minskInput(claim.approved_at ?? claim.submitted_at ?? claim.created_at).slice(0, 10) }));
+  const report = buildPersonnelReport({ events, claims: [...claims, ...otherClaims], driver_rate: driverRate });
+  const rows = report.rows.filter(row => row.eventId || !month || row.date.startsWith(month + '-'));
+  return { ...report, rows };
 }

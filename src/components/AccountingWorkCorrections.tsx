@@ -105,14 +105,14 @@ export function PersonalAccountingWork({ ready, driverRate, refresh, month, sear
   }).sort((a, b) => b.eventDate.localeCompare(a.eventDate) || a.name.localeCompare(b.name, 'ru'));
   const visible = venues.filter(({ venue, name }) =>
     `${venue ?? ''} ${name}`.toLocaleLowerCase('ru-RU').includes(query));
-  const report = personalVenueReport(venues, driverRate);
+  const report = personalVenueReport(venues, driverRate, claims.filter(claim => user && claim.user_id === user.id && !claim.event_id), month);
   const amounts = new Map(report.events.map(entry => [entry.event.id, entry.cost]));
   const parts = employeeSummaryParts(report.rows.filter(row => row.amount !== 0), 'period');
   return <section className="space-y-2">
     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {notice && <p role="status" className="text-sm text-gray-300">{notice}</p>}
     {loading && !visible.length && <p role="status" className="text-sm text-gray-400">Загрузка начислений…</p>}
-    {!loading && !error && !visible.length && <p className="text-sm text-gray-400">За выбранный месяц начислений по этому запросу нет.</p>}
+    {!loading && !error && !visible.length && (query || !report.rows.length) && <p className="text-sm text-gray-400">За выбранный месяц начислений по этому запросу нет.</p>}
     {visible.map(({ id, works, confirmed, name, eventDate, venue }) => {
       const amount = amounts.get(id) ?? 0;
       const compare = accrualWorkComparator(accruals.layouts[id]);
@@ -160,13 +160,13 @@ export function PersonalAccountingWork({ ready, driverRate, refresh, month, sear
         </div>
       </details>;
     })}
-    {ready && !loading && !error && venues.length > 0 && <section className="rounded-xl border border-gray-700 bg-gray-900 p-3 text-sm">
-      <h3 className="font-semibold">Итого за все площадки</h3>
+    {ready && !loading && !error && report.rows.length > 0 && <section className="rounded-xl border border-gray-700 bg-gray-900 p-3 text-sm">
+      <h3 className="font-semibold">Итого за месяц</h3>
       <ul className="mt-2 space-y-1 tabular-nums text-gray-300">
         {parts.map(part => <li key={part}>{part}</li>)}
       </ul>
       <div className="mt-2 flex justify-between border-t border-gray-700 pt-2 font-semibold tabular-nums">
-        <span>Всего</span><span>{money(sumClaimAmounts([...amounts.values()]))} BYN</span>
+        <span>Всего</span><span>{money(sumClaimAmounts(report.rows.map(row => row.amount)))} BYN</span>
       </div>
     </section>}
     {editing && <ProposalForm assignment={editing} onClose={() => setEditing(undefined)} onSaved={() => {
