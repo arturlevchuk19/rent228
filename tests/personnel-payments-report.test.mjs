@@ -345,3 +345,21 @@ assert.deepEqual(reportPaymentBalance(december.rows, [{ channel: 'card', amount:
   paid: { cash: 0, card: 75, total: 75 },
   due: { cash: 325, card: 75, total: 400 },
 });
+
+{
+  const { personalVenueReport } = load(resolve('src/lib/personalAccruals.ts'));
+  const { employeeSummaryParts } = load(resolve('src/lib/personnelPaymentsExport.ts'));
+  const personal = personalVenueReport([
+    { id: event.id, name: 'Зал', eventDate: event.event_date,
+      works: [{ kind: 'person', item: person }], confirmed: claims },
+    { id: 'stage', name: 'Сцена', eventDate: event.event_date, confirmed: [],
+      works: [{ kind: 'person', item: { ...person, work_name: 'Демонтаж' } },
+        { kind: 'driver', target_id: 'van', item: { vehicle: 'Микроавтобус' },
+          part: { id: 'tech', name: 'Техник', kilometers: 12 } }] },
+  ]);
+  assert.deepEqual(personal.events.map(entry => entry.cost), [175, 153]);
+  assert.deepEqual(employeeSummaryParts(personal.rows, 'period'), [
+    'м 150р', 'д (5ч) 150р', 'водитель (12км) 3р',
+    'ИТОГО РАБОТЫ 300р', 'ИТОГО ДОСТАВКА 3р', 'Расходы: 25р',
+  ]);
+}

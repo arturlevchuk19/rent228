@@ -88,34 +88,40 @@ function quantity(label: string, rows: PayoutRow[]) {
     minutes % 60 && `${minutes % 60}мин`].filter(Boolean).join(' ');
 }
 
+export function employeeSummaryParts(entries: PayoutRow[], section: 'event' | 'warehouse' | 'other' | 'period') {
+  const warehouse = section === 'warehouse';
+  const groups = groupRows(entries, row => category(row, section === 'period'));
+  const expenses = groups.get('Расходы') ?? [];
+  groups.delete('Расходы');
+  const order = ['м', 'д', 'Загр/Разгр', 'сопр', 'водитель'];
+  const labels = [...new Set([...order, ...groups.keys()])];
+  const parts: string[] = [];
+  for (const label of labels) {
+    const group = groups.get(label);
+    if (!group || !hasAmount(total(group))) continue;
+    const units = quantity(label, group);
+    parts.push([warehouse ? '' : label, units && `(${units})`, `${money(total(group))}р`].filter(Boolean).join(' '));
+  }
+  if (section === 'period') {
+    const deliveryTotal = total(groups.get('водитель') ?? []);
+    groups.delete('водитель');
+    const workTotal = total([...groups.values()].flat());
+    if (hasAmount(workTotal)) parts.push(`ИТОГО РАБОТЫ ${money(workTotal)}р`);
+    if (hasAmount(deliveryTotal)) parts.push(`ИТОГО ДОСТАВКА ${money(deliveryTotal)}р`);
+  }
+  if (hasAmount(total(expenses))) {
+    const kinds = new Set(expenses.map(row => row.expenseClaim?.description?.trim() || row.work));
+    const kind = section !== 'period' && kinds.size === 1 && !kinds.has('Расходы') ? [...kinds][0] : '';
+    parts.push(`Расходы: ${kind ? kind + ' ' : ''}${money(total(expenses))}р`);
+  }
+  return parts;
+}
+
 function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], section: 'event' | 'warehouse' | 'other' | 'period') {
   const warehouse = section === 'warehouse';
   const people = groupRows(rows, row => row.personKey || row.name);
   for (const entries of [...people.values()].sort((a, b) => a[0].name.localeCompare(b[0].name, 'ru'))) {
-    const groups = groupRows(entries, row => category(row, section === 'period'));
-    const expenses = groups.get('Расходы') ?? [];
-    groups.delete('Расходы');
-    const order = ['м', 'д', 'Загр/Разгр', 'сопр', 'водитель'];
-    const labels = [...new Set([...order, ...groups.keys()])];
-    const parts: string[] = [];
-    for (const label of labels) {
-      const group = groups.get(label);
-      if (!group || !hasAmount(total(group))) continue;
-      const units = quantity(label, group);
-      parts.push([warehouse ? '' : label, units && `(${units})`, `${money(total(group))}р`].filter(Boolean).join(' '));
-    }
-    if (section === 'period') {
-      const deliveryTotal = total(groups.get('водитель') ?? []);
-      groups.delete('водитель');
-      const workTotal = total([...groups.values()].flat());
-      if (hasAmount(workTotal)) parts.push(`ИТОГО РАБОТЫ ${money(workTotal)}р`);
-      if (hasAmount(deliveryTotal)) parts.push(`ИТОГО ДОСТАВКА ${money(deliveryTotal)}р`);
-    }
-    if (hasAmount(total(expenses))) {
-      const kinds = new Set(expenses.map(row => row.expenseClaim?.description?.trim() || row.work));
-      const kind = section !== 'period' && kinds.size === 1 && !kinds.has('Расходы') ? [...kinds][0] : '';
-      parts.push(`Расходы: ${kind ? kind + ' ' : ''}${money(total(expenses))}р`);
-    }
+    const parts = employeeSummaryParts(entries, section);
     if (!parts.length) continue;
     const totals = section === 'period' ? '' : paymentTotals(entries);
     const name = entries[0].name.trim().split(/\s+/).slice(0, 2).join(' ');

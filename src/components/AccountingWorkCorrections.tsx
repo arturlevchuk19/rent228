@@ -1,8 +1,9 @@
+import { personalVenueReport, type Assignment } from '../lib/personalAccruals';
+import { employeeSummaryParts } from '../lib/personnelPaymentsExport';
 import { accountingWorkLabel } from '../lib/installationWork';
 import { useEffect, useState } from 'react';
 import { ChevronDown, Pencil } from 'lucide-react';
 import { accrualWorkComparator, type AccountingAccrualWorkLayout, driverMileagePayout, driverMileageRate, passengerMileageRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, vehiclePayout } from '../lib/eventPeople';
-import type { ProjectPerson, ProjectTransport, TransportDriver } from '../lib/eventProject';
 import { getErrorMessage } from '../lib/errors';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/authContext';
@@ -14,11 +15,6 @@ import { PeoplePicker } from './PeoplePicker';
 const input = 'block min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-base text-gray-100';
 const button = 'min-h-11 rounded-lg border border-gray-700 px-3 py-2 text-sm text-accent-300 hover:bg-gray-800 disabled:opacity-50';
 const money = (amount: number) => amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-type Assignment = { event_id: string; event_date: string; event_name: string; work_name: string; target_id: string } & (
-  { kind: 'person'; item: ProjectPerson; part: ProjectPerson } |
-  { kind: 'driver'; item: { vehicle: string }; part: TransportDriver } |
-  { kind: 'owner'; item: ProjectTransport; part: { id: string; name: string } }
-);
 type Correction = {
   id: string; employee_name: string; event_name: string; work_name: string; review_note: string;
   state: 'submitted' | 'approved' | 'rejected'; created_at: string; archived_at: string | null;
@@ -65,9 +61,10 @@ function claimCalculation(line: ClaimLine) {
   return unitCalculation(duration, Number(line.rate ?? 0), 'ч', amount);
 }
 
-export function PersonalAccountingWork({ refresh, month, search, claims, events, onOpenClaim }: {
-  refresh: number; month: string; search: string; claims: EmployeeClaim[]; events: ClaimEvent[]; onOpenClaim: (claim: EmployeeClaim) => void;
+export function PersonalAccountingWork({ ready, driverRate, refresh, month, search, claims, events, onOpenClaim }: {
+  ready: boolean; driverRate?: number; refresh: number; month: string; search: string; claims: EmployeeClaim[]; events: ClaimEvent[]; onOpenClaim: (claim: EmployeeClaim) => void;
 }) {
+  const { user } = useAuth();
   const [accruals, setAccruals] = useState<{ assignments: Assignment[]; layouts: Record<string, AccountingAccrualWorkLayout> }>({ assignments: [], layouts: {} });
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Assignment>();
@@ -93,27 +90,31 @@ export function PersonalAccountingWork({ refresh, month, search, claims, events,
   };
   for (const row of accruals.assignments) groupFor(row.event_id).works.push(row);
   for (const claim of claims) {
-    if (claim.event_id && ['approved', 'paid'].includes(claim.state)) groupFor(claim.event_id).confirmed.push(claim);
+    if (user && claim.user_id === user.id && claim.event_id && ['approved', 'paid'].includes(claim.state)) groupFor(claim.event_id).confirmed.push(claim);
   }
   const eventsById = new Map(events.map(event => [event.id, event]));
   const query = search.trim().toLocaleLowerCase('ru-RU');
-  const visible = [...groups].flatMap(([id, { works, confirmed }]) => {
+  const venues = [...groups].flatMap(([id, { works, confirmed }]) => {
     const event = eventsById.get(id);
     const name = event?.name ?? works[0]?.event_name ?? confirmed[0]?.event_name ?? '';
     const eventDate = event?.event_date ?? works[0]?.event_date ?? '';
     const venue = event?.venue?.trim();
-    return eventOverlapsMonth(eventDate, event?.event_end_date, month) &&
-      `${venue ?? ''} ${name}`.toLocaleLowerCase('ru-RU').includes(query)
+    return eventOverlapsMonth(eventDate, event?.event_end_date, month)
       ? [{ id, works, confirmed, name, eventDate, venue }]
       : [];
   }).sort((a, b) => b.eventDate.localeCompare(a.eventDate) || a.name.localeCompare(b.name, 'ru'));
+  const visible = venues.filter(({ venue, name }) =>
+    `${venue ?? ''} ${name}`.toLocaleLowerCase('ru-RU').includes(query));
+  const report = personalVenueReport(venues, driverRate);
+  const amounts = new Map(report.events.map(entry => [entry.event.id, entry.cost]));
+  const parts = employeeSummaryParts(report.rows.filter(row => row.amount !== 0), 'period');
   return <section className="space-y-2">
     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {notice && <p role="status" className="text-sm text-gray-300">{notice}</p>}
     {loading && !visible.length && <p role="status" className="text-sm text-gray-400">Загрузка начислений…</p>}
     {!loading && !error && !visible.length && <p className="text-sm text-gray-400">За выбранный месяц начислений по этому запросу нет.</p>}
     {visible.map(({ id, works, confirmed, name, eventDate, venue }) => {
-      const amount = sumClaimAmounts([...works.map(amountFor), ...confirmed.map(row => row.work_amount)]);
+      const amount = amounts.get(id) ?? 0;
       const compare = accrualWorkComparator(accruals.layouts[id]);
       const ownDriverTrips = new Set(works.filter(row => row.kind === 'driver').map(row => row.target_id));
       const rows = [
@@ -159,6 +160,15 @@ export function PersonalAccountingWork({ refresh, month, search, claims, events,
         </div>
       </details>;
     })}
+    {ready && !loading && !error && venues.length > 0 && <section className="rounded-xl border border-gray-700 bg-gray-900 p-3 text-sm">
+      <h3 className="font-semibold">Итого за все площадки</h3>
+      <ul className="mt-2 space-y-1 tabular-nums text-gray-300">
+        {parts.map(part => <li key={part}>{part}</li>)}
+      </ul>
+      <div className="mt-2 flex justify-between border-t border-gray-700 pt-2 font-semibold tabular-nums">
+        <span>Всего</span><span>{money(sumClaimAmounts([...amounts.values()]))} BYN</span>
+      </div>
+    </section>}
     {editing && <ProposalForm assignment={editing} onClose={() => setEditing(undefined)} onSaved={() => {
       setEditing(undefined); setNotice('Правка отправлена. Её статус появится во вкладке «Модерация».');
     }} />}
