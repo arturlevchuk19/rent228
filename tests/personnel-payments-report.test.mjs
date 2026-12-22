@@ -199,12 +199,20 @@ assert.deepEqual(balances, {
   const second = [entry('Монтаж', 1, 25, { eventId: 'two' }),
     entry('Такси', 0, 10, { eventId: 'two', expense: true })];
   const events = [first, second].map((rows, i) => ({ rows, event: { event_date: '2026-03-01', venue: 'Зал ' + i } }));
-  const rows = [...first, ...second, entry('Склад', 4, 40, { eventId: null, warehouse: true, date: '2026-03-02' })];
+  const separate = [
+    entry('Склад', 4, 40, { eventId: null, warehouse: true, date: '2026-03-02' }),
+    entry('Техник', 2, 60, { eventId: null }),
+    entry('Еда', 0, 15, { eventId: null, expense: true }),
+  ];
+  const rows = [...first, ...second, ...separate];
+  const noEvents = buildPaymentReportParagraphs({ rows: separate, events: [] }, 'Март', 'a');
+  assert.equal(noEvents.at(-2).text, 'Итого за период');
+  assert.equal(noEvents.at(-1).text, 'Левчук Артур: Склад (4ч) 40р, Техник (2ч) 60р, ИТОГО РАБОТЫ 100р, Расходы: 15р');
   const paragraphs = buildPaymentReportParagraphs({ rows, events }, 'Март', '');
   const lines = paragraphs.map(p => p.text);
   assert.equal(lines[3], 'Левчук Артур: м (4ч 30мин) 112,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: еда 30р');
   assert.equal(lines[lines.indexOf('02.03.2026 Склад') + 1], 'Левчук Артур (4ч) 40р');
-  assert.equal(lines.at(-1), 'Левчук Артур: м (5ч 30мин) 137,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, ИТОГО РАБОТЫ 500р, ИТОГО ДОСТАВКА 50р, Расходы: 40р');
+  assert.equal(lines.at(-1), 'Левчук Артур: м (5ч 30мин) 137,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, Склад (4ч) 40р, Техник (2ч) 60р, ИТОГО РАБОТЫ 600р, ИТОГО ДОСТАВКА 50р, Расходы: 55р');
   const xml = fflate.strFromU8(fflate.unzipSync(buildPaymentReportDocx(paragraphs))['word/document.xml']);
   assert.ok(xml.includes(lines.at(-1)));
 

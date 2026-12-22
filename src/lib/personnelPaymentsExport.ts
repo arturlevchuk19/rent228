@@ -130,11 +130,9 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
   if (personName) paragraphs.push({ text: `Сотрудник: ${personName}` });
   const forEmployee = (row: PayoutRow) => !personKey || row.personKey === personKey;
   const visible = report.rows.filter(row => forEmployee(row) && hasAmount(row.amount));
-  const sites: PayoutRow[] = [];
   for (const { event, rows, metrics, revenue } of report.events) {
     const entries = rows.filter(row => !row.warehouse && forEmployee(row) && hasAmount(row.amount));
     if (!entries.length) continue;
-    sites.push(...entries);
     paragraphs.push({ style: 'heading', text: [date(event.event_date), event.venue].filter(Boolean).join(' ') });
     appendPeople(paragraphs, entries, 'event');
     const budget = revenue == null ? null : sumClaimAmounts(metrics
@@ -159,9 +157,9 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
   const due = balance ?? reportPaymentBalance(report.rows.filter(forEmployee), payouts).due;
   const dueSummary = amountLine([['Наличными', due.cash], ['На карту', due.card], ['Всего', due.total]]);
   if (dueSummary) paragraphs.push({ style: 'subheading', text: 'К выплате' }, { text: dueSummary });
-  if (sites.length) {
-    paragraphs.push({ style: 'heading', text: 'Итого по всем площадкам' });
-    appendPeople(paragraphs, sites, 'period');
+  if (visible.length) {
+    paragraphs.push({ style: 'heading', text: 'Итого за период' });
+    appendPeople(paragraphs, visible, 'period');
   }
   return paragraphs;
 }
