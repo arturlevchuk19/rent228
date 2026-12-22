@@ -22,8 +22,7 @@ import { generateContractDocx } from '../lib/contractGenerator';
 import { calcGrandTotals } from '../lib/budgetPricing';
 import { getLocationsForEvent } from '../lib/locations';
 import { getCategoriesForEvent, getCategories } from '../lib/categories';
-import { getActiveUsers } from '../lib/auth';
-import { type User } from '../lib/supabase';
+import { getSiteManagerOptions, type SiteManagerOption } from '../lib/auth';
 import {
   createEvent,
   deleteEvent,
@@ -157,7 +156,7 @@ export function EventForm({ event, onClose, onSave, onSpecificationOpen, present
   const [endDateParts, setEndDateParts] = useState<DateParts>(parseEventDate(event?.event_end_date || ''));
   const [clients, setClients] = useState<Client[]>([]);
   const [venues, setVenues] = useState<Venue[]>([]);
-  const [users, setUsers] = useState<User[]>([]);
+  const [users, setUsers] = useState<SiteManagerOption[]>([]);
   const [eventTypes, setEventTypes] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -221,7 +220,7 @@ export function EventForm({ event, onClose, onSave, onSpecificationOpen, present
         getClients(),
         getVenues(),
         getEventTypes(),
-        getActiveUsers()
+        getSiteManagerOptions()
       ]);
       setClients(clientsData);
       setVenues(venuesData);
@@ -545,7 +544,7 @@ export function EventForm({ event, onClose, onSave, onSpecificationOpen, present
             </div>
           </div>
           <EventInlineField label="Заказчик мероприятия" icon={Building2} value={formData.client_id} placeholder="Заказчик не выбран" options={clients.map(client => ({ value: client.id, label: client.organization || client.full_name }))} disabled={!canAccess(user, 'events', 2)} onChange={value => setFormData({ ...formData, client_id: value })} />
-          <EventInlineField label="Старший на площадке" icon={UserRoundCheck} value={formData.site_manager_id} placeholder="Старший на площадке не назначен" options={users.map(item => ({ value: item.id, label: item.full_name || item.email }))} disabled={!canAccess(user, 'events', 2)} onChange={value => setFormData({ ...formData, site_manager_id: value })} />
+          <EventInlineField label="Старший на площадке" icon={UserRoundCheck} value={formData.site_manager_id} placeholder="Старший на площадке не назначен" options={users.map(item => ({ value: item.id, label: item.label }))} disabled={!canAccess(user, 'events', 2)} onChange={value => setFormData({ ...formData, site_manager_id: value })} />
           <EventInlineField label="Площадка мероприятия" icon={MapPin} value={formData.venue_id} placeholder="Площадка не выбрана" options={venues.map(venue => ({ value: venue.id, label: venue.name }))} disabled={!canAccess(user, 'events', 2)} onChange={value => setFormData({ ...formData, venue_id: value })} />
         </div>
         <div aria-label="Прогресс проекта" className="flex flex-wrap gap-x-4 gap-y-2 pt-1 text-xs text-gray-300">
@@ -754,7 +753,7 @@ export function EventForm({ event, onClose, onSave, onSpecificationOpen, present
                 >
                   <option value="">Не назначен</option>
                   {users.map(item => (
-                    <option key={item.id} value={item.id}>{item.full_name || item.email}</option>
+                    <option key={item.id} value={item.id}>{item.label}</option>
                   ))}
                 </select>
               </div>
