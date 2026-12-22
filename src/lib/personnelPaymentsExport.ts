@@ -6,7 +6,8 @@ import { reportPaymentBalance, type buildPersonnelReport, type PayoutRow, type P
 
 interface Paragraph {
   text: string;
-  style?: 'title' | 'heading' | 'subheading';
+  keepNext?: boolean;
+  style?: 'title' | 'heading' | 'subheading' | 'total';
 }
 
 type Report = ReturnType<typeof buildPersonnelReport>;
@@ -35,10 +36,28 @@ function groupRows(rows: PayoutRow[], keyFor: (row: PayoutRow) => string) {
   return groups;
 }
 
+function isDelivery(work: string) {
+  return Boolean(deliveryCategory(work)) || /^(доставка|машина|водитель)(?:\s|$)/i.test(work.trim());
+}
+
+function paymentTotals(rows: PayoutRow[], budget?: number | null) {
+  const groups = groupRows(rows, row => {
+    const label = category(row);
+    return label === 'водитель' || label === 'Расходы' ? label : 'работы';
+  });
+  const rubles = (key: string) => `${money(total(groups.get(key) ?? []))}р`;
+  const comparison = budget === undefined ? '' : ` / ${budget === null ? 'нет сметы' : money(budget) + 'р'}`;
+  return [
+    `Итого работы: ${rubles('работы')}${comparison}`,
+    `Итого доставка: ${rubles('водитель')}`,
+    `Итого расходы: ${rubles('Расходы')}`,
+  ].join('   ');
+}
+
 function category(row: PayoutRow) {
   const work = accountingWorkLabel(row.work);
   const key = workNameKey(work);
-  if (row.driver || (!row.expenseClaim && (key === 'машина' || deliveryCategory(work)))) return 'водитель';
+  if (row.driver || (!row.expenseClaim && isDelivery(work))) return 'водитель';
   if (row.expense) return 'Расходы';
   if (row.warehouse) return 'Склад';
   if (['сборы', 'монтаж', 'загрузка(монтаж)', 'разгрузка(монтаж)'].includes(key)) return 'м';
@@ -65,7 +84,8 @@ function quantity(label: string, rows: PayoutRow[]) {
     minutes % 60 && `${minutes % 60}мин`].filter(Boolean).join(' ');
 }
 
-function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], warehouse = false) {
+function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], section: 'event' | 'warehouse' | 'other' | 'period') {
+  const warehouse = section === 'warehouse';
   const people = groupRows(rows, row => row.personKey || row.name);
   for (const entries of [...people.values()].sort((a, b) => a[0].name.localeCompare(b[0].name, 'ru'))) {
     const groups = groupRows(entries, category);
@@ -86,7 +106,8 @@ function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], warehouse = fa
       parts.push(`Расходы: ${kind ? kind + ' ' : ''}${money(total(expenses))}р`);
     }
     const name = entries[0].name.trim().split(/\s+/).slice(0, 2).join(' ');
-    paragraphs.push({ text: `${name}${warehouse ? '' : ':'} ${parts.join(', ')}` });
+    paragraphs.push({ keepNext: section !== 'period', text: `${name}${warehouse ? '' : ':'} ${parts.join(', ')}` });
+    if (section !== 'period') paragraphs.push({ text: paymentTotals(entries) });
   }
 }
 
@@ -99,22 +120,28 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
   const forEmployee = (row: PayoutRow) => !personKey || row.personKey === personKey;
   const visible = report.rows.filter(row => forEmployee(row) && hasAmount(row.amount));
   const sites: PayoutRow[] = [];
-  for (const { event, rows } of report.events) {
+  for (const { event, rows, metrics, revenue } of report.events) {
     const entries = rows.filter(row => !row.warehouse && forEmployee(row) && hasAmount(row.amount));
     if (!entries.length) continue;
     sites.push(...entries);
     paragraphs.push({ style: 'heading', text: [date(event.event_date), event.venue].filter(Boolean).join(' ') });
-    appendPeople(paragraphs, entries);
+    appendPeople(paragraphs, entries, 'event');
+    const budget = revenue == null ? null : sumClaimAmounts(metrics
+      .filter(metric => !isDelivery(metric.name)).map(metric => metric.budget));
+    paragraphs.push(
+      { style: 'subheading', text: 'Итого по мероприятию · работы по факту / по смете (нал.)' },
+      { style: 'total', text: paymentTotals(rows.filter(row => !row.warehouse), budget) },
+    );
   }
   const warehouse = groupRows(visible.filter(row => row.warehouse), row => row.workDate || row.date);
   for (const day of [...warehouse.keys()].sort()) {
     paragraphs.push({ style: 'heading', text: `${date(day)} Склад` });
-    appendPeople(paragraphs, warehouse.get(day)!, true);
+    appendPeople(paragraphs, warehouse.get(day)!, 'warehouse');
   }
   const standalone = visible.filter(row => !row.eventId && !row.warehouse);
   if (standalone.length) {
     paragraphs.push({ style: 'heading', text: 'Заявки без мероприятия' });
-    appendPeople(paragraphs, standalone);
+    appendPeople(paragraphs, standalone, 'other');
   }
   if (!paragraphs.some(paragraph => paragraph.style === 'heading')) paragraphs.push({ text: 'За выбранный период записей нет.' });
   const due = reportPaymentBalance(report.rows.filter(forEmployee), payouts).due;
@@ -122,7 +149,7 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
   if (dueSummary) paragraphs.push({ style: 'subheading', text: 'К выплате' }, { text: dueSummary });
   if (sites.length) {
     paragraphs.push({ style: 'heading', text: 'Итого по всем площадкам' });
-    appendPeople(paragraphs, sites);
+    appendPeople(paragraphs, sites, 'period');
   }
   return paragraphs;
 }
@@ -131,9 +158,9 @@ const xmlEscape = (text: string) => text.replace(/[^\t\n\r\u0020-\ud7ff\ue000-\u
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export function buildPaymentReportDocx(paragraphs: Paragraph[]): Uint8Array {
-  const sizes = { title: 36, heading: 28, subheading: 23 };
-  const body = paragraphs.map(({ style, text }) =>
-    `<w:p><w:pPr>${style ? '<w:keepNext/>' : ''}<w:spacing w:before="${style ? 160 : 0}" w:after="100"/></w:pPr><w:r><w:rPr>${style ? '<w:b/>' : ''}<w:sz w:val="${style ? sizes[style] : 22}"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>`).join('');
+  const sizes = { title: 36, heading: 28, subheading: 23, total: 22 };
+  const body = paragraphs.map(({ style, text, keepNext }) =>
+    `<w:p><w:pPr>${keepNext || (style && style !== 'total') ? '<w:keepNext/>' : ''}<w:spacing w:before="${style ? 160 : 0}" w:after="100"/></w:pPr><w:r><w:rPr>${style ? '<w:b/>' : ''}<w:sz w:val="${style ? sizes[style] : 22}"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>`).join('');
   return zipSync({
     '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
     '_rels/.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),

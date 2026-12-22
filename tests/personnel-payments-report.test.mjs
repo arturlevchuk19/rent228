@@ -219,3 +219,21 @@ assert.deepEqual(balances, {
   assert.equal(summary[3].text, expected);
   assert.equal(summary.at(-1).text, expected);
 }
+
+{
+  const { buildPaymentReportParagraphs } = load(resolve('src/lib/personnelPaymentsExport.ts'));
+  const roles = ['Оператор экрана', 'Техник', 'Светорежиссёр'];
+  const estimate = ['Монтаж', 'Демонтаж', ...roles, 'Доставка оборудования', 'Доставка тех. персонала'];
+  const withEstimate = {
+    ...deliveryEvent,
+    items: estimate.map((name, i) => ({ ...event.items[0], id: String(i), work_item: { name } })),
+  };
+  const crew = { ...claims[0], lines: roles.map(work_name => ({ kind: 'time', work_name, amount: 40 })) };
+  const trip = { ...paidTrip, personnel_id: 'driver', employee_name: 'Водитель' };
+  const result = buildPersonnelReport({ events: [withEstimate], claims: [crew, trip, claims[1]] });
+  const lines = buildPaymentReportParagraphs(result, 'Ноябрь', '').map(p => p.text);
+  assert.ok(lines.includes('Итого работы: 120р   Итого доставка: 0р   Итого расходы: 25р'));
+  assert.ok(lines.includes('Итого работы: 0р   Итого доставка: 7р   Итого расходы: 0р'));
+  assert.ok(lines.includes('Итого работы: 120р / 1 500р   Итого доставка: 7р   Итого расходы: 25р'));
+  assert.equal(lines.filter(line => line.startsWith('Итого работы')).length, 3);
+}
