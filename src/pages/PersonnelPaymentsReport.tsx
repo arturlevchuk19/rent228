@@ -1,8 +1,10 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Download, Maximize, Pencil, X } from 'lucide-react';
 import { Calendar } from './Calendar';
-import { PersonnelReportBalances, PersonnelReportPayouts, type ReportPayoutData } from '../components/PersonnelReportPayouts';
+import { balances, ledgerLines, totalDue, type LedgerData } from '../lib/personnelLedger';
+import { PersonnelLedger } from '../components/PersonnelLedger';
+import { PersonnelReportPayouts } from '../components/PersonnelReportPayouts';
 import { PeoplePicker } from '../components/PeoplePicker';
 import { PersonnelPaymentsHistory } from '../components/PersonnelPaymentsHistory';
 import { useAuth } from '../contexts/authContext';
@@ -30,13 +32,15 @@ const control = 'min-h-11 rounded-lg border border-gray-700 bg-gray-900 px-3 tex
 
 export default function PersonnelPaymentsReport() {
   const { user } = useAuth();
-  const canEdit = canAccess(user, 'personnel-report', 2) && canAccess(user, 'payments', 2);
+  const permitted = canAccess(user, 'personnel-report', 2) && canAccess(user, 'payments', 2);
   const [month, setMonth] = useState(() => minskToday().slice(0, 7));
   const [week, setWeek] = useState<number | null>(null);
-  const [tab, setTab] = useState<'payouts' | 'balance' | 'report'>('report');
-  const [payoutData, setPayoutData] = useState<ReportPayoutData>();
+  const [tab, setTab] = useState<'payouts' | 'balance' | 'moves' | 'history' | 'report'>('report');
+  const [payoutData, setPayoutData] = useState<LedgerData>();
   const [data, setData] = useState<PersonnelReportData>();
   const [error, setError] = useState('');
+  const closed = !!payoutData?.closed && payoutData.closed.slice(0,7) >= month;
+  const canEdit = permitted && !closed;
   const [reload, setReload] = useState(0);
   const [person, setPerson] = useState('');
   const [editing, setEditing] = useState<{ row: PayoutRow; value: string }>();
@@ -120,15 +124,13 @@ export default function PersonnelPaymentsReport() {
     setSaveError('');
     setPerson('');
     const args = { p_month: month + '-01' };
-    void Promise.all([
-      supabase.rpc('personnel_payments_report', args),
-      supabase.rpc('personnel_report_payouts_for_month', args),
-    ]).then(([reportResult, payoutResult]) => {
+    void supabase.rpc('personnel_ledger', args).then(result => {
       if (!current) return;
-      if (reportResult.error || payoutResult.error) setError(getErrorMessage(reportResult.error || payoutResult.error));
+      if (result.error) setError(getErrorMessage(result.error));
       else {
-        setData(reportResult.data as PersonnelReportData);
-        setPayoutData(payoutResult.data as ReportPayoutData);
+        const ledger = result.data as LedgerData;
+        setData(ledger.reports[month] ?? { claims: [], events: [] });
+        setPayoutData(ledger);
       }
     });
     return () => { current = false; };
@@ -142,7 +144,10 @@ export default function PersonnelPaymentsReport() {
 
   const periodStart = `${month}-${String(selectedWeek?.start ?? 1).padStart(2, '0')}`;
   const periodEnd = `${month}-${String(selectedWeek?.end ?? weeks[weeks.length - 1]?.end ?? 31).padStart(2, '0')}`;
-  const periodPayouts = (payoutData?.payouts ?? []).filter(row => row.date >= periodStart && row.date <= periodEnd);
+  const lines = useMemo(() => data && payoutData ? ledgerLines(payoutData, data, month) : [], [data,payoutData,month]);
+  const allAccounts = useMemo(() => balances(lines,periodStart,periodEnd,payoutData?.personnel ?? []), [lines,periodStart,periodEnd,payoutData]);
+  const accounts = allAccounts.filter(b => b.initial.cash || b.initial.card || b.history.some(l => l.date >= periodStart));
+  const periodPayouts = (payoutData?.payouts ?? []).filter(row => !row.void_at && row.date >= periodStart && row.date <= periodEnd);
   const reportPayouts = periodPayouts.filter(row => !person || row.personnel_id === person);
 
   const download = async (format: PaymentsExportFormat) => {
@@ -158,7 +163,7 @@ export default function PersonnelPaymentsReport() {
         ], periodLabel, people.get(person));
       } else {
         const { downloadPersonnelPaymentsWord } = await import('../lib/personnelPaymentsExport');
-        downloadPersonnelPaymentsWord(report, periodLabel, person, people.get(person), reportPayouts);
+        downloadPersonnelPaymentsWord(report, periodLabel, person, people.get(person), reportPayouts, amountDue);
       }
       setExportOpen(false);
     } catch (caught) {
@@ -171,13 +176,17 @@ export default function PersonnelPaymentsReport() {
   const payoutRows = report?.rows ?? [];
   const people = new Map(payoutRows.filter(row => row.personKey).map(row => [row.personKey, row.name]));
   const rows = payoutRows.filter(row => !person || row.personKey === person);
-  const amountDue = reportPaymentBalance(rows, reportPayouts).due;
+  const amountDue = totalDue(accounts, person);
   const byPerson = new Map<string, PayoutRow[]>();
   for (const row of rows) {
     const key = row.personKey || row.name;
     const entries = byPerson.get(key) ?? [];
     entries.push(row);
     byPerson.set(key, entries);
+  }
+  for (const account of accounts) {
+    people.set(account.id, account.name);
+    if ((!person || person === account.id) && !byPerson.has(account.id)) byPerson.set(account.id, []);
   }
   for (const payout of reportPayouts) {
     if (!byPerson.has(payout.personnel_id)) byPerson.set(payout.personnel_id, []);
@@ -224,7 +233,8 @@ export default function PersonnelPaymentsReport() {
     'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#ffe599]'];
   const sum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.amount));
   const summary = (entries: PayoutRow[], personKey?: string) => {
-    const { accrued, paid, due } = reportPaymentBalance(entries, reportPayouts.filter(row => !personKey || row.personnel_id === personKey));
+    const due = totalDue(accounts, personKey || person);
+    const { accrued, paid } = reportPaymentBalance(entries, reportPayouts.filter(row => !personKey || row.personnel_id === personKey));
     return [
       sum(entries.filter(isOtherExpense)),
       sum(entries.filter(row => row.expense)),
@@ -429,10 +439,11 @@ export default function PersonnelPaymentsReport() {
         </select>
       </label>} />
     <nav aria-label="Разделы отчёта по выплатам" className="flex flex-wrap gap-2">
-      {([['payouts', 'Выплаты'], ['balance', 'Остаток'], ['report', 'Отчёт']] as const).map(([key, label]) =>
+      {([['report', 'Начисления'], ['payouts', 'Выплаты'], ['moves', 'Переносы и корректировки'], ['balance', 'Остатки'], ['history', 'История операций']] as const).map(([key, label]) =>
         <button key={key} type="button" aria-pressed={tab === key} className={`${control} ${tab === key ? '!border-accent-500 text-accent-300' : ''}`}
           onClick={() => setTab(key)}>{label}</button>)}
     </nav>
+    {closed && <p className="text-sm text-amber-300">Период закрыт. Корректировки доступны в открытом месяце.</p>}
     {tab === 'report' && <div className="flex flex-wrap items-end gap-3">
       <label className="grid gap-1 text-xs font-medium text-gray-400">Сотрудник
         <select value={person} disabled={saving} onChange={event => { setPerson(event.target.value); setEditing(undefined); }} className={control}>
@@ -494,9 +505,17 @@ export default function PersonnelPaymentsReport() {
     </PeoplePicker>}
     {error ? <p role="alert" className="rounded-lg border border-red-800 bg-gray-900 px-3 py-2 text-sm text-red-300">{error}</p> :
       !report || !payoutData ? <p role="status" className="text-sm text-gray-400">Загрузка отчёта…</p> :
-      tab === 'payouts' ? <PersonnelReportPayouts key={periodStart + periodEnd + reload} data={{ ...payoutData, payouts: periodPayouts }}
-        start={periodStart} end={periodEnd} canEdit={canEdit} onChanged={() => setReload(value => value + 1)} /> :
-      tab === 'balance' ? <PersonnelReportBalances rows={payoutRows} data={{ ...payoutData, payouts: periodPayouts }} /> : <>
+      tab === 'payouts' ? <PersonnelReportPayouts accounts={accounts} key={periodStart + periodEnd + reload} data={{ ...payoutData, payouts: periodPayouts }}
+        start={periodStart} end={periodEnd} canEdit={canEdit} onChanged={targetMonth => {
+          if (targetMonth) {
+            setMonth(targetMonth);
+            setWeek(null);
+          }
+          setReload(value => value + 1);
+        }} /> :
+      tab !== 'report' ? <PersonnelLedger key={tab+periodStart+periodEnd+reload} tab={tab} data={payoutData}
+        accounts={tab === 'history' ? allAccounts : accounts} start={periodStart} end={periodEnd} canEdit={canEdit}
+        refresh={() => setReload(value => value + 1)} /> : <>
         <section aria-labelledby="payouts-summary" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
           <h2 id="payouts-summary" className="border-b border-gray-800 px-3 py-2.5 text-base font-semibold">К выплате, BYN</h2>
           <dl className="grid grid-cols-3 divide-x divide-gray-800">

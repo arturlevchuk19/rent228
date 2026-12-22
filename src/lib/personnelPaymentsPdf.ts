@@ -28,7 +28,7 @@ function readRows(rows: HTMLCollectionOf<HTMLTableRowElement>, employeeSheet: bo
       const color = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(style.backgroundColor);
       const result: TableCell = {
         column,
-        content: cell.innerText.trim(),
+        content: (cell.querySelector<HTMLElement>('[data-pdf-content]') ?? cell).innerText.trim(),
         colSpan,
         rowSpan,
         styles: {

@@ -262,3 +262,32 @@ assert.deepEqual(balances, {
   }, 'Декабрь', '');
   assert.equal(driverOnly.at(-1).text, 'Левчук Артур: водитель (950км) 275р, ИТОГО ДОСТАВКА 275р');
 }
+const { balances: ledgerBalances, ledgerLines, suggestedShift, totalDue } = load(resolve('src/lib/personnelLedger.ts'));
+const emptyReport = { events: [], claims: [] };
+const ledger = {
+  personnel: [{ id: 'a', name: 'Иван' }], reports: {},
+  moves: [
+    { kind: 'adjust', personnel_id: 'a', period_date: '2024-12-25', cash: 300, card: 10 },
+    { kind: 'opening', personnel_id: 'a', period_date: '2025-01-01', cash: 500, card: 1000 },
+    { kind: 'opening', personnel_id: 'b', period_date: '2025-01-01', cash: -200, card: 0 },
+  ],
+  payouts: [{ personnel_id: 'a', date: '2025-01-02', channel: 'card', amount: 1500, paid_at: null }],
+};
+const accountsFor = (start, end) => ledgerBalances(ledgerLines(ledger, emptyReport, '2026-02'),start,end,ledger.personnel);
+const employee = (start, end) => accountsFor(start,end).find(b => b.id === 'a');
+const jan = employee('2025-01-01','2025-01-31');
+assert.deepEqual(jan.initial,{cash:500,card:1000,total:1500});
+assert.equal(jan.due.total,1500);
+assert.equal(jan.planned,1500);
+assert.equal(suggestedShift(jan,'card',1500),500);
+Object.assign(ledger.payouts[0], { paid_at:'2025-02-02', shifted:500 });
+assert.deepEqual(employee('2025-01-01','2025-01-31').due,{cash:0,card:0,total:0});
+assert.equal(totalDue(accountsFor('2025-01-01','2025-01-31')).total,-200);
+ledger.payouts[0].void_at = '2025-02-03';
+ledger.moves.push({ kind:'transfer',personnel_id:'a',period_date:'2025-12-31',cash:-500,card:500 });
+ledger.payouts.push({ personnel_id:'a',date:'2025-12-31',channel:'card',paid_at:'2025-12-31',amount:1800.01 });
+assert.deepEqual(employee('2026-01-01','2026-01-31').initial,{cash:0,card:-300.01,total:-300.01});
+ledger.moves.push({ kind:'refund',personnel_id:'a',period_date:'2026-01-02',cash:0,card:300.01 });
+assert.equal(employee('2026-01-09','2026-01-16').initial.total,0);
+ledger.moves.at(-1).void_at = '2026-01-03';
+assert.equal(employee('2026-02-01','2026-02-28').initial.total,-300.01);
