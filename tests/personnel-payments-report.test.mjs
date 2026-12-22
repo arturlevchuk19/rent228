@@ -207,4 +207,15 @@ assert.deepEqual(balances, {
   assert.equal(lines.at(-1), 'Левчук Артур: м (5ч) 125р, д (3ч) 75р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: 40р');
   const xml = fflate.strFromU8(fflate.unzipSync(buildPaymentReportDocx(paragraphs))['word/document.xml']);
   assert.ok(xml.includes(lines.at(-1)));
+
+  const tasks = [
+    entry('Монтаж', 2, 50), entry('Загрузка', 1, 25), entry('Разбор на складе', 1, 20),
+    entry('Разгрузка/склад(демонтаж)', 0.5, 10),
+  ];
+  const summary = buildPaymentReportParagraphs({
+    events: [{ event: events[0].event, rows: tasks }], rows: tasks,
+  }, 'Март', '');
+  const expected = 'Левчук Артур: м (2ч) 50р, д (1ч 30мин) 30р, Загрузка (1ч) 25р';
+  assert.equal(summary[3].text, expected);
+  assert.equal(summary.at(-1).text, expected);
 }
