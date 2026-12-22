@@ -202,9 +202,9 @@ assert.deepEqual(balances, {
   const rows = [...first, ...second, entry('Склад', 4, 40, { eventId: null, warehouse: true, date: '2026-03-02' })];
   const paragraphs = buildPaymentReportParagraphs({ rows, events }, 'Март', '');
   const lines = paragraphs.map(p => p.text);
-  assert.equal(lines[3], 'Левчук Артур: м (4ч) 100р, д (3ч) 75р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: еда 30р');
+  assert.equal(lines[3], 'Левчук Артур: м (4ч 30мин) 112,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: еда 30р');
   assert.equal(lines[lines.indexOf('02.03.2026 Склад') + 1], 'Левчук Артур (4ч) 40р');
-  assert.equal(lines.at(-1), 'Левчук Артур: м (5ч) 125р, д (3ч) 75р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: 40р');
+  assert.equal(lines.at(-1), 'Левчук Артур: м (5ч 30мин) 137,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: 40р');
   const xml = fflate.strFromU8(fflate.unzipSync(buildPaymentReportDocx(paragraphs))['word/document.xml']);
   assert.ok(xml.includes(lines.at(-1)));
 

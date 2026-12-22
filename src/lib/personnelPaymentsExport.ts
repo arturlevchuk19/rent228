@@ -41,8 +41,8 @@ function category(row: PayoutRow) {
   if (row.driver || (!row.expenseClaim && (key === 'машина' || deliveryCategory(work)))) return 'водитель';
   if (row.expense) return 'Расходы';
   if (row.warehouse) return 'Склад';
-  if (['сборы', 'монтаж', 'загрузка(монтаж)'].includes(key)) return 'м';
-  if (['демонтаж', 'разгрузка(монтаж)', 'загрузка(демонтаж)', 'разгрузка(демонтаж)', 'разгрузка', 'разбор на складе'].includes(key)) return 'д';
+  if (['сборы', 'монтаж', 'загрузка(монтаж)', 'разгрузка(монтаж)'].includes(key)) return 'м';
+  if (['демонтаж', 'загрузка(демонтаж)', 'разгрузка(демонтаж)', 'разгрузка', 'разбор на складе'].includes(key)) return 'д';
   if (/^сопр(овождение)?\.?($|\s)/.test(key)) return 'сопр';
   return work;
 }
