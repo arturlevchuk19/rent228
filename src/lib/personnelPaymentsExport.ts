@@ -45,13 +45,15 @@ function paymentTotals(rows: PayoutRow[], budget?: number | null) {
     const label = category(row);
     return label === 'водитель' || label === 'Расходы' ? label : 'работы';
   });
-  const rubles = (key: string) => `${money(total(groups.get(key) ?? []))}р`;
-  const comparison = budget === undefined ? '' : ` / ${budget === null ? 'нет сметы' : money(budget) + 'р'}`;
-  return [
-    `Итого работы: ${rubles('работы')}${comparison}`,
-    `Итого доставка: ${rubles('водитель')}`,
-    `Итого расходы: ${rubles('Расходы')}`,
-  ].join('   ');
+  const parts: string[] = [];
+  for (const [key, label] of [['работы', 'работы'], ['водитель', 'доставка'], ['Расходы', 'расходы']]) {
+    const amount = total(groups.get(key) ?? []);
+    if (!hasAmount(amount)) continue;
+    const comparison = key === 'работы' && budget !== undefined && (budget === null || hasAmount(budget))
+      ? ` / ${budget === null ? 'нет сметы' : money(budget) + 'р'}` : '';
+    parts.push(`Итого ${label}: ${money(amount)}р${comparison}`);
+  }
+  return parts.join('   ');
 }
 
 function category(row: PayoutRow) {
@@ -96,18 +98,24 @@ function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], section: 'even
     const parts: string[] = [];
     for (const label of labels) {
       const group = groups.get(label);
-      if (!group) continue;
+      if (!group || !hasAmount(total(group))) continue;
       const units = quantity(label, group);
       parts.push([warehouse ? '' : label, units && `(${units})`, `${money(total(group))}р`].filter(Boolean).join(' '));
     }
-    if (expenses.length) {
+    if (section === 'period') {
+      const workTotal = total([...groups.values()].flat());
+      if (hasAmount(workTotal)) parts.push(`ИТОГО РАБОТЫ ${money(workTotal)}р`);
+    }
+    if (hasAmount(total(expenses))) {
       const kinds = new Set(expenses.map(row => row.expenseClaim?.description?.trim() || row.work));
-      const kind = kinds.size === 1 && !kinds.has('Расходы') ? [...kinds][0] : '';
+      const kind = section !== 'period' && kinds.size === 1 && !kinds.has('Расходы') ? [...kinds][0] : '';
       parts.push(`Расходы: ${kind ? kind + ' ' : ''}${money(total(expenses))}р`);
     }
+    if (!parts.length) continue;
+    const totals = section === 'period' ? '' : paymentTotals(entries);
     const name = entries[0].name.trim().split(/\s+/).slice(0, 2).join(' ');
-    paragraphs.push({ keepNext: section !== 'period', text: `${name}${warehouse ? '' : ':'} ${parts.join(', ')}` });
-    if (section !== 'period') paragraphs.push({ text: paymentTotals(entries) });
+    paragraphs.push({ keepNext: !!totals, text: `${name}${warehouse ? '' : ':'} ${parts.join(', ')}` });
+    if (totals) paragraphs.push({ text: totals });
   }
 }
 
@@ -128,9 +136,10 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
     appendPeople(paragraphs, entries, 'event');
     const budget = revenue == null ? null : sumClaimAmounts(metrics
       .filter(metric => !isDelivery(metric.name)).map(metric => metric.budget));
-    paragraphs.push(
+    const totals = paymentTotals(rows.filter(row => !row.warehouse), budget);
+    if (totals) paragraphs.push(
       { style: 'subheading', text: 'Итого по мероприятию · работы по факту / по смете (нал.)' },
-      { style: 'total', text: paymentTotals(rows.filter(row => !row.warehouse), budget) },
+      { style: 'total', text: totals },
     );
   }
   const warehouse = groupRows(visible.filter(row => row.warehouse), row => row.workDate || row.date);

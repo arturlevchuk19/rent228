@@ -204,7 +204,7 @@ assert.deepEqual(balances, {
   const lines = paragraphs.map(p => p.text);
   assert.equal(lines[3], 'Левчук Артур: м (4ч 30мин) 112,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: еда 30р');
   assert.equal(lines[lines.indexOf('02.03.2026 Склад') + 1], 'Левчук Артур (4ч) 40р');
-  assert.equal(lines.at(-1), 'Левчук Артур: м (5ч 30мин) 137,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, Расходы: 40р');
+  assert.equal(lines.at(-1), 'Левчук Артур: м (5ч 30мин) 137,5р, д (2ч 30мин) 62,5р, сопр (4ч) 300р, водитель (50км) 50р, ИТОГО РАБОТЫ 550р, Расходы: 40р');
   const xml = fflate.strFromU8(fflate.unzipSync(buildPaymentReportDocx(paragraphs))['word/document.xml']);
   assert.ok(xml.includes(lines.at(-1)));
 
@@ -217,7 +217,7 @@ assert.deepEqual(balances, {
   }, 'Март', '');
   const expected = 'Левчук Артур: м (2ч) 50р, д (1ч 30мин) 30р, Загрузка (1ч) 25р';
   assert.equal(summary[3].text, expected);
-  assert.equal(summary.at(-1).text, expected);
+  assert.equal(summary.at(-1).text, expected + ', ИТОГО РАБОТЫ 105р');
 }
 
 {
@@ -232,8 +232,28 @@ assert.deepEqual(balances, {
   const trip = { ...paidTrip, personnel_id: 'driver', employee_name: 'Водитель' };
   const result = buildPersonnelReport({ events: [withEstimate], claims: [crew, trip, claims[1]] });
   const lines = buildPaymentReportParagraphs(result, 'Ноябрь', '').map(p => p.text);
-  assert.ok(lines.includes('Итого работы: 120р   Итого доставка: 0р   Итого расходы: 25р'));
-  assert.ok(lines.includes('Итого работы: 0р   Итого доставка: 7р   Итого расходы: 0р'));
+  assert.ok(lines.includes('Итого работы: 120р   Итого расходы: 25р'));
+  assert.ok(lines.includes('Итого доставка: 7р'));
   assert.ok(lines.includes('Итого работы: 120р / 1 500р   Итого доставка: 7р   Итого расходы: 25р'));
-  assert.equal(lines.filter(line => line.startsWith('Итого работы')).length, 3);
+  assert.equal(lines.filter(line => line.startsWith('Итого работы')).length, 2);
+}
+
+{
+  const { buildPaymentReportParagraphs } = load(resolve('src/lib/personnelPaymentsExport.ts'));
+  const entry = (work, amount, hours, extra = {}) => ({
+    id: work, eventId: 'site', personKey: 'a', name: 'Левчук Артур', payment: 'cash', work, amount, hours, ...extra,
+  });
+  const rows = [
+    entry('Монтаж', 2068.33, 87), entry('Демонтаж', 757.5, 34.5),
+    entry('Водитель', 275, 0, { driver: true, kilometers: 950 }),
+    entry('Дорога', 59.5, 0.5, { days: 4 }), entry('Старший', 525, 30),
+    entry('Светорежиссёр', 160, 1), entry('Техник', 210, 5.5),
+    entry('Еда', 593.13, 0, { expense: true }), entry('Помощник', 0, 3),
+    entry('Коррекция', 10, 0), entry('Коррекция', -10, 0),
+  ];
+  const events = [{ event: { event_date: '2026-12-01' }, rows, metrics: [], revenue: 0 }];
+  const lines = buildPaymentReportParagraphs({ rows, events }, 'Декабрь', '');
+  assert.equal(lines.at(-1).text.replaceAll('\u00a0', ' '),
+    'Левчук Артур: м (87ч) 2 068,33р, д (34ч 30мин) 757,5р, водитель (950км) 275р, Дорога (4 дн. 30мин) 59,5р, Старший (30ч) 525р, Светорежиссёр (1ч) 160р, Техник (5ч 30мин) 210р, ИТОГО РАБОТЫ 4 055,33р, Расходы: 593,13р');
+  assert.ok(lines.every(line => !/Помощник|Коррекция|\/ 0р/.test(line.text)));
 }
