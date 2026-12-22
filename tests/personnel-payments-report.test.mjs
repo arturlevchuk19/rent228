@@ -332,3 +332,16 @@ assert.equal(employee('2026-02-01','2026-02-28').initial.total,-300.01);
   assert.ok(rows.find(row => row.work === 'Дорога').expense);
   assert.ok(roadReport.rows.every(row => row.expense && row.payment === 'card'));
 }
+const decemberData = {
+  events: payoutEvents.map((entry, i) => ({ ...entry, event_date: ['2026-12-01', '2026-12-15', '2026-12-31'][i] })),
+  claims: [{ ...claims[1], event_id: payoutEvents[2].id }],
+};
+const december = buildPersonnelReport(decemberData, undefined, '2026-12');
+const weeklyRows = reportWeeks('2026-12').flatMap(range => buildPersonnelReport(decemberData, range, '2026-12').rows);
+assert.deepEqual(weeklyRows, december.rows);
+assert.deepEqual(december.events.map(entry => entry.cost), [150, 150, 175]);
+assert.deepEqual(reportPaymentBalance(december.rows, [{ channel: 'card', amount: 75, paid_at: '2026-12-31' }]), {
+  accrued: { cash: 325, card: 150, total: 475 },
+  paid: { cash: 0, card: 75, total: 75 },
+  due: { cash: 325, card: 75, total: 400 },
+});

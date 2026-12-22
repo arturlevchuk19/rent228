@@ -177,6 +177,7 @@ export default function PersonnelPaymentsReport() {
   const people = new Map(payoutRows.filter(row => row.personKey).map(row => [row.personKey, row.name]));
   const rows = payoutRows.filter(row => !person || row.personKey === person);
   const amountDue = totalDue(accounts, person);
+  const periodAccrued = reportPaymentBalance(rows, reportPayouts).accrued;
   const byPerson = new Map<string, PayoutRow[]>();
   for (const row of rows) {
     const key = row.personKey || row.name;
@@ -227,9 +228,11 @@ export default function PersonnelPaymentsReport() {
   });
   const hasStandalone = rows.some(row => !row.eventId && !row.warehouse && !isOtherExpense(row));
   const orderedPeople = [...byPerson].sort((a, b) => personName(...a).localeCompare(personName(...b), 'ru'));
-  const totalColumns = ['Иные расходы', 'Итого расходы', 'Итого работы', 'Склад', 'Всего', 'Итого нал.', 'Итого безнал.',
+  const detailColumns = warehouseDates.length + Number(hasStandalone) +
+    groups.reduce((count, group) => count + group.columns.length + (group.hasVehicleExpense ? 4 : 3), 0);
+  const totalColumns = ['Иные расходы', 'Итого расходы', 'Итого работы', 'Склад', 'Всего',
     'Оплачено нал.', 'Оплачено на карту', 'Остаток нал.', 'Остаток на карту', 'Остаток к выплате'];
-  const totalColors = ['bg-[#fff2cc]', 'bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]',
+  const totalColors = ['bg-[#fff2cc]', 'bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]',
     'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#ffe599]'];
   const sum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.amount));
   const summary = (entries: PayoutRow[], personKey?: string) => {
@@ -240,7 +243,7 @@ export default function PersonnelPaymentsReport() {
       sum(entries.filter(row => row.expense)),
       sum(entries.filter(row => !row.expense && !row.warehouse)),
       sum(entries.filter(row => row.warehouse)),
-      accrued.total, accrued.cash, accrued.card,
+      accrued.total,
       paid.cash, paid.card, due.cash, due.card, due.total,
     ];
   };
@@ -416,6 +419,12 @@ export default function PersonnelPaymentsReport() {
           })}
           {hasStandalone && <td className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row))))}</td>}
           {summary(rows).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]}`}>{index === 0 ? renderExpenseTotal(rows.filter(isOtherExpense)) : moneyCell(value)}</td>)}
+        </tr>
+        <tr>
+          <th scope="row" className={frozen + ' bg-[#efefef]'}>Начислено</th>
+          {detailColumns > 0 && <td colSpan={detailColumns} />}
+          <td colSpan={5} className={sheetNumber + ' bg-[#d9ead3]'}>Итого наличными {money.format(periodAccrued.cash)}</td>
+          <td colSpan={5} className={sheetNumber + ' bg-[#cfe2f3]'}>Итого безналичными {money.format(periodAccrued.card)}</td>
         </tr></tfoot>
       </table>
     </div>
