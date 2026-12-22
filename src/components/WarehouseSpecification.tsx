@@ -1,3 +1,4 @@
+import { specificationTree } from '../lib/specificationTree';
 import './warehouseSpecification.css';
 import { MobileHeaderContent } from './MobileHeaderContent';
 import { createOptimisticSpecificationMarks } from '../lib/optimisticSpecificationMarks';
@@ -87,16 +88,6 @@ interface ExpandedItem {
   isFromComposition: boolean;
   isExtra?: boolean;
   parentName?: string;
-}
-
-function indexChildRows(items: ExpandedItem[]) {
-  const parentIds = new Set<string>();
-  const legacyParentNames = new Set<string>();
-  for (const item of items) {
-    if (item.parentBudgetItemId) parentIds.add(item.parentBudgetItemId);
-    else if (item.parentName !== undefined) legacyParentNames.add(item.parentName);
-  }
-  return (item: ExpandedItem) => parentIds.has(item.budgetItemId) || legacyParentNames.has(item.name);
 }
 
 interface QuantityChangeRequest {
@@ -459,44 +450,35 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
     });
   };
 
-  const orderItemsWithChildren = (items: ExpandedItem[]) => {
-    const childrenByParentId = new Map<string, ExpandedItem[]>();
-    const parentIds = new Set(items.map(item => item.budgetItemId));
+  const { ordered, leaves: pickableExpandedItems } = useMemo(() =>
+    specificationTree(expandedItems, (id, child) => {
+      const source = budgetItemsById.get(id);
+      if (!source && !child.parentName) return;
+      return {
+        ...child, budgetItemId: id, parentBudgetItemId: undefined, parentName: undefined,
+        name: source?.equipment?.name || source?.name || child.parentName || 'Комплект',
+        quantity: source?.quantity ?? 1, unit: source?.unit || source?.equipment?.unit || 'шт.',
+        notes: '', picked: false, return_picked: false, isFromComposition: false,
+      };
+    }), [expandedItems, budgetItemsById]);
 
-    items.forEach((item) => {
-      if (!item.parentBudgetItemId || !parentIds.has(item.parentBudgetItemId)) return;
-
-      const siblings = childrenByParentId.get(item.parentBudgetItemId) || [];
-      siblings.push(item);
-      childrenByParentId.set(item.parentBudgetItemId, siblings);
-    });
-
-    const ordered: ExpandedItem[] = [];
-    const insertedChildIds = new Set<string>();
-
-    items.forEach((item) => {
-      if (item.parentBudgetItemId) return;
-      ordered.push(item);
-      const children = childrenByParentId.get(item.budgetItemId) || [];
-      children.forEach((child) => {
-        ordered.push(child);
-        insertedChildIds.add(child.budgetItemId);
-      });
-    });
-
-    // legacy or orphan children
-    items.forEach((item) => {
-      if (!item.parentBudgetItemId) return;
-      if (insertedChildIds.has(item.budgetItemId)) return;
-      ordered.push(item);
-    });
-    return ordered;
+  const treeRows = useMemo(() => new Map(ordered.map(row => [row.item.budgetItemId, row])), [ordered]);
+  const groupButton = (item: ExpandedItem) => {
+    const row = treeRows.get(item.budgetItemId);
+    if (!row?.total) return null;
+    const collapsed = collapsedParentItems.has(item.budgetItemId);
+    const count = eventDetails?.equipment_shipped && !eventDetails.equipment_returned ? row.returned : row.picked;
+    return (
+      <button type="button" aria-expanded={!collapsed}
+        aria-label={`${collapsed ? 'Развернуть' : 'Свернуть'}: ${item.name}, отмечено ${count} из ${row.total}`}
+        className={`inline-flex flex-col items-center justify-center min-h-11 min-w-11 text-xs font-semibold ${count === row.total ? 'text-green-400' : 'text-gray-300'}`}
+        onClick={() => toggleParentRow(item.budgetItemId)}>
+        <span className="flex items-center">{collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+        {count === row.total && <CheckCircle size={14} />}</span>
+        {count}/{row.total}
+      </button>
+    );
   };
-
-  const pickableExpandedItems = useMemo(() => {
-    const hasChildren = indexChildRows(expandedItems);
-    return expandedItems.filter(item => !hasChildren(item));
-  }, [expandedItems]);
 
   const allPickedForShipment =
     pickableExpandedItems.every(item => item.picked) &&
@@ -574,15 +556,20 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
   }, [categories, locations]);
 
   const { mainItems, extraItems, locationGroups, extraLocationGroups } = useMemo(() => {
-    const mainItems = expandedItems.filter(item => !item.isExtra);
-    const extraItems = expandedItems.filter(item => item.isExtra);
+    const visible = ordered.filter(row => !row.ancestors.some(id => collapsedParentItems.has(id)))
+      .map(({ item, root }) => item === root ? item : {
+        ...item, categoryId: root.categoryId, locationId: root.locationId,
+        locationName: root.locationName, isExtra: root.isExtra,
+      });
+    const mainItems = visible.filter(item => !item.isExtra);
+    const extraItems = visible.filter(item => item.isExtra);
     return {
       mainItems,
       extraItems,
       locationGroups: buildLocationGroups(mainItems),
       extraLocationGroups: buildLocationGroups(extraItems),
     };
-  }, [buildLocationGroups, expandedItems]);
+  }, [buildLocationGroups, ordered, collapsedParentItems]);
 
   useEffect(() => {
     loadData();
@@ -2311,13 +2298,6 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                     </div>
                   )}
                   {locationGroup.categories.map((group) => {
-                    const hasChildren = indexChildRows(group.items);
-                    const rowsById = new Map<string, ExpandedItem>();
-                    const rowsByName = new Map<string, ExpandedItem>();
-                    for (const row of group.items) {
-                      if (!rowsById.has(row.budgetItemId)) rowsById.set(row.budgetItemId, row);
-                      if (!rowsByName.has(row.name)) rowsByName.set(row.name, row);
-                    }
                     return (
                     <div key={`${locationGroup.locationId || 'no-location'}-${group.categoryName}`} className="mb-3">
                       <div className="mb-2 px-2">
@@ -2354,22 +2334,25 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-800">
-                        {orderItemsWithChildren(group.items).map((item, index) => {
-                          const rowHasChildren = hasChildren(item);
-                          const rowIsCollapsed = collapsedParentItems.has(item.budgetItemId);
-                          const parent = item.parentName && (item.parentBudgetItemId
-                            ? rowsById.get(item.parentBudgetItemId)
-                            : rowsByName.get(item.parentName));
-                          if (parent && collapsedParentItems.has(parent.budgetItemId)) return null;
-
+                        {group.items.map(item => {
+                          const row = treeRows.get(item.budgetItemId)!;
+                          if (row.header) return (
+                            <tr key={item.budgetItemId} className="bg-gray-900">
+                              <td className="px-2 text-center">{groupButton(item)}</td>
+                              <td className="spec-equipment-name px-3 text-xs font-semibold text-white">{item.name}</td>
+                              <td className="spec-equipment-quantity text-center text-xs">{item.quantity}</td>
+                              <td className="text-xs text-gray-400">{item.unit}</td>
+                              {!eventDetails?.equipment_shipped && <td />}
+                            </tr>
+                          );
                           const hasNote = !!item.notes?.trim();
                           const openItemNote = () => setOpenNote({ budgetItemId: item.budgetItemId, itemName: item.name, value: item.notes || '' });
                           const equipment = budgetItemsById.get(item.budgetItemId)?.equipment;
                           const isRailing = !item.parentBudgetItemId && (isStageRailing(item.name, item.sku) || isStageRailing(equipment?.name, equipment?.sku));
                           return (
-                          <tr key={`${item.budgetItemId}-${index}`} className={`${item.isFromComposition ? 'bg-accent-900/10' : 'bg-gray-900'} hover:bg-gray-800 transition-colors`}>
+                          <tr key={item.budgetItemId} className={`${item.isFromComposition ? 'bg-accent-900/10' : 'bg-gray-900'} hover:bg-gray-800 transition-colors`}>
                             <td className="px-3 py-1.5 text-center">
-                              <label className="spec-mark-target">
+                              {groupButton(item) ?? (<label className="spec-mark-target">
                                 <>
                                     {eventDetails?.equipment_shipped && !eventDetails?.equipment_returned ? (
                                       <input disabled={(!canMarkMainSpecification)}
@@ -2390,24 +2373,15 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                                       />
                                     )}
                                   </>
-                              </label>
+                              </label>)}
                             </td>
                             <td className="spec-equipment-name px-3 py-1.5">
                               <div className="flex items-center gap-2">
                                 <div>
                                   <div className="text-xs text-white font-medium flex items-center gap-1.5">
-                                    {rowHasChildren && (
-                                      <button
-                                        onClick={() => toggleParentRow(item.budgetItemId)}
-                                        className="text-gray-400 hover:text-gray-200 transition-colors"
-                                        title={rowIsCollapsed ? 'Развернуть дочерние элементы' : 'Свернуть дочерние элементы'}
-                                      >
-                                        {rowIsCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                                      </button>
-                                    )}
-                                    <span>{item.name}</span>
+                                    <span style={{ paddingLeft: row.ancestors.length * 14 }}>{item.name}</span>
                                   </div>
-                                  {item.parentName && (
+                                  {item.parentName && !treeRows.get(item.budgetItemId)?.ancestors.length && (
                                     <div className="text-xs text-accent-500 mt-0.5">
                                       ↳ {item.parentName}
                                     </div>
@@ -2991,10 +2965,10 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-orange-900/20">
-                        {group.items.map((item, index) => (
-                          <tr key={`${item.budgetItemId}-${index}`} className="bg-orange-900/5 hover:bg-orange-900/15 transition-colors">
+                        {group.items.map(item => (
+                          <tr key={item.budgetItemId} className="bg-orange-900/5 hover:bg-orange-900/15 transition-colors">
                             <td className="px-3 py-1.5 text-center">
-                              <label className="spec-mark-target">
+                              {groupButton(item) ?? (<label className="spec-mark-target">
                                 {eventDetails?.equipment_shipped && !eventDetails?.equipment_returned ? (
                                   <input disabled={(!confirmedProject || !canAccess(user, 'specifications', 2))}
                                     type="checkbox"
@@ -3013,11 +2987,11 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                                     disabled={(!!eventDetails?.equipment_shipped) || (!confirmedProject || !canAccess(user, 'specifications', 2))}
                                   />
                                 )}
-                              </label>
+                              </label>)}
                             </td>
                             <td className="px-3 py-1.5">
-                              <div className="text-xs text-white font-medium">{item.name}</div>
-                              {item.parentName && (
+                              <div className="text-xs text-white font-medium" style={{ paddingLeft: (treeRows.get(item.budgetItemId)?.ancestors.length ?? 0) * 14 }}>{item.name}</div>
+                              {item.parentName && !treeRows.get(item.budgetItemId)?.ancestors.length && (
                                 <div className="text-xs text-orange-400 mt-0.5">↳ {item.parentName}</div>
                               )}
                             </td>
