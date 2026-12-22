@@ -23,8 +23,23 @@ export function peopleWorkRate(person: PeopleDirectoryEntry, workName: string): 
 }
 type WorkPeriod = Pick<ProjectPerson, 'hours' | 'starts_at' | 'ends_at'>;
 type WorkQuantity = WorkPeriod & Pick<ProjectPerson, 'days'>;
-export function addWorkPeople(current: ProjectPerson[], selected: PeopleDirectoryEntry[], work: PeopleWork, id: () => string, calculation: WorkQuantity & { rate?: string } = { hours: '' }): ProjectPerson[] {
-  return [...current, ...selected.filter(person => isAssignablePersonnel(person) && !current.some(row => row.personnel_id === person.id && (row.work_id === work.id || workNameKey(row.work_name || '') === workNameKey(work.name)))).map(person => ({
+export function supportsWorkDates(name: string) {
+  return !deliveryCategory(name) && !isRoadWork(name);
+}
+
+export function sameWorkDay(row: ProjectPerson, period: WorkPeriod, eventDate: string) {
+  const start = personWorkPeriod(row, eventDate).starts_at;
+  return start.slice(0, 10) === personWorkPeriod(period, eventDate).starts_at.slice(0, 10);
+}
+
+export function hasWorkAssignment(rows: ProjectPerson[], personId: string, work: PeopleWork, period: WorkPeriod, eventDate: string) {
+  return rows.some(row => row.personnel_id === personId &&
+    (row.work_id === work.id || workNameKey(row.work_name || '') === workNameKey(work.name)) &&
+    (!supportsWorkDates(work.name) || sameWorkDay(row, period, eventDate)));
+}
+
+export function addWorkPeople(current: ProjectPerson[], selected: PeopleDirectoryEntry[], work: PeopleWork, id: () => string, calculation: WorkQuantity & { rate?: string } = { hours: '' }, eventDate = ''): ProjectPerson[] {
+  return [...current, ...selected.filter(person => isAssignablePersonnel(person) && !hasWorkAssignment(current, person.id, work, calculation, eventDate)).map(person => ({
     id: id(), personnel_id: person.id, name: person.full_name,
     group: person.employment_type === 'freelance' ? 'freelance' as const : 'team' as const,
     work_id: work.id, work_name: work.name, ...calculation, rate: calculation.rate ?? peopleWorkRate(person, work.name),
@@ -252,10 +267,11 @@ export function withLoadingWorks(works: BudgetPeopleWork[]): BudgetPeopleWork[] 
   if (works.some(work => normalized(work.name) === 'демонтаж') && !works.some(work => normalized(work.name) === 'разгрузка')) result.push({ id: 'operational-unloading', name: 'Разгрузка', budgetAmount: 0 });
   return result.sort((a, b) => peopleWorkPriority(a.name) - peopleWorkPriority(b.name) || a.name.localeCompare(b.name, 'ru'));
 }
-export function copyPeopleToWork(current: ProjectPerson[], source: ProjectPerson[], target: PeopleWork, id: () => string): ProjectPerson[] {
+export function copyPeopleToWork(current: ProjectPerson[], source: ProjectPerson[], target: PeopleWork, id: () => string, eventDate = ''): ProjectPerson[] {
   const result = [...current];
   for (const person of source) {
     const exists = result.some(row => (row.work_id === target.id || workNameKey(row.work_name || '') === workNameKey(target.name)) &&
+      (!supportsWorkDates(target.name) || !supportsWorkDates(person.work_name || '') || sameWorkDay(row, person, eventDate)) &&
       (person.personnel_id ? row.personnel_id === person.personnel_id : !row.personnel_id && normalized(row.name) === normalized(person.name)));
     if (exists) continue;
     result.push({ ...person, id: id(), work_id: target.id, work_name: target.name });

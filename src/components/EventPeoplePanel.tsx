@@ -6,7 +6,7 @@ import { Plus, Trash2, ArrowLeft, Copy, ChevronDown, GripVertical, Truck } from 
 import { isAssignablePersonnel, type Personnel } from '../lib/personnel';
 import type { EventBudget } from '../lib/eventBudgets';
 import { journeyDrivers, newProjectId, type PeopleWorkOrder, type ProjectPerson, type ProjectTransport, type ProjectTrip } from '../lib/eventProject';
-import { addWorkPeople, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, isRoadWork, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, accountingWorkOptions, accountingWorkGroupId, accountingWorkOrder, installationCategoryId, moveWorkId, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
+import { addWorkPeople, supportsWorkDates, sameWorkDay, hasWorkAssignment, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, isRoadWork, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, accountingWorkOptions, accountingWorkGroupId, accountingWorkOrder, installationCategoryId, moveWorkId, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
 import { accountingWorkLabel, installationWorkName, isCombinedInstallationWork, isInstallationGroupWork, workNameKey } from '../lib/installationWork';
 import { dayNumber } from '../lib/calendar';
 import { EventDeliveryVehicleForm } from './EventDeliveryVehicleForm';
@@ -258,9 +258,14 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     installationGroups.reduce((sum, [key]) => sum + claimAmount(key), 0),
   );
   const enteringRoad = isRoadWork(work?.name || '');
+  const unavailable = (personId: string) => Boolean(work && !supportsWorkDates(work.name) &&
+    hasWorkAssignment(people, personId, work, {}, eventDate));
+  const conflicts = work && editingPeriod && validPeriod && supportsWorkDates(work.name)
+    ? personnel.filter(person => selected.has(person.id) && hasWorkAssignment(people, person.id, work, period, eventDate))
+    : [];
   const validCalculation = enteringRoad
     ? personWorkQuantity(road) > 0 && (!showPrices || (road.rate.trim() !== '' && Number.isFinite(Number(road.rate)) && Number(road.rate) >= 0))
-    : validPeriod;
+    : validPeriod && conflicts.length === 0;
   const automatic = assigned.filter(person => !people.some(row => row.personnel_id === person.id));
   const patch = (id: string, updates: Partial<ProjectPerson>) => onChange(people.map(person => person.id === id ? { ...person, ...updates } : person));
   const open = useCallback((selectedWork: PeopleWork | null = null) => { setWork(selectedWork); setTab('staff'); setSelected(new Set()); setSearch(''); setNewWorkId(''); setPeriod(emptyPeriod); setRoad(emptyRoad); setActiveDate(null); setEditingPeriod(false); setManualDriver(false); setTemplateName(''); setTemplateError(''); setAdding(true); }, []);
@@ -272,7 +277,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
   }, [addCategoryRequest, editable, open]);
   const addSelected = () => {
     if (!work || !selected.size || !editable || !validCalculation) return;
-    onChange(addWorkPeople(people, personnel.filter(person => selected.has(person.id)), work, newProjectId, enteringRoad ? road : period));
+    onChange(addWorkPeople(people, personnel.filter(person => selected.has(person.id)), work, newProjectId, enteringRoad ? road : period, eventDate));
     setExpanded(current => new Set(current).add(work.id)); setAdding(false);
   };
   const addTrip = (trip: ProjectTrip, rate: string, name: string) => {
@@ -291,7 +296,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     const source = sourceGroup?.rows ?? [];
     const eligible = source.filter(row => !row.personnel_id || personnel.find(person => person.id === row.personnel_id)?.show_in_budgets !== false);
     const delivery = deliveryCategory(target.name);
-    const copied = copyPeopleToWork(people, eligible, target, newProjectId).slice(people.length);
+    const copied = copyPeopleToWork(people, eligible, target, newProjectId, eventDate).slice(people.length);
     if (delivery && !tripDetails && copied.some(row => !row.trip)) {
       setCopyTarget(target);
       return;
@@ -400,7 +405,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
               const next = personnel.find(row => row.id === event.target.value);
               if (!next) { patch(person.id, { personnel_id: '' }); return; }
               patch(person.id, { personnel_id: next.id, name: next.full_name, group: next.employment_type === 'freelance' ? 'freelance' : 'team', rate: person.trip || roadWork ? person.rate : peopleWorkRate(next, group.name) });
-            }} className={`${input} block`}><option value="">Указать вручную</option>{person.personnel_id && !personnel.some(row => row.id === person.personnel_id) && <option value={person.personnel_id}>{person.name}</option>}{personnel.filter(row => row.id === person.personnel_id || (isAssignablePersonnel(row) && !group.rows.some(existing => existing.personnel_id === row.id))).map(row => <option key={row.id} value={row.id}>{row.full_name} — {row.employment_type === 'freelance' ? 'Фриланс' : 'Штат'}</option>)}</select>
+            }} className={`${input} block`}><option value="">Указать вручную</option>{person.personnel_id && !personnel.some(row => row.id === person.personnel_id) && <option value={person.personnel_id}>{person.name}</option>}{personnel.filter(row => row.id === person.personnel_id || (isAssignablePersonnel(row) && !group.rows.some(existing => existing.personnel_id === row.id && (!supportsWorkDates(group.name) || sameWorkDay(existing, person, eventDate))))).map(row => <option key={row.id} value={row.id}>{row.full_name} — {row.employment_type === 'freelance' ? 'Фриланс' : 'Штат'}</option>)}</select>
           </label>{!person.personnel_id && <input aria-label="ФИО вручную" placeholder="ФИО вручную" value={person.name} onChange={event => patch(person.id, { name: event.target.value })} className={input} />}</div> : <p className="text-sm text-gray-200">{person.name}</p>}
           {editable && <button type="button" aria-label={`Удалить ${person.name} из работы ${accountingWorkLabel(group.name)}`} onClick={() => onChange(people.filter(row => row.id !== person.id))} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg p-2 text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4" /></button>}
           </div>
@@ -496,20 +501,22 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
           {dateField('shared:end', 'По', 'По — общее окончание работы', period.ends_at, ends_at => setPeriod(current => ({ ...current, ends_at })), true)}
           {period.starts_at && period.ends_at && !validPeriod && <p role="alert" className="text-sm text-red-300">Окончание должно быть позже начала. Для ночной смены укажите следующую дату.</p>}
         </>}
+        {conflicts.length > 0 && <p role="alert" className="text-sm text-red-300">
+          На эту дату уже назначены: {conflicts.map(person => person.full_name).join(', ')}. Измените дату начала или выбор сотрудников.
+        </p>}
         <button type="submit" disabled={!validCalculation} className="w-full min-h-11 rounded-lg bg-accent-500 px-4 py-3 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40">Добавить выбранных ({selected.size})</button>
       </form> : work ? <>
         <button type="button" onClick={() => { setWork(null); setSelected(new Set()); setSearch(''); }} className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К списку работ</button>
         <div role="tablist" aria-label="Тип сотрудников" className="mb-3 flex gap-2">{(['staff', 'freelance'] as const).map(type => <button type="button" key={type} role="tab" aria-selected={tab === type} onClick={() => setTab(type)} className={`min-h-11 rounded-lg px-4 py-2 text-sm ${tab === type ? 'bg-accent-500 text-gray-950' : 'bg-gray-800 text-gray-400'}`}>{type === 'staff' ? 'Штат' : 'Фриланс'}</button>)}</div>
         <input aria-label="Поиск сотрудника" placeholder="Поиск по ФИО" {...searchInputProps} value={search} onChange={event => setSearch(event.target.value)} className={`${input} mb-3`} />
-        <div className="max-h-[40dvh] overflow-y-auto">{personnel.filter(person => isAssignablePersonnel(person) && (person.employment_type || 'staff') === tab && person.full_name.toLowerCase().includes(search.toLowerCase())).map(person => { const exists = people.some(row => row.personnel_id === person.id && (row.work_id === work.id || sameName(row.work_name || '', work.name))); return <label key={person.id} className="flex min-h-12 items-center gap-3 border-b border-gray-800 py-3 text-sm text-gray-200"><input type="checkbox" disabled={exists} checked={exists || selected.has(person.id)} onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(person.id); else next.delete(person.id); return next; })} className="h-4 w-4 accent-accent-500" /><span className="min-w-0 flex-1 break-words">{person.full_name}</span>{(exists || showPrices) && <span className="shrink-0 text-xs text-gray-500">{exists ? 'Добавлен' : deliveryCategory(work.name) || enteringRoad ? '' : `${peopleWorkRate(person, work.name)} BYN/час`}</span>}</label>; })}{!personnel.some(person => isAssignablePersonnel(person) && (person.employment_type || 'staff') === tab && person.full_name.toLowerCase().includes(search.toLowerCase())) && <p className="py-6 text-center text-sm text-gray-500">Сотрудники не найдены</p>}</div>
+        <div className="max-h-[40dvh] overflow-y-auto">{personnel.filter(person => isAssignablePersonnel(person) && (person.employment_type || 'staff') === tab && person.full_name.toLowerCase().includes(search.toLowerCase())).map(person => { const exists = unavailable(person.id); return <label key={person.id} className="flex min-h-12 items-center gap-3 border-b border-gray-800 py-3 text-sm text-gray-200"><input type="checkbox" disabled={exists} checked={exists || selected.has(person.id)} onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(person.id); else next.delete(person.id); return next; })} className="h-4 w-4 accent-accent-500" /><span className="min-w-0 flex-1 break-words">{person.full_name}</span>{(exists || showPrices) && <span className="shrink-0 text-xs text-gray-500">{exists ? 'Добавлен' : deliveryCategory(work.name) || enteringRoad ? '' : `${peopleWorkRate(person, work.name)} BYN/час`}</span>}</label>; })}{!personnel.some(person => isAssignablePersonnel(person) && (person.employment_type || 'staff') === tab && person.full_name.toLowerCase().includes(search.toLowerCase())) && <p className="py-6 text-center text-sm text-gray-500">Сотрудники не найдены</p>}</div>
         {(templates.length > 0 || onSaveTemplate) && <div className="mt-3 space-y-2 border-t border-gray-800 pt-3">
           {templates.length > 0 && <label className="block space-y-1 text-xs text-gray-400">Выбрать шаблон
             <select className={input} value="" onChange={event => {
               const template = templates.find(row => row.id === event.target.value);
               if (!template) return;
               setSelected(new Set(personnel.filter(person => isAssignablePersonnel(person) &&
-                template.personnel_ids.includes(person.id) && !people.some(row => row.personnel_id === person.id &&
-                  (row.work_id === work.id || sameName(row.work_name || '', work.name)))).map(person => person.id)));
+                template.personnel_ids.includes(person.id) && !unavailable(person.id)).map(person => person.id)));
             }}><option value="">Шаблон состава</option>{templates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}</select>
           </label>}
           {onSaveTemplate && selected.size > 0 && <div className="flex flex-wrap gap-2">
