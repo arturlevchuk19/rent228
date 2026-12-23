@@ -376,7 +376,7 @@ function ClaimForms({ kind, boot, manager, onClose, onSaved }: {
           <button type="button" disabled={busy || !forms.length || saveMode === true} className={secondary}
             onClick={() => void saveAll(false)}>Сохранить все черновики</button>
           <button type="button" disabled={busy || !forms.length || saveMode === false} className={primary}
-            onClick={() => void saveAll(true)}>{busy && saveMode ? 'Отправляем…' : 'Отправить все заявки'}</button>
+            onClick={() => void saveAll(true)}>{busy && saveMode ? 'Отправляем…' : manager && (isExpenseKind(kind) || kind === 'trip') ? 'Сохранить и утвердить все' : 'Отправить все заявки'}</button>
         </div>
       </footer>
     </div>
@@ -479,7 +479,7 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
          await saveClaim(claim, eventId, employeeLines, submit, manager ? id : undefined, note, requestId);
        } catch (caught) {
          const saved = claim ? null : await findClaimById(requestId).catch(() => null);
-         if (!saved || saved.personnel_id !== id || saved.state !== (submit ? 'submitted' : 'draft')) {
+         if (!saved || saved.personnel_id !== id || saved.state !== (submit ? manager && employeeLines.every(line => isExpenseKind(line.kind) || line.kind === 'trip') ? 'approved' : 'submitted' : 'draft')) {
            throw Error(isBatch && employee ? `${employee.full_name}: ${getErrorMessage(caught)}` : getErrorMessage(caught));
          }
        }
@@ -649,7 +649,7 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
         {(!manager || !claim || claim.state === 'draft') && <button type="button" disabled={busy || (manager && !person) || batchSubmit.current === true}
           className={secondary} onClick={() => save(false)}>Сохранить черновик</button>}
         <button type="button" disabled={busy || (manager && !person) || batchSubmit.current === false}
-          className={primary} onClick={() => save(true)}>{manager && claim ? 'Сохранить исправления' : lines.some(line => line.kind === 'warehouse') ? 'Сохранить работу' : 'Отправить на проверку'}</button>
+          className={primary} onClick={() => save(true)}>{manager && (!claim || claim.state === 'draft') && lines.every(line => isExpenseKind(line.kind) || line.kind === 'trip') ? 'Сохранить и утвердить' : manager && claim ? 'Сохранить исправления' : lines.some(line => line.kind === 'warehouse') ? 'Сохранить работу' : 'Отправить на проверку'}</button>
       </>}
       {!manager && ownClaim && claim && ['submitted', 'rejected'].includes(claim.state) && !expired &&
         <button type="button" className={secondary} disabled={busy} onClick={() => void perform(() => reviewClaim(claim, 'withdraw'))}>Вернуть в черновик</button>}

@@ -43,6 +43,9 @@ export interface PayoutRow {
   paid: boolean;
   expense: boolean;
   assignment?: ProjectPerson;
+  claimSource?: { id: string; index: number; revision?: number };
+  transportSource?: { id: string; driver: number | null };
+  tripTotal?: number;
   expenseClaim?: { id: string; index: number; revision?: number; description?: string };
 }
 
@@ -167,12 +170,12 @@ export function matchesAssignment(line: ClaimLine, assignment: ProjectPerson, pe
 }
 
 function splitTrip(row: PayoutRow, ownCar: boolean, ownFuel: boolean, driverRate: number, vehiclePayment: PayoutRow['payment']): PayoutRow[] {
-  const driver = { ...row, ownCar: undefined, driver: true };
+  const driver = { ...row, tripTotal: row.amount, ownCar: undefined, driver: true };
   if ((!ownCar && !ownFuel) || !row.kilometers) return [driver];
   const driving = Math.max(0, Math.min(row.amount, roundBudgetPrice(row.kilometers * driverRate)));
   const expense = sumClaimAmounts([row.amount, -driving]);
   const vehicle: PayoutRow = {
-    ...row, id: `${row.id}:vehicle`, work: ownCar ? 'Машина' : 'Топливо', amount: expense, expense: true, payment: ownCar ? vehiclePayment : 'cash',
+    ...row, tripTotal: row.amount, id: `${row.id}:vehicle`, work: ownCar ? 'Машина' : 'Топливо', amount: expense, expense: true, payment: ownCar ? vehiclePayment : 'cash',
   };
   return expense === 0 ? [driver] : driving === 0 ? [vehicle] : [{ ...driver, amount: driving }, vehicle];
 }
@@ -201,6 +204,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
         personKey: claim.personnel_id, name: claim.employee_name,
         work: line.work_name || (line.kind === 'warehouse' ? 'Склад' : 'Расходы'),
         amount: amount(line.amount), payment,
+        claimSource: { id: claim.id, index, revision: claim.revision },
         paid: claim.state === 'paid', expense: allowance || road,
         ...(allowance ? { expenseClaim: { id: claim.id, index, revision: claim.revision, description: line.description } } : {}),
         warehouse: line.kind === 'warehouse', workDate: workDay(line.starts_at),
@@ -224,6 +228,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
     const transportDrivers = project.transport.flatMap(trip => journeyDrivers(trip.journey).map((driver, index) => ({
       id: `transport:${trip.id}:${index}`, vehicleId: trip.vehicle_id, driver,
     })));
+    const links = new Map<string, PayoutRow['claimSource']>();
     const matchedDrivers = new Set<string>();
     const paidDrivers = new Set<string>();
 
@@ -232,12 +237,15 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
         const transport = line.kind === 'trip' && line.vehicle_id && transportDrivers.find(row =>
           !matchedDrivers.has(row.id) && row.vehicleId === line.vehicle_id &&
           row.driver.id === claim.personnel_id && row.driver.kilometers === amount(line.kilometers));
+        const source = { id: claim.id, index, revision: claim.revision };
         if (transport) {
+          links.set(transport.id, source);
           matchedDrivers.add(transport.id);
           if (claim.state === 'paid') paidDrivers.add(transport.id);
         } else {
           const person = project.people.find(row => !matchedPeople.has(row.id) && matchesAssignment(line, row, claim.personnel_id));
           if (!person) return;
+          links.set(person.id, source);
           matchedPeople.add(person.id);
           if (claim.state === 'paid') paidPeople.add(person.id);
         }
@@ -257,7 +265,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
         id: `person:${person.id}`, eventId: event.id, date: event.event_date, personKey: person.personnel_id || person.name,
         name: person.name, work, amount: personWorkAmount(person),
         payment: workNameKey(work) === 'склад' ? 'cash' : passenger ? passengerPayment : payment,
-        paid: false, expense: isRoadWork(work), assignment: person, workDate: workDay(person.starts_at),
+        paid: false, expense: isRoadWork(work), assignment: person, claimSource: links.get(person.id), workDate: workDay(person.starts_at),
         ...(person.trip ? { kilometers: amount(person.trip.kilometers), ownCar: person.trip.own_car } : {
           ...(person.days === undefined ? { hours: personWorkHours(person) } : { days: personWorkQuantity(person) }),
           rate: person.rate,
@@ -270,6 +278,8 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
       const passenger = (trip.category ?? deliveryCategory(work)) === 'passenger';
       const add = (id: string, name: string, cost: number, index: string, details: Pick<PayoutRow, 'vehicle' | 'kilometers' | 'driver' | 'expense'>) => rows.push({
         id: `transport:${trip.id}:${index}`, eventId: event.id, date: event.event_date, personKey: id,
+        transportSource: { id: trip.id, driver: index === 'owner' ? null : Number(index) },
+        claimSource: links.get(`transport:${trip.id}:${index}`),
         name, work: details.expense ? 'Машина' : work, amount: cost, payment: passenger ? passengerPayment : details.expense ? 'cash' : payment, paid: false, ...details,
       });
       const owner = trip.journey?.owner;
@@ -277,7 +287,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
       if (owner || vehicleCost) add(owner?.id || '', owner?.name || trip.vehicle, vehicleCost, 'owner', { expense: true, vehicle: trip.vehicle, kilometers: trip.journey?.kilometers });
       journeyDrivers(trip.journey).forEach((driver, index) => {
         if (paidDrivers.has(`transport:${trip.id}:${index}`)) return;
-        add(driver.id, driver.name, driverMileagePayout(driver.kilometers), String(index),
+        add(driver.id, driver.name, driverMileagePayout(driver.kilometers, driver.payout), String(index),
           { expense: false, driver: true, kilometers: driver.kilometers, vehicle: trip.vehicle });
       });
     }

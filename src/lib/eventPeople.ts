@@ -4,7 +4,7 @@ import { isAssignablePersonnel, type Personnel, type WorkItem } from './personne
 import type { EventBudget } from './eventBudgets';
 import type { BudgetItem, Event } from './events';
 import { roundBudgetPrice, ceilCurrencyUnit, calcCombinedUnitPrice, calcDay1UnitPrice, isPersonnelDeliveryWorkName } from './budgetPricing';
-import { lineEstimate, workDurationMinutes } from './employeeClaimMath';
+import { workDurationMinutes } from './employeeClaimMath';
 import { journeyDrivers, type PeopleWorkOrder, type ProjectPerson, type ProjectTransport } from './eventProject';
 import { installationSubworks, installationWorkName, isCombinedInstallationWork, isInstallationBudgetWork, isInstallationGroupWork, usesHandlingRate, workNameKey } from './installationWork';
 
@@ -55,14 +55,15 @@ export function deliveryCategory(name: string): ProjectTransport['category'] {
 export const driverMileageRate = 0.25;
 export const passengerMileageRate = (ownFuel: boolean) => ownFuel ? 0.40 : 0.25;
 export function vehiclePayout(row: ProjectTransport): number {
+  if (row.journey?.owner_payout !== undefined) return row.journey.owner_payout;
   if (row.category === 'passenger' && row.journey) {
     return moneyRound((row.journey.kilometers ?? 0) * passengerMileageRate(Boolean(row.journey.own_fuel)));
   }
   return moneyRound((row.trip_price ?? 0) * (row.employment_type === 'freelance' ? 1 : 0.6));
 }
-export const driverMileagePayout = (kilometers: number) => moneyRound(kilometers * driverMileageRate);
+export const driverMileagePayout = (kilometers: number, payout?: number) => payout ?? moneyRound(kilometers * driverMileageRate);
 export function driverPayout(row: ProjectTransport): number {
-  return moneyRound(journeyDrivers(row.journey).reduce((total, driver) => total + driverMileagePayout(driver.kilometers), 0));
+  return moneyRound(journeyDrivers(row.journey).reduce((total, driver) => total + driverMileagePayout(driver.kilometers, driver.payout), 0));
 }
 export function transportCost(row: ProjectTransport): number {
   return moneyRound(vehiclePayout(row) + driverPayout(row));
@@ -101,9 +102,10 @@ export function personWorkQuantity(person: WorkQuantity): number {
   return Number.isFinite(days) && days >= 0 ? days : 0;
 }
 export function personWorkAmount(person: WorkQuantity & Pick<ProjectPerson, 'rate' | 'trip'>): number {
-  if (person.trip) return lineEstimate({ kind: 'trip', kilometers: person.trip.kilometers, rate: person.rate }, null, { driver_rate: 0, car_rate: 0, fuel_rate: 0 }, true).amount;
+  // The report derives the kilometre rate from the requested total. Round only the final payout.
   const rate = Number((person.rate || '').replace(',', '.'));
-  return Number.isFinite(rate) && rate >= 0 ? moneyRound(rate * personWorkQuantity(person)) : 0;
+  const units = person.trip ? Number(person.trip.kilometers.replace(',', '.')) : personWorkQuantity(person);
+  return Number.isFinite(rate) && rate >= 0 && Number.isFinite(units) && units >= 0 ? moneyRound(rate * units) : 0;
 }
 export function peopleWorkBalance(people: ProjectPerson[], budgetAmount: number, transportAmount = 0) {
   const amount = moneyRound(people.reduce((sum, person) => sum + personWorkAmount(person), transportAmount));

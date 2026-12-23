@@ -43,10 +43,10 @@ export function isInstallationGroupWork(name: string) {
 }
 
 export function usesHandlingRate(name: string) {
-  return workNameKey(name) === 'склад' || /загрузка|разгрузка/i.test(name);
+  return ['склад', 'сборы'].includes(workNameKey(name)) || /загрузка|разгрузка/i.test(name);
 }
 
 export function isHourlyClaimWork(name: string) {
   return !isCombinedInstallationWork(name) && (isInstallationBudgetWork(name) ||
-    ['загрузка', 'разгрузка'].includes(workNameKey(name)) || /склад/i.test(name));
+    ['загрузка', 'разгрузка', 'сборы'].includes(workNameKey(name)) || /склад/i.test(name));
 }

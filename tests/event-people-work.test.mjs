@@ -8,6 +8,7 @@ const staff={id:'one',full_name:'Иван',installation_rate:15,warehouse_rate:1
 let id=0;const next=()=>String(++id);const rows=addWorkPeople([], [staff,freelance],{id:'inst',name:'Монтаж'},next);
 assert.deepEqual(rows.map(row=>[row.group,row.rate,row.hours]),[['team','15',''],['freelance','20','']]);assert.equal(peopleWorkRate(staff,'Работа на складе'),'10');assert.equal(peopleWorkRate({...staff,warehouse_work_rate:17},'Работа на складе'),'17');assert.equal(peopleWorkRate({...staff,warehouse_work_rate:17},'Загрузка'),'10');assert.equal(peopleWorkRate({...staff,warehouse_work_rate:17},'Разгрузка'),'10');assert.equal(peopleWorkRate(staff,'Демонтаж'),'15');
 assert.equal(peopleWorkRate({...staff, warehouse_work_rate:17}, '  Склад '), '10');
+assert.equal(peopleWorkRate({...staff, warehouse_work_rate:17}, '  СБОРЫ '), '10');
 assert.deepEqual(peopleAPI.personWorkPeriod({ hours: '7' }, '2026-11-22'), {
   starts_at: '2026-11-22T00:00', ends_at: '2026-11-22T07:00',
 });

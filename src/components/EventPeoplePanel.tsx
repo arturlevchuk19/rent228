@@ -308,7 +308,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
       if (!delivery && (row.trip || isRoadWork(sourceGroup?.name || ''))) {
         return { ...row, ...emptyRoad, trip: undefined, rate: person ? peopleWorkRate(person, target.name) : '' };
       }
-      if (person && (sameName(target.name, 'Склад') || (hasInstallation && isInstallationGroupWork(target.name)))) {
+      if (person && (sameName(target.name, 'Склад') || sameName(target.name, 'Сборы') || (hasInstallation && isInstallationGroupWork(target.name)))) {
         return { ...row, rate: peopleWorkRate(person, target.name) };
       }
       return row;
@@ -339,7 +339,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
         const ownerGroup = drivers.some(driver => driver.id === journey.owner?.id) ? vehicleGroup : equipment?.id;
         return [
           ...(key === ownerGroup && journey.owner ? [{ id: `${row.id}:owner`, person: journey.owner, label: 'Автомобиль', amount: vehiclePayout(row), vehicle: row.vehicle }] : []),
-          ...(key === vehicleGroup ? drivers.map(driver => ({ id: `${row.id}:driver:${driver.id}`, person: driver, label: `Водитель · ${driver.kilometers} км`, amount: driverMileagePayout(driver.kilometers), vehicle: row.vehicle })) : []),
+          ...(key === vehicleGroup ? drivers.map(driver => ({ id: `${row.id}:driver:${driver.id}`, person: driver, label: `Водитель · ${driver.kilometers} км`, amount: driverMileagePayout(driver.kilometers, driver.payout), vehicle: row.vehicle })) : []),
         ];
       });
       const payees = [...new Map(payouts.map(row => [row.person.id, row.person])).values()];

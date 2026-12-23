@@ -6,10 +6,11 @@ export interface ScheduleEntry { id: string; date: string; title: string; start:
 export interface ProjectTrip { kilometers: string; own_car: boolean; own_fuel: boolean; }
 export interface ProjectPerson { id: string; personnel_id: string; name: string; group: 'team' | 'freelance' | 'external'; rate: string; work_id?: string; work_name?: string; hours?: string; days?: string; starts_at?: string; ends_at?: string; trip?: ProjectTrip; }
 export interface TransportPayee { id: string; name: string; }
-export type TransportDriver = TransportPayee & { kilometers: number };
+export type TransportDriver = TransportPayee & { kilometers: number; payout?: number };
 export interface TransportJourney {
   work_name: string;
   owner?: TransportPayee;
+  owner_payout?: number;
   kilometers?: number;
   own_fuel?: boolean;
   driver?: TransportDriver;
@@ -43,16 +44,19 @@ function normalizeJourney(value: unknown): TransportJourney | undefined {
     const entry = value as Record<string, unknown>;
     return text(entry.id) && text(entry.name) ? { id: text(entry.id), name: text(entry.name) } : undefined;
   };
+  const payout = (amount: unknown) => typeof amount === 'number' && Number.isFinite(amount) && amount >= 0;
   const owner = payee(row.owner);
   const work_name = text(row.work_name);
   if (!work_name) return undefined;
   const readDriver = (value: unknown): TransportDriver | undefined => {
     const person = payee(value);
     const kilometers = (value as { kilometers?: unknown } | undefined)?.kilometers;
-    return person && typeof kilometers === 'number' ? { ...person, kilometers } : undefined;
+    const override = (value as TransportDriver | undefined)?.payout;
+    return person && typeof kilometers === 'number' ? { ...person, kilometers, ...(payout(override) ? { payout: override } : {}) } : undefined;
   };
   const driver = readDriver(row.driver);
   return { work_name,
+    ...(payout(row.owner_payout) ? { owner_payout: Number(row.owner_payout) } : {}),
     ...(owner ? { owner } : {}),
     ...(typeof row.kilometers === 'number' ? { kilometers: row.kilometers, own_fuel: row.own_fuel === true } : {}),
     ...(Array.isArray(row.drivers)

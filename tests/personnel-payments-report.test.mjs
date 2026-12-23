@@ -397,3 +397,50 @@ assert.deepEqual(reportPaymentBalance(december.rows, [{ channel: 'card', amount:
   assert.deepEqual(lines.slice(4), singleDay.slice(4));
   assert.equal(lines.at(-1), 'Левчук Артур: м (8ч) 80р, д (4ч) 40р, Загр/Разгр (3ч) 30р, сопр (2ч) 20р, ИТОГО РАБОТЫ 170р');
 }
+
+{
+  const { changeEntry } = load(resolve('src/lib/reportEntries.ts'));
+  const recalc = edit => buildPersonnelReport({ events: [{...transportEvent, details: edit.p_events[0].details}], claims: [] }).rows;
+  const driver = unpaidReport.rows.find(r => r.id === 'transport:van:0');
+  const owner = unpaidReport.rows.find(r => r.id === 'transport:van:owner');
+  const price = changeEntry([transportEvent], driver, driver.eventId, 17.35, '', false);
+  assert.equal(recalc(price).find(r => r.id === driver.id).amount, 17.35);
+  assert.equal(recalc(price).find(r => r.id === owner.id).amount, owner.amount);
+  assert.equal(transportEvent.details.transport[0].journey.drivers[0].payout, undefined);
+  const vehicle = changeEntry([transportEvent], owner, owner.eventId, 45, '', false);
+  assert.equal(recalc(vehicle).find(r => r.id === owner.id).amount, 45);
+  for (const [remove, keep] of [[owner, driver], [driver, owner]]) {
+    const next = recalc(changeEntry([transportEvent], remove, remove.eventId, 0, '', true));
+    assert(!next.some(r => r.id === remove.id));
+    assert.equal(next.find(r => r.id === keep.id).amount, keep.amount);
+  }
+  const trip = unpaidReport.rows.find(r => r.assignment?.trip);
+  const split = recalc(changeEntry([transportEvent], trip, trip.eventId, 23.45, '', false));
+  assert.equal(split.filter(r => r.assignment?.trip).reduce((sum,r) => sum+r.amount,0), 23.45);
+  const related = {...claims[0], state:'approved', revision:3};
+  const source = {...event, details:{people:[person]}};
+  const target = {...event, id:'other', details:{}};
+  const [linked] = buildPersonnelReport({events:[source], claims:[related]}).rows;
+  const transfer = changeEntry([source,target], linked, target.id, 100, '', false);
+  assert.equal(transfer.p_claim.id, related.id);
+  assert.equal(transfer.p_claim.revision,3);
+  assert.equal(transfer.p_events[0].details.people.length,0);
+  assert.equal(transfer.p_events[1].details.people[0].rate,'20');
+  assert.equal(source.details.people[0].rate,'30');
+  assert.throws(() => changeEntry([source], {...linked,paid:true},source.id,0,'',true));
+}
+
+{
+  const { changeEntry, checkClaimOverlap } = load(resolve('src/lib/reportEntries.ts'));
+  const source = {...event, details:{people:[person]}};
+  const [work] = buildPersonnelReport({events:[source], claims:[]}).rows;
+  const employee = { id:'new', full_name:'Другой сотрудник', employment_type:'freelance' };
+  const moved = changeEntry([source],work,event.id,120,'',false,{employee, work:{id:'prep',name:'Сборы'}});
+  const result = moved.p_events[0].details.people[0];
+  assert.equal(result.personnel_id,employee.id);
+  assert.equal(result.work_name,'Сборы');
+  assert.equal(result.rate,'24');
+  assert.throws(() => checkClaimOverlap(claims, event.id, person), /уже есть/);
+  assert.doesNotThrow(() => checkClaimOverlap(claims, 'other', person));
+  assert.throws(() => changeEntry([source],{...work,claimSource:{id:'linked'}},event.id,120,'',false,{employee}));
+}

@@ -1,6 +1,7 @@
+import { ReportEntryEditor, type EntrySelection } from '../components/ReportEntryEditor';
 import { Fragment, useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Download, Maximize, Pencil, X } from 'lucide-react';
+import { Plus, Download, Maximize, Pencil, X } from 'lucide-react';
 import { Calendar } from './Calendar';
 import { balances, ledgerLines, totalDue, type LedgerData } from '../lib/personnelLedger';
 import { PersonnelLedger } from '../components/PersonnelLedger';
@@ -11,7 +12,7 @@ import { useAuth } from '../contexts/authContext';
 import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
-import { buildPersonnelReport, rateForReportAmount, reportWeeks, reportWorkKey, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData, type ReportEvent } from '../lib/personnelPaymentsReport';
+import { buildPersonnelReport, reportWeeks, reportWorkKey, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData } from '../lib/personnelPaymentsReport';
 import { installationSubworks, installationWorkName, isInstallationGroupWork } from '../lib/installationWork';
 import { canAccess } from '../lib/roles';
 import { supabase } from '../lib/supabase';
@@ -43,15 +44,11 @@ export default function PersonnelPaymentsReport() {
   const canEdit = permitted && !closed;
   const [reload, setReload] = useState(0);
   const [person, setPerson] = useState('');
-  const [editing, setEditing] = useState<{ row: PayoutRow; value: string }>();
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
-  const [saveError, setSaveError] = useState('');
+  const [selection, selectEntry] = useState<EntrySelection>();
+  const [refreshing, setRefreshing] = useState(false);
+  const previousPeriod = useRef('');
   const [history, setHistory] = useState(false);
   const [expenseIds, setExpenseIds] = useState<string[]>();
-  const [expenseEdit, setExpenseEdit] = useState<{ row: PayoutRow; amount: string; description: string }>();
-  const [expenseBusy, setExpenseBusy] = useState(false);
-  const [expenseError, setExpenseError] = useState('');
   const [fullScreen, setFullScreen] = useState(false);
   const [tableScale, setTableScale] = useState(100);
   const [tableSize, setTableSize] = useState({ width: 0, height: 0 });
@@ -117,15 +114,19 @@ export default function PersonnelPaymentsReport() {
 
   useEffect(() => {
     let current = true;
-    setData(undefined);
-    setPayoutData(undefined);
+    const period = user?.id + month;
+    if (previousPeriod.current !== period) {
+      previousPeriod.current = period;
+      setData(undefined);
+      setPayoutData(undefined);
+      setPerson('');
+    }
     setError('');
-    setEditing(undefined);
-    setSaveError('');
-    setPerson('');
+    setRefreshing(true);
     const args = { p_month: month + '-01' };
     void supabase.rpc('personnel_ledger', args).then(result => {
       if (!current) return;
+      setRefreshing(false);
       if (result.error) setError(getErrorMessage(result.error));
       else {
         const ledger = result.data as LedgerData;
@@ -223,7 +224,7 @@ export default function PersonnelPaymentsReport() {
       const dates = [...new Set(matches.map(row => row.workDate ?? ''))].sort();
       return dates.length > 1 ? dates.map(date => ({ key, name, date })) : [{ key, name, date: undefined }];
     });
-    const hasVehicleExpense = rows.some(row => row.eventId === event.id && isVehicleExpense(row) && row.amount !== 0);
+    const hasVehicleExpense = rows.some(row => row.eventId === event.id && isVehicleExpense(row) && (row.amount !== 0 || (canEdit && !exportOpen)));
     return { event, columns, balance, hasVehicleExpense };
   });
   const hasStandalone = rows.some(row => !row.eventId && !row.warehouse && !isOtherExpense(row));
@@ -252,102 +253,23 @@ export default function PersonnelPaymentsReport() {
 
   const openExpenses = (entries: PayoutRow[]) => {
     setExpenseIds(entries.map(row => row.id));
-    setExpenseEdit(undefined);
-    setExpenseError('');
+
   };
   const renderExpenseTotal = (entries: PayoutRow[]) => entries.length
     ? <button type="button" className="min-h-8 rounded px-1 text-[#705000] underline underline-offset-2 hover:bg-[#fff2cc]"
       aria-label={`Показать иные расходы, ${money.format(sum(entries))} BYN`} onClick={() => openExpenses(entries)}>{money.format(sum(entries))}</button>
     : moneyCell(0);
-  const saveExpense = async () => {
-    const source = expenseEdit?.row.expenseClaim;
-    if (!expenseEdit || !source || source.revision === undefined || !canEdit || expenseBusy || expenseEdit.row.paid) return;
-    const raw = expenseEdit.amount.trim().replace(',', '.');
-    const amount = /^\d+(?:\.\d{1,2})?$/.test(raw) ? Number(raw) : NaN;
-    const description = expenseEdit.description.trim();
-    if (!(amount > 0 && amount <= 10000000) || !description || description.length > 2000) {
-      setExpenseError('Укажите назначение и положительную сумму с точностью до копеек.');
-      return;
-    }
-    setExpenseBusy(true);
-    setExpenseError('');
-    try {
-      const { data: revision, error } = await supabase.rpc('personnel_report_update_expense', {
-        p_claim: source.id, p_revision: source.revision, p_line: source.index, p_amount: amount, p_description: description,
-      });
-      if (error) throw error;
-      setData(current => current && { ...current, claims: current.claims.map(claim => claim.id !== source.id ? claim : {
-        ...claim, revision, lines: claim.lines.map((line, index) => index === source.index ? { ...line, amount, description } : line),
-      }) });
-      setExpenseEdit(undefined);
-    } catch (caught) {
-      setExpenseError(getErrorMessage(caught));
-    } finally {
-      setExpenseBusy(false);
-    }
-  };
   const expenseEntries = expenseIds ? rows.filter(row => expenseIds.includes(row.id)) : [];
-
-  const save = async () => {
-    if (!data || !editing?.row.assignment || savingRef.current || !canEdit) return;
-    const raw = editing.value.trim().replace(',', '.');
-    const value = /^\d+(?:\.\d{1,2})?$/.test(raw) ? Number(raw) : NaN;
-    const rate = rateForReportAmount(editing.row.assignment, value);
-    if (rate === null) {
-      setSaveError('Укажите сумму в BYN с точностью до копеек и проверьте количество часов или дней.');
-      return;
-    }
-    const event = data.events.find(row => row.id === editing.row.eventId);
-    if (!event) return;
-    const assignmentId = editing.row.assignment.id;
-    const original = event.details;
-    const people = Array.isArray(original.people) ? original.people as { id: string; rate?: string }[] : [];
-    if (people.filter(row => row.id === assignmentId).length !== 1) {
-      setSaveError('Назначение изменилось. Обновите отчёт.');
-      return;
-    }
-    savingRef.current = true;
-    setSaving(true);
-    setSaveError('');
-    try {
-      const { data: updated, error } = await supabase.rpc('accounting_event_save', {
-        p_event: event.id, p_previous: original,
-        p_details: {
-          ...original,
-          people: people.map(row => row.id === assignmentId ? { ...row, rate } : row),
-          transport: original.transport ?? [],
-          people_works: original.people_works ?? [],
-        },
-      });
-      if (error) throw error;
-      setData(current => current && ({
-        ...current, events: current.events.map(row => row.id === event.id ? { ...row, details: updated as ReportEvent['details'] } : row),
-      }));
-      setEditing(undefined);
-    } catch (error) {
-      setSaveError(getErrorMessage(error));
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
+  const interactive = canEdit && !exportOpen && !refreshing;
+  const edit = (row: PayoutRow) => {
+    setExpenseIds(undefined);
+    selectEntry({ row, kind: row.expenseClaim ? 'expense' : 'work' });
   };
-
   const renderWork = (entry: PayoutRow) => {
-    const isEditing = !exportOpen && editing?.row.eventId === entry.eventId && editing?.row.id === entry.id;
     const quantity = entry.days ?? entry.hours;
-    const editable = canEdit && entry.assignment && (quantity ?? 0) > 0;
     return <div key={entry.id} className="flex flex-col items-end py-0.5">
-      {isEditing ? <div className="inline-flex items-center gap-0.5">
-        <input autoFocus inputMode="decimal" aria-label={`Сумма за ${entry.work}, ${entry.name}`} value={editing.value} disabled={saving}
-          onChange={event => setEditing({ row: entry, value: event.target.value })}
-          onKeyDown={event => {
-            if (event.key === 'Enter') { event.preventDefault(); void save(); }
-            if (event.key === 'Escape' && !saving) { setEditing(undefined); setSaveError(''); }
-          }} className="min-h-10 w-20 rounded border border-[#967018] bg-white px-1.5 text-right text-base tabular-nums text-[#202124]" />
-        <button type="button" disabled={saving} aria-label="Сохранить сумму" onClick={() => void save()} className="inline-grid h-9 w-8 place-items-center rounded text-[#176338] hover:bg-[#e4efdf]"><Check className="h-4 w-4" /></button>
-        <button type="button" disabled={saving} aria-label="Отменить редактирование" onClick={() => { setEditing(undefined); setSaveError(''); }} className="inline-grid h-9 w-8 place-items-center rounded hover:bg-[#efefef]"><X className="h-4 w-4" /></button>
-      </div> : editable ? <button type="button" disabled={saving} aria-label={`Изменить сумму за ${entry.work}, ${entry.name}`}
-        onClick={() => { setEditing({ row: entry, value: String(entry.amount) }); setSaveError(''); }}
+      {interactive && !entry.paid ? <button type="button" aria-label={`Изменить ${entry.work}, ${entry.name}`}
+        onClick={() => edit(entry)}
         className="inline-flex min-h-8 items-center gap-1 rounded px-1 font-medium text-[#705000] hover:bg-[#fff2cc]">
         {money.format(entry.amount)}<Pencil aria-hidden="true" className="h-3 w-3" />
       </button> : <span className="font-medium">{money.format(entry.amount)}</span>}
@@ -355,6 +277,15 @@ export default function PersonnelPaymentsReport() {
       {quantity !== undefined && <span className="text-[11px] text-[#4e5054]">{number.format(quantity)} {entry.days === undefined ? 'ч' : 'дн.'} × {entry.rate ? number.format(Number(entry.rate.replace(',', '.'))) : '—'}</span>}
     </div>;
   };
+  const addButton = (target: EntrySelection, label: string, compact = false) => interactive &&
+    <button type="button" aria-label={label} title={label} onClick={() => selectEntry(target)}
+      className={`inline-flex min-h-9 items-center justify-center rounded text-[#725308] hover:bg-[#fff2cc] focus-visible:outline ${compact ? 'w-7' : 'w-full min-w-9'}`}>
+      <Plus size={15} aria-hidden="true" />
+    </button>;
+  const addEntry = interactive && <button type="button" className={control + ' inline-flex items-center gap-1'}
+    onClick={() => selectEntry({ kind: groups.length ? 'work' : 'warehouse', person, event: groups[0]?.event })}>
+    <Plus size={16} aria-hidden="true" />Добавить
+  </button>;
   const sheetCell = 'border border-[#c9cbd0] px-1.5 py-1 sm:px-2.5 sm:py-1.5';
   const sheetNumber = sheetCell + ' whitespace-nowrap text-right tabular-nums';
   const frozen = `${sheetCell} z-10 min-w-[6rem] max-w-[8rem] text-left sm:min-w-[8rem] sm:max-w-[11rem] ${fullScreen
@@ -391,13 +322,26 @@ export default function PersonnelPaymentsReport() {
         <tbody>
           {orderedPeople.map(([key, entries]) => <tr key={key} className="even:bg-[#f8f9fa] hover:bg-[#fffaf0]">
             <th scope="row" className={frozen + ' bg-[#f4f4f5] font-semibold'}>{personName(key, entries)}</th>
-            {warehouseDates.map(date => <td key={date} className={sheetNumber}>{entries.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date).map(renderWork)}</td>)}
+            {warehouseDates.map(date => {
+              const shifts = entries.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date);
+              return <td key={date} className={sheetNumber}>{shifts.length ? shifts.map(renderWork) :
+                addButton({ kind: 'warehouse', date, person: key }, `Добавить работу на складе, ${personName(key, entries)}, ${date}`)}</td>;
+            })}
             {groups.map(({ event, columns, hasVehicleExpense }) => {
               const eventEntries = entries.filter(row => row.eventId === event.id);
+              const expenses = eventEntries.filter(isOtherExpense);
+              const name = personName(key, entries);
               return <ReportGroupCells key={event.id}
+                add={index => {
+                  const col = columns[index];
+                  const kind = !col || /доставк/i.test(col.name) ? 'delivery' : 'work';
+                  return addButton({ kind, event, person: key, work: col?.name, date: col?.date },
+                    `Добавить: ${col?.name || 'Доставка'}, ${name}, ${event.name}`);
+                }}
                 work={columns.map(({ key, date }) => eventEntries.filter(row => !row.expense && reportWorkKey(row.work) === key && (date === undefined || (row.workDate ?? '') === date)))}
                 vehicles={hasVehicleExpense ? eventEntries.filter(isVehicleExpense) : undefined}
-                otherExpenses={renderExpenseTotal(eventEntries.filter(isOtherExpense))}
+                otherExpenses={<>{(expenses.length > 0 || !interactive) && renderExpenseTotal(expenses)}
+                  {addButton({ kind: 'expense', event, person: key }, `Добавить расход, ${name}, ${event.name}`, expenses.length > 0)}</>}
                 expenses={sum(eventEntries.filter(row => row.expense))} total={sum(eventEntries.filter(row => !row.expense))}
                 cellClass={sheetNumber} renderWork={renderWork} format={moneyCell} />;
             })}
@@ -433,15 +377,14 @@ export default function PersonnelPaymentsReport() {
   return <div className="space-y-4">
     <Calendar monthFilter selectedPeriod={{ year: Number(month.slice(0, 4)), month: Number(month.slice(5)) - 1 }}
       onPeriodChange={period => {
-        if (saving || expenseBusy || exporting) return;
+        if (exporting) return;
         setMonth(`${String(period.year).padStart(4, '0')}-${String(period.month + 1).padStart(2, '0')}`);
         setWeek(null);
       }}
       toolbarActions={<label className="grid gap-1 text-xs text-gray-400">Неделя
-        <select className={control} disabled={saving || expenseBusy || exporting} value={week ?? ''} onChange={event => {
+        <select className={control} disabled={exporting} value={week ?? ''} onChange={event => {
           setWeek(event.target.value === '' ? null : Number(event.target.value));
-          setEditing(undefined);
-          setSaveError('');
+
         }}>
           <option value="">Весь месяц</option>
           {weeks.map(({ start, end }, index) => <option key={start} value={index}>{start}–{end}</option>)}
@@ -455,20 +398,23 @@ export default function PersonnelPaymentsReport() {
     {closed && <p className="text-sm text-amber-300">Период закрыт. Корректировки доступны в открытом месяце.</p>}
     {tab === 'report' && <div className="flex flex-wrap items-end gap-3">
       <label className="grid gap-1 text-xs font-medium text-gray-400">Сотрудник
-        <select value={person} disabled={saving} onChange={event => { setPerson(event.target.value); setEditing(undefined); }} className={control}>
+        <select value={person} disabled={refreshing} onChange={event => { setPerson(event.target.value); }} className={control}>
           <option value="">Все сотрудники</option>
           {[...people].sort((a, b) => a[1].localeCompare(b[1], 'ru')).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
       </label>
-      <button type="button" className={control} disabled={saving} onClick={() => setReload(value => value + 1)}>Обновить</button>
-      <button type="button" disabled={!report || saving} aria-haspopup="dialog"
+      <button type="button" className={control} disabled={refreshing} onClick={() => setReload(value => value + 1)}>Обновить</button>
+      <button type="button" disabled={!report || refreshing} aria-haspopup="dialog"
         className={`${control} inline-flex items-center gap-2 disabled:opacity-50`}
         onClick={() => { setExportError(''); setExportOpen(true); }}>
         <Download aria-hidden="true" className="h-4 w-4" />Скачать отчёт
       </button>
     </div>}
+    {selection && data && payoutData && canEdit && <ReportEntryEditor selection={selection} events={data.events} claims={data.claims}
+      people={payoutData.personnel} month={month} onClose={() => selectEntry(undefined)}
+      onSaved={() => { selectEntry(undefined); setReload(n => n + 1); }} />}
     {expenseIds && <PeoplePicker title="Иные расходы" closeLabel="Закрыть список расходов"
-      onClose={() => { if (!expenseBusy) setExpenseIds(undefined); }}>
+      onClose={() => { setExpenseIds(undefined); }}>
       <div className="space-y-3">
         <ul className="divide-y divide-gray-800">
           {expenseEntries.map(row => <li key={row.id} className="space-y-2 py-3">
@@ -479,25 +425,8 @@ export default function PersonnelPaymentsReport() {
               </div>
               <strong className="tabular-nums">{money.format(row.amount)} BYN</strong>
             </div>
-            {expenseEdit?.row.id === row.id ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); void saveExpense(); }}>
-              <label className="grid gap-1 text-sm">Назначение
-                <input value={expenseEdit.description} maxLength={2000} disabled={expenseBusy} className={control}
-                  onChange={event => setExpenseEdit({ ...expenseEdit, description: event.target.value })} />
-              </label>
-              <label className="grid gap-1 text-sm">Сумма, BYN
-                <input inputMode="decimal" value={expenseEdit.amount} disabled={expenseBusy} className={control}
-                  onChange={event => setExpenseEdit({ ...expenseEdit, amount: event.target.value })} />
-              </label>
-              <div className="flex flex-wrap gap-2">
-                <button type="submit" disabled={expenseBusy} className={control}>Сохранить</button>
-                <button type="button" disabled={expenseBusy} className={control} onClick={() => { setExpenseEdit(undefined); setExpenseError(''); }}>Отмена</button>
-              </div>
-              {expenseError && <p role="alert" className="text-sm text-red-300">{expenseError}</p>}
-            </form> : canEdit && !row.paid && row.expenseClaim?.revision !== undefined && <button type="button" disabled={expenseBusy}
-              className="min-h-11 text-sm text-accent-300 hover:underline"
-              onClick={() => { setExpenseError(''); setExpenseEdit({ row, amount: String(row.amount), description: row.expenseClaim?.description || '' }); }}>
-              Изменить расход
-            </button>}
+            {interactive && !row.paid && <button type="button" className="min-h-11 text-sm text-accent-300 hover:underline"
+              onClick={() => edit(row)}>Изменить или удалить</button>}
           </li>)}
         </ul>
         <p className="border-t border-gray-800 pt-3 text-right text-sm font-semibold">Итого {money.format(sum(expenseEntries))} BYN</p>
@@ -533,10 +462,10 @@ export default function PersonnelPaymentsReport() {
                 <dd className="mt-1 text-sm font-semibold tabular-nums text-gray-100">{money.format(value)}</dd></div>)}
           </dl>
         </section>
-        {saveError && <p role="alert" className="text-sm text-red-300">{saveError}</p>}
         <section aria-labelledby="work-report-title" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 px-3 py-2">
             <h2 id="work-report-title" className="text-sm font-semibold sm:text-base">Работы и выплаты, BYN</h2>
+            {addEntry}
             {orderedPeople.length > 0 && <button ref={fullScreenTrigger} type="button" aria-haspopup="dialog"
               className={`${control} inline-flex items-center gap-2`} onClick={() => setFullScreen(true)}>
               <Maximize className="h-4 w-4" aria-hidden="true" />На весь экран
@@ -548,13 +477,13 @@ export default function PersonnelPaymentsReport() {
               className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none overflow-hidden bg-gray-900 p-0 text-gray-100">
               <div className="flex h-full flex-col pb-[env(safe-area-inset-bottom)]">
                 <header className="flex shrink-0 justify-end border-b border-gray-700 px-1 pt-[env(safe-area-inset-top)]">
+                  {addEntry}
                   <button type="button" aria-label="Закрыть полноэкранный отчёт"
                     className="grid h-11 w-11 place-items-center rounded-lg hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
                     onClick={() => setFullScreen(false)}>
                     <X className="h-5 w-5" aria-hidden="true" />
                   </button>
                 </header>
-                {saveError && <p role="alert" className="px-3 py-2 text-sm text-red-300">{saveError}</p>}
                 {paymentGrid}
               </div>
             </dialog>, document.body) : paymentGrid}
@@ -613,13 +542,13 @@ function ReportColumns({ columns, hasVehicleExpense, cellClass }: { columns: Rep
   </Fragment>;
 }
 
-function ReportGroupCells({ work, vehicles, otherExpenses, expenses, total, cellClass, renderWork, format }: {
-  work: PayoutRow[][]; vehicles?: PayoutRow[]; otherExpenses: ReactNode; expenses: number; total: number; cellClass: string;
+function ReportGroupCells({ add, work, vehicles, otherExpenses, expenses, total, cellClass, renderWork, format }: {
+  add: (index: number) => ReactNode; work: PayoutRow[][]; vehicles?: PayoutRow[]; otherExpenses: ReactNode; expenses: number; total: number; cellClass: string;
   renderWork: (row: PayoutRow) => ReactNode; format: (value: number) => string;
 }) {
   return <Fragment>
-    {work.map((entries, index) => <td key={index} className={cellClass}>{entries.map(renderWork)}</td>)}
-    {vehicles && <td className={cellClass}>{vehicles.filter(row => row.amount !== 0).map(renderWork)}</td>}
+    {work.map((entries, index) => <td key={index} className={cellClass}>{entries.length ? entries.map(renderWork) : add(index)}</td>)}
+    {vehicles && <td className={cellClass}>{vehicles.length ? vehicles.map(renderWork) : add(-1)}</td>}
     <td className={cellClass}>{otherExpenses}</td>
     <td className={cellClass + ' bg-[#fff2cc]'}>{format(expenses)}</td>
     <td className={cellClass + ' bg-[#ffe599] font-medium'}>{format(total)}</td>

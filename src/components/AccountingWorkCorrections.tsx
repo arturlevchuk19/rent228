@@ -21,7 +21,7 @@ type Correction = {
   target_kind: Assignment['kind'] | 'claim'; original: { lines?: ClaimLine[] }; proposal: Record<string, string | number | ClaimLine[]>;
 };
 const amountFor = (row: Assignment) => row.kind === 'person' ? personWorkAmount(row.item)
-  : row.kind === 'driver' ? driverMileagePayout(row.part.kilometers) : vehiclePayout(row.item);
+  : row.kind === 'driver' ? driverMileagePayout(row.part.kilometers, row.part.payout) : vehiclePayout(row.item);
 
 function workHoursLabel(hours: number) {
   const minutes = Math.round(hours * 60);
@@ -39,6 +39,8 @@ function mileageCalculation(kilometers: number, rate: number, amount: number) {
 
 function assignmentCalculation(row: Assignment) {
   const amount = amountFor(row);
+  if ((row.kind === 'driver' && row.part.payout !== undefined) ||
+    (row.kind === 'owner' && row.item.journey?.owner_payout !== undefined)) return 'По отчёту · ' + money(amount) + ' BYN';
   if (row.kind === 'driver') return mileageCalculation(row.part.kilometers, driverMileageRate, amount);
   if (row.kind === 'owner') {
     if (row.item.category === 'passenger' && row.item.journey) {
@@ -234,18 +236,19 @@ export function AccountingWorkCorrections({ review, canReview = false, archived,
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const userId = user?.id;
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let active = true;
-    if (!review && !user?.id) return;
+    if (!review && !userId) return;
     const query = supabase.from('accounting_work_corrections').select('*');
-    (review ? query : query.eq('user_id', user!.id)).order('created_at', { ascending: false }).then(({ data, error }) => {
+    (review ? query : query.eq('user_id', userId)).order('created_at', { ascending: false }).then(({ data, error }) => {
       if (!active) return;
       if (error) setError(getErrorMessage(error));
       else { setError(''); setRows(data ?? []); }
     });
     return () => { active = false; };
-  }, [version, archived, review, user?.id]);
+  }, [version, archived, review, userId]);
   const query = search.trim().toLocaleLowerCase('ru-RU');
   const visible = rows.filter(row => (!month || accountingMonth(row.created_at) === month) &&
     `${row.event_name} ${accountingWorkLabel(row.work_name)}`.toLocaleLowerCase('ru-RU').includes(query) &&
