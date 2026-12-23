@@ -444,3 +444,11 @@ assert.deepEqual(reportPaymentBalance(december.rows, [{ channel: 'card', amount:
   assert.doesNotThrow(() => checkClaimOverlap(claims, 'other', person));
   assert.throws(() => changeEntry([source],{...work,claimSource:{id:'linked'}},event.id,120,'',false,{employee}));
 }
+
+const referenceRows = buildPersonnelReport({ events: [], claims: [{
+  id: 'ref', personnel_id: 'p', employee_name: 'Тест', event_id: null, state: 'approved', date: '2026-11-05',
+  lines: [{ kind: 'warehouse', minutes: 510, amount: 0, warehouse_reference_amount: 85 }],
+}] }).rows;
+assert.equal(referenceRows[0].warehouseReference, 85);
+assert.equal(referenceRows[0].amount, 0);
+assert.equal(referenceRows[0].hours, 8.5);

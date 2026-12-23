@@ -37,6 +37,7 @@ export interface PayoutRow {
   vehicle?: string;
   days?: number;
   warehouse?: boolean;
+  warehouseReference?: number;
   workDate?: string;
   rate?: string;
   payment: 'cash' | 'card';
@@ -208,6 +209,8 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
         paid: claim.state === 'paid', expense: allowance || road,
         ...(allowance ? { expenseClaim: { id: claim.id, index, revision: claim.revision, description: line.description } } : {}),
         warehouse: line.kind === 'warehouse', workDate: workDay(line.starts_at),
+        ...(line.kind === 'warehouse' && line.warehouse_reference_amount != null && amount(line.amount) === 0
+          ? { warehouseReference: amount(line.warehouse_reference_amount) } : {}),
         ...(line.kind === 'trip' ? { kilometers: amount(line.kilometers), ownCar: line.own_car, vehicle: line.vehicle_name } : {}),
         ...(line.minutes ? { hours: line.minutes / 60, rate: String(line.rate ?? '') } : {}),
       };

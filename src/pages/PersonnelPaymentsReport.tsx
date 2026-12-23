@@ -250,6 +250,7 @@ export default function PersonnelPaymentsReport() {
   const totalColors = ['bg-[#fff2cc]', 'bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]',
     'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#ffe599]'];
   const sum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.amount));
+  const warehouseSum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.warehouseReference ?? row.amount));
   const summary = (entries: PayoutRow[], personKey?: string) => {
     const due = totalDue(accounts, personKey || person);
     const { accrued, paid } = reportPaymentBalance(entries, reportPayouts.filter(row => !personKey || row.personnel_id === personKey));
@@ -257,7 +258,7 @@ export default function PersonnelPaymentsReport() {
       sum(entries.filter(isOtherExpense)),
       sum(entries.filter(row => row.expense)),
       sum(entries.filter(row => !row.expense && !row.warehouse)),
-      sum(entries.filter(row => row.warehouse)),
+      warehouseSum(entries.filter(row => row.warehouse)),
       accrued.total,
       paid.cash, paid.card, due.cash, due.card, due.total,
     ];
@@ -282,11 +283,13 @@ export default function PersonnelPaymentsReport() {
   const renderWork = (entry: PayoutRow) => {
     const quantity = entry.days ?? entry.hours;
     return <div key={entry.id} className="flex flex-col items-end py-0.5">
-      {interactive && !entry.paid ? <button type="button" aria-label={`Изменить ${entry.work}, ${entry.name}`}
+      {interactive && !entry.paid && entry.warehouseReference == null ? <button type="button" aria-label={`Изменить ${entry.work}, ${entry.name}`}
         onClick={() => edit(entry)}
         className="inline-flex min-h-8 items-center gap-1 rounded px-1 font-medium text-[#705000] hover:bg-[#fff2cc]">
         {money.format(entry.amount)}<Pencil aria-hidden="true" className="h-3 w-3" />
-      </button> : <span className="font-medium">{money.format(entry.amount)}</span>}
+      </button> : <span className="font-medium">{money.format(entry.warehouseReference ?? entry.amount)}
+        {entry.warehouseReference != null && <small className="block">Справочно · без начисления</small>}
+      </span>}
       {entry.expense && entry.vehicle && <span className="text-[11px] text-[#4e5054]">{entry.vehicle}</span>}
       {quantity !== undefined && <span className="text-[11px] text-[#4e5054]">{number.format(quantity)} {entry.days === undefined ? 'ч' : 'дн.'} × {entry.rate ? number.format(Number(entry.rate.replace(',', '.'))) : '—'}</span>}
     </div>;
@@ -347,7 +350,7 @@ export default function PersonnelPaymentsReport() {
         </tbody>
         <tfoot className="bg-[#efefef] font-semibold"><tr>
           <th scope="row" className={frozen + ' bg-[#efefef]'}>Итого</th>
-          {warehouseDates.map(date => <td key={date} className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date)))}</td>)}
+          {warehouseDates.map(date => <td key={date} className={sheetNumber}>{moneyCell(warehouseSum(rows.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date)))}</td>)}
           {groups.map(({ event, columns, hasVehicleExpense }) => {
             const entries = rows.filter(row => row.eventId === event.id);
             return <ReportGroupTotals key={event.id} values={[
