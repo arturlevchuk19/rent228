@@ -1,3 +1,4 @@
+import { watchAccountingChanges } from '../lib/accountingLive';
 import { ClaimDeliveryVehiclePicker } from '../components/ClaimDeliveryVehiclePicker';
 import { deliveryCategory } from '../lib/eventPeople';
 import { AccountingEventMarker } from '../components/AccountingEventMarker';
@@ -60,8 +61,31 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
  });
  const month = `${String(period.year).padStart(4, '0')}-${String(period.month + 1).padStart(2, '0')}`;
  const [editor,setEditor]=useState<{claim:EmployeeClaim|null;kind?:ClaimKind}|null>(null),[ratesOpen,setRatesOpen]=useState(false);
- const load=useCallback(async()=>{setLoading(true);try{const [context,claims]=await Promise.all([claimBootstrap(),listClaims(review?undefined:user?.id)]);setBoot(context);setRows(claims);setError('');}catch(caught){setError(getErrorMessage(caught));}finally{setLoading(false);}},[review,user?.id]);
- useEffect(()=>{void load();},[load, refreshSignal]);
+ const requestId = useRef(0);
+ const load = useCallback(async (background = false) => {
+   const id = ++requestId.current;
+   if (!background) setLoading(true);
+   try {
+     const [context, claims] = await Promise.all([claimBootstrap(), listClaims(review ? undefined : user?.id)]);
+     if (id !== requestId.current) return;
+     setBoot(context);
+     setRows(claims);
+     setError('');
+     if (background) setRefresh(value => value + 1);
+   } catch (caught) {
+     if (id === requestId.current) setError(getErrorMessage(caught));
+   } finally {
+     if (id === requestId.current) setLoading(false);
+   }
+ }, [review, user?.id]);
+ useEffect(() => {
+   void load();
+   const sequence = requestId;
+   return () => { sequence.current++; };
+ }, [load, refreshSignal]);
+ useEffect(() => {
+   if (review && user?.id) return watchAccountingChanges(() => load(true));
+ }, [load, review, user?.id]);
  const updateEventMarker = async (eventId: string, color: AccountingMarkerColor | null) => {
    await saveAccountingEventMarker(eventId, color);
    setBoot(current => current && {

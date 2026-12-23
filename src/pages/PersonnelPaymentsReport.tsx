@@ -1,7 +1,8 @@
-import { ReportEntryEditor, type EntrySelection } from '../components/ReportEntryEditor';
-import { Fragment, useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { watchAccountingChanges } from '../lib/accountingLive';
+import { ReportEntryEditor } from '../components/ReportEntryEditor';
+import { Fragment, useCallback, useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Download, Maximize, Pencil, X } from 'lucide-react';
+import { Download, Maximize, Pencil, X } from 'lucide-react';
 import { Calendar } from './Calendar';
 import { balances, ledgerLines, totalDue, type LedgerData } from '../lib/personnelLedger';
 import { PersonnelLedger } from '../components/PersonnelLedger';
@@ -44,7 +45,7 @@ export default function PersonnelPaymentsReport() {
   const canEdit = permitted && !closed;
   const [reload, setReload] = useState(0);
   const [person, setPerson] = useState('');
-  const [selection, selectEntry] = useState<EntrySelection>();
+  const [selection, selectEntry] = useState<PayoutRow>();
   const [refreshing, setRefreshing] = useState(false);
   const previousPeriod = useRef('');
   const [history, setHistory] = useState(false);
@@ -112,30 +113,43 @@ export default function PersonnelPaymentsReport() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
 
+  const requestId = useRef(0);
+  const loadLedger = useCallback(async (background = false) => {
+    const id = ++requestId.current;
+    if (!background) setRefreshing(true);
+    try {
+      const result = await supabase.rpc('personnel_ledger', { p_month: month + '-01' });
+      if (id !== requestId.current) return;
+      if (result.error) throw result.error;
+      const ledger = result.data as LedgerData;
+      setData(ledger.reports[month] ?? { claims: [], events: [] });
+      setPayoutData(ledger);
+      setError('');
+    } catch (caught) {
+      if (id === requestId.current) setError(getErrorMessage(caught));
+    } finally {
+      if (id === requestId.current) setRefreshing(false);
+    }
+  }, [month]);
+
   useEffect(() => {
-    let current = true;
     const period = user?.id + month;
     if (previousPeriod.current !== period) {
       previousPeriod.current = period;
       setData(undefined);
       setPayoutData(undefined);
       setPerson('');
+      selectEntry(undefined);
+      setExpenseIds(undefined);
     }
-    setError('');
-    setRefreshing(true);
-    const args = { p_month: month + '-01' };
-    void supabase.rpc('personnel_ledger', args).then(result => {
-      if (!current) return;
-      setRefreshing(false);
-      if (result.error) setError(getErrorMessage(result.error));
-      else {
-        const ledger = result.data as LedgerData;
-        setData(ledger.reports[month] ?? { claims: [], events: [] });
-        setPayoutData(ledger);
-      }
-    });
-    return () => { current = false; };
-  }, [month, reload, user?.id]);
+    void loadLedger();
+    const sequence = requestId;
+    return () => { sequence.current++; };
+  }, [month, reload, user?.id, loadLedger]);
+
+  useEffect(() => {
+    if (user?.id) return watchAccountingChanges(() => loadLedger(true));
+  }, [user?.id, loadLedger]);
 
   const weeks = reportWeeks(month);
   const selectedWeek = week === null ? undefined : weeks[week];
@@ -263,7 +277,7 @@ export default function PersonnelPaymentsReport() {
   const interactive = canEdit && !exportOpen && !refreshing;
   const edit = (row: PayoutRow) => {
     setExpenseIds(undefined);
-    selectEntry({ row, kind: row.expenseClaim ? 'expense' : 'work' });
+    selectEntry(row);
   };
   const renderWork = (entry: PayoutRow) => {
     const quantity = entry.days ?? entry.hours;
@@ -277,15 +291,6 @@ export default function PersonnelPaymentsReport() {
       {quantity !== undefined && <span className="text-[11px] text-[#4e5054]">{number.format(quantity)} {entry.days === undefined ? 'ч' : 'дн.'} × {entry.rate ? number.format(Number(entry.rate.replace(',', '.'))) : '—'}</span>}
     </div>;
   };
-  const addButton = (target: EntrySelection, label: string, compact = false) => interactive &&
-    <button type="button" aria-label={label} title={label} onClick={() => selectEntry(target)}
-      className={`inline-flex min-h-9 items-center justify-center rounded text-[#725308] hover:bg-[#fff2cc] focus-visible:outline ${compact ? 'w-7' : 'w-full min-w-9'}`}>
-      <Plus size={15} aria-hidden="true" />
-    </button>;
-  const addEntry = interactive && <button type="button" className={control + ' inline-flex items-center gap-1'}
-    onClick={() => selectEntry({ kind: groups.length ? 'work' : 'warehouse', person, event: groups[0]?.event })}>
-    <Plus size={16} aria-hidden="true" />Добавить
-  </button>;
   const sheetCell = 'border border-[#c9cbd0] px-1.5 py-1 sm:px-2.5 sm:py-1.5';
   const sheetNumber = sheetCell + ' whitespace-nowrap text-right tabular-nums';
   const frozen = `${sheetCell} z-10 min-w-[6rem] max-w-[8rem] text-left sm:min-w-[8rem] sm:max-w-[11rem] ${fullScreen
@@ -324,24 +329,15 @@ export default function PersonnelPaymentsReport() {
             <th scope="row" className={frozen + ' bg-[#f4f4f5] font-semibold'}>{personName(key, entries)}</th>
             {warehouseDates.map(date => {
               const shifts = entries.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date);
-              return <td key={date} className={sheetNumber}>{shifts.length ? shifts.map(renderWork) :
-                addButton({ kind: 'warehouse', date, person: key }, `Добавить работу на складе, ${personName(key, entries)}, ${date}`)}</td>;
+              return <td key={date} className={sheetNumber}>{shifts.map(renderWork)}</td>;
             })}
             {groups.map(({ event, columns, hasVehicleExpense }) => {
               const eventEntries = entries.filter(row => row.eventId === event.id);
               const expenses = eventEntries.filter(isOtherExpense);
-              const name = personName(key, entries);
               return <ReportGroupCells key={event.id}
-                add={index => {
-                  const col = columns[index];
-                  const kind = !col || /доставк/i.test(col.name) ? 'delivery' : 'work';
-                  return addButton({ kind, event, person: key, work: col?.name, date: col?.date },
-                    `Добавить: ${col?.name || 'Доставка'}, ${name}, ${event.name}`);
-                }}
                 work={columns.map(({ key, date }) => eventEntries.filter(row => !row.expense && reportWorkKey(row.work) === key && (date === undefined || (row.workDate ?? '') === date)))}
                 vehicles={hasVehicleExpense ? eventEntries.filter(isVehicleExpense) : undefined}
-                otherExpenses={<>{(expenses.length > 0 || !interactive) && renderExpenseTotal(expenses)}
-                  {addButton({ kind: 'expense', event, person: key }, `Добавить расход, ${name}, ${event.name}`, expenses.length > 0)}</>}
+                otherExpenses={renderExpenseTotal(expenses)}
                 expenses={sum(eventEntries.filter(row => row.expense))} total={sum(eventEntries.filter(row => !row.expense))}
                 cellClass={sheetNumber} renderWork={renderWork} format={moneyCell} />;
             })}
@@ -410,8 +406,8 @@ export default function PersonnelPaymentsReport() {
         <Download aria-hidden="true" className="h-4 w-4" />Скачать отчёт
       </button>
     </div>}
-    {selection && data && payoutData && canEdit && <ReportEntryEditor selection={selection} events={data.events} claims={data.claims}
-      people={payoutData.personnel} month={month} onClose={() => selectEntry(undefined)}
+    {selection && data && payoutData && canEdit && <ReportEntryEditor row={selection} events={data.events} claims={data.claims}
+      onClose={() => selectEntry(undefined)}
       onSaved={() => { selectEntry(undefined); setReload(n => n + 1); }} />}
     {expenseIds && <PeoplePicker title="Иные расходы" closeLabel="Закрыть список расходов"
       onClose={() => { setExpenseIds(undefined); }}>
@@ -465,7 +461,6 @@ export default function PersonnelPaymentsReport() {
         <section aria-labelledby="work-report-title" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 px-3 py-2">
             <h2 id="work-report-title" className="text-sm font-semibold sm:text-base">Работы и выплаты, BYN</h2>
-            {addEntry}
             {orderedPeople.length > 0 && <button ref={fullScreenTrigger} type="button" aria-haspopup="dialog"
               className={`${control} inline-flex items-center gap-2`} onClick={() => setFullScreen(true)}>
               <Maximize className="h-4 w-4" aria-hidden="true" />На весь экран
@@ -477,7 +472,6 @@ export default function PersonnelPaymentsReport() {
               className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none overflow-hidden bg-gray-900 p-0 text-gray-100">
               <div className="flex h-full flex-col pb-[env(safe-area-inset-bottom)]">
                 <header className="flex shrink-0 justify-end border-b border-gray-700 px-1 pt-[env(safe-area-inset-top)]">
-                  {addEntry}
                   <button type="button" aria-label="Закрыть полноэкранный отчёт"
                     className="grid h-11 w-11 place-items-center rounded-lg hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
                     onClick={() => setFullScreen(false)}>
@@ -542,13 +536,13 @@ function ReportColumns({ columns, hasVehicleExpense, cellClass }: { columns: Rep
   </Fragment>;
 }
 
-function ReportGroupCells({ add, work, vehicles, otherExpenses, expenses, total, cellClass, renderWork, format }: {
-  add: (index: number) => ReactNode; work: PayoutRow[][]; vehicles?: PayoutRow[]; otherExpenses: ReactNode; expenses: number; total: number; cellClass: string;
+function ReportGroupCells({ work, vehicles, otherExpenses, expenses, total, cellClass, renderWork, format }: {
+  work: PayoutRow[][]; vehicles?: PayoutRow[]; otherExpenses: ReactNode; expenses: number; total: number; cellClass: string;
   renderWork: (row: PayoutRow) => ReactNode; format: (value: number) => string;
 }) {
   return <Fragment>
-    {work.map((entries, index) => <td key={index} className={cellClass}>{entries.length ? entries.map(renderWork) : add(index)}</td>)}
-    {vehicles && <td className={cellClass}>{vehicles.length ? vehicles.map(renderWork) : add(-1)}</td>}
+    {work.map((entries, index) => <td key={index} className={cellClass}>{entries.map(renderWork)}</td>)}
+    {vehicles && <td className={cellClass}>{vehicles.map(renderWork)}</td>}
     <td className={cellClass}>{otherExpenses}</td>
     <td className={cellClass + ' bg-[#fff2cc]'}>{format(expenses)}</td>
     <td className={cellClass + ' bg-[#ffe599] font-medium'}>{format(total)}</td>
