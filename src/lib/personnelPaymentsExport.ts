@@ -88,7 +88,9 @@ function quantity(label: string, rows: PayoutRow[]) {
     minutes % 60 && `${minutes % 60}мин`].filter(Boolean).join(' ');
 }
 
-export function employeeSummaryParts(entries: PayoutRow[], section: 'event' | 'warehouse' | 'other' | 'period') {
+const dayOf = (row: PayoutRow) => row.workDate || row.date || '';
+
+export function employeeSummaryParts(entries: PayoutRow[], section: 'event' | 'warehouse' | 'other' | 'period', datedLabels = new Set<string>()) {
   const warehouse = section === 'warehouse';
   const groups = groupRows(entries, row => category(row, section === 'period'));
   const expenses = groups.get('Расходы') ?? [];
@@ -98,9 +100,16 @@ export function employeeSummaryParts(entries: PayoutRow[], section: 'event' | 'w
   const parts: string[] = [];
   for (const label of labels) {
     const group = groups.get(label);
-    if (!group || !hasAmount(total(group))) continue;
-    const units = quantity(label, group);
-    parts.push([warehouse ? '' : label, units && `(${units})`, `${money(total(group))}р`].filter(Boolean).join(' '));
+    if (!group) continue;
+    const byDay = datedLabels.has(label) ? groupRows(group, dayOf) : new Map([['', group]]);
+    for (const day of [...byDay.keys()].sort()) {
+      const entriesForDay = byDay.get(day)!;
+      const amount = total(entriesForDay);
+      if (!hasAmount(amount)) continue;
+      const units = quantity(label, entriesForDay);
+      parts.push([warehouse ? '' : label, day && date(day).slice(0, 5),
+        units && `(${units})`, `${money(amount)}р`].filter(Boolean).join(' '));
+    }
   }
   if (section === 'period') {
     const deliveryTotal = total(groups.get('водитель') ?? []);
@@ -119,9 +128,17 @@ export function employeeSummaryParts(entries: PayoutRow[], section: 'event' | 'w
 
 function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], section: 'event' | 'warehouse' | 'other' | 'period') {
   const warehouse = section === 'warehouse';
+  const datedLabels = new Set<string>();
+  if (section === 'event') {
+    const byCategory = groupRows(rows, row => category(row));
+    for (const label of ['м', 'д', 'Загр/Разгр']) {
+      const days = new Set((byCategory.get(label) ?? []).map(dayOf));
+      if (days.size > 1) datedLabels.add(label);
+    }
+  }
   const people = groupRows(rows, row => row.personKey || row.name);
   for (const entries of [...people.values()].sort((a, b) => a[0].name.localeCompare(b[0].name, 'ru'))) {
-    const parts = employeeSummaryParts(entries, section);
+    const parts = employeeSummaryParts(entries, section, datedLabels);
     if (!parts.length) continue;
     const totals = section === 'period' ? '' : paymentTotals(entries);
     const name = entries[0].name.trim().split(/\s+/).slice(0, 2).join(' ');

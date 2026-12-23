@@ -375,3 +375,25 @@ assert.deepEqual(reportPaymentBalance(december.rows, [{ channel: 'card', amount:
   assert.deepEqual(employeeSummaryParts(report.rows, 'period'), ['Расходы: 50р']);
   assert.equal(personalVenueReport([], undefined, [outside], '2026-11').rows[0].amount, 25);
 }
+
+{
+  const { buildPaymentReportParagraphs } = load(resolve('src/lib/personnelPaymentsExport.ts'));
+  const task = (work, day, hours) => ({
+    eventId: 'site', personKey: 'a', name: 'Левчук Артур', payment: 'cash',
+    date: '2026-07-20', workDate: `2026-07-${day}`, work, hours, amount: hours * 10,
+  });
+  const rows = [
+    task('Монтаж', 20, 2), task('Монтаж', 19, 4), task('Монтаж', 19, 2),
+    task('Демонтаж', 21, 1), task('Демонтаж', 22, 3),
+    task('Загрузка(монтаж)', 19, 1), task('Сборы', 19, 1), task('Разгрузка(монтаж)', 20, 1),
+    task('Техник', 19, 1), task('Техник', 20, 1),
+  ];
+  const render = items => buildPaymentReportParagraphs({
+    rows: items, events: [{ rows: items, event: { event_date: '2026-07-20' } }],
+  }, 'Июль', '').map(p => p.text);
+  const lines = render(rows);
+  assert.equal(lines[3], 'Левчук Артур: м 19.07 (6ч) 60р, м 20.07 (2ч) 20р, д 21.07 (1ч) 10р, д 22.07 (3ч) 30р, Загр/Разгр 19.07 (2ч) 20р, Загр/Разгр 20.07 (1ч) 10р, Техник (2ч) 20р');
+  const singleDay = render(rows.map(row => ({ ...row, workDate: row.date })));
+  assert.deepEqual(lines.slice(4), singleDay.slice(4));
+  assert.equal(lines.at(-1), 'Левчук Артур: м (8ч) 80р, д (4ч) 40р, Загр/Разгр (3ч) 30р, сопр (2ч) 20р, ИТОГО РАБОТЫ 170р');
+}
