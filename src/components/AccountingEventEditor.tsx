@@ -12,20 +12,33 @@ import { EventPeoplePanel, type StaffTemplate } from './EventPeoplePanel';
 
 interface EventAccountingData { details: unknown; personnel: PeopleDirectoryEntry[]; catalog: PeopleWork[] }
 
-export function AccountingEventEditor({ event, editable, refreshSignal, addCategoryRequest, onPendingChange, claims, onOpenClaim }: { event: ClaimEvent; editable: boolean; refreshSignal?: number; addCategoryRequest?: number; onPendingChange?: (eventId: string, pending: boolean) => void; claims: EmployeeClaim[]; onOpenClaim: (claim: EmployeeClaim) => void }) {
+interface BudgetSnapshot {
+  eventId: string;
+  budgets: EventBudget[];
+  items: BudgetItem[];
+  assigned: Pick<PeopleDirectoryEntry, 'id' | 'full_name' | 'employment_type'>[];
+}
+
+export function AccountingEventEditor({ editorUpdates, event, editable, refreshSignal, addCategoryRequest, onPendingChange, claims, onOpenClaim }: { editorUpdates: EventTarget; event: ClaimEvent; editable: boolean; refreshSignal?: number; addCategoryRequest?: number; onPendingChange?: (eventId: string, pending: boolean) => void; claims: EmployeeClaim[]; onOpenClaim: (claim: EmployeeClaim) => void }) {
   const changed = useRef(0);
+  const [backgroundRefresh, setBackgroundRefresh] = useState(0);
+  useEffect(() => {
+    const refresh = () => setBackgroundRefresh(value => value + 1);
+    editorUpdates.addEventListener('refresh', refresh);
+    return () => editorUpdates.removeEventListener('refresh', refresh);
+  }, [editorUpdates]);
   const [context, setContext] = useState<EventAccountingData>();
   const [project, setProject] = useState<EventProjectDetails>();
-  const [budgets, setBudgets] = useState<EventBudget[]>([]);
-  const [assigned, setAssigned] = useState<Pick<PeopleDirectoryEntry,'id'|'full_name'|'employment_type'>[]>([]);
+  const [snapshot, setSnapshot] = useState<BudgetSnapshot>();
+  const currentBudget = snapshot?.eventId === event.id ? snapshot : undefined;
+  const { budgets = [], assigned = [], items = [] } = currentBudget ?? {};
   const [templates, setTemplates] = useState<StaffTemplate[]>([]);
-  const [items, setItems] = useState<BudgetItem[]>([]);
   const [error, setError] = useState('');
   const [budgetError, setBudgetError] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [retry, setRetry] = useState(0);
-  const [budgetLoading, setBudgetLoading] = useState(true);
+  const budgetLoading = !currentBudget && !budgetError;
 
   useEffect(() => {
     let current = true;
@@ -42,7 +55,7 @@ export function AccountingEventEditor({ event, editable, refreshSignal, addCateg
     let active = true;
     const revision = changed.current;
     supabase.rpc('accounting_event_open', { p_event: event.id }).then(({ data, error }) => {
-      if (active && !error && changed.current === revision) {
+      if (active && !error && changed.current === revision && JSON.stringify(context) !== JSON.stringify(data)) {
         setContext(data);
         setProject(normalizeProjectDetails(data.details));
       }
@@ -50,19 +63,22 @@ export function AccountingEventEditor({ event, editable, refreshSignal, addCateg
     return () => { active = false; };
     // Only external edits trigger refresh. Local drafts are compared against the loaded snapshot.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [event.id, refreshSignal]);
+  }, [event.id, refreshSignal, backgroundRefresh]);
 
   useEffect(() => {
     let current = true;
-    setBudgetLoading(true);
+    // Keep the last complete estimate visible while the next one is in flight.
     supabase.rpc('accounting_event_budget', { p_event: event.id }).then(({ data, error }) => {
       if (!current) return;
       if (error) setBudgetError(getErrorMessage(error));
-      else { setBudgets(data.budgets); setItems(data.items); setAssigned(data.assigned); setBudgetError(''); }
-      setBudgetLoading(false);
+      else {
+        const next: BudgetSnapshot = { eventId: event.id, budgets: data.budgets, items: data.items, assigned: data.assigned };
+        setSnapshot(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+        setBudgetError('');
+      }
     });
     return () => { current = false; };
-  }, [event.id, refreshSignal, retry]);
+  }, [event.id, refreshSignal, backgroundRefresh, retry]);
 
   useEffect(() => {
     let active = true;

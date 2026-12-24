@@ -46,6 +46,8 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
  const [boot,setBoot]=useState<ClaimBootstrap|null>(null),[rows,setRows]=useState<EmployeeClaim[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true),[filter,setFilter]=useState('all'),[search,setSearch]=useState('');
  const [tab, setTab] = useState<'events' | 'warehouse' | 'requests' | 'moderation' | 'archive'>('events');
  const [refresh, setRefresh] = useState(0);
+ // Open editors also need to check assignments when the event list has not changed.
+ const [editorUpdates] = useState(() => new EventTarget());
  const [eventSearch, setEventSearch] = useState('');
  const [eventSearchOpen, setEventSearchOpen] = useState(false);
  const eventSearchButton = useRef<HTMLButtonElement>(null);
@@ -68,16 +70,16 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
    try {
      const [context, claims] = await Promise.all([claimBootstrap(), listClaims(review ? undefined : user?.id)]);
      if (id !== requestId.current) return;
-     setBoot(context);
-     setRows(claims);
+     setBoot(previous => background && JSON.stringify(previous) === JSON.stringify(context) ? previous : context);
+     setRows(previous => background && JSON.stringify(previous) === JSON.stringify(claims) ? previous : claims);
      setError('');
-     if (background) setRefresh(value => value + 1);
+     if (background) editorUpdates.dispatchEvent(new Event('refresh'));
    } catch (caught) {
      if (id === requestId.current) setError(getErrorMessage(caught));
    } finally {
      if (id === requestId.current) setLoading(false);
    }
- }, [review, user?.id]);
+ }, [review, user?.id, editorUpdates]);
  useEffect(() => {
    void load();
    const sequence = requestId;
@@ -161,7 +163,7 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
         onClick={() => selectTab(key)}>{label}</button>)}
   </nav>}
   <div hidden={tab !== 'events'}>{review
-    ? <AccountingEventWork events={boot?.events ?? []} claims={rows}
+    ? <AccountingEventWork editorUpdates={editorUpdates} events={boot?.events ?? []} claims={rows}
       month={month} search={eventSearch} loading={loading} onMarkerChange={updateEventMarker} onPendingChange={onPendingChange} editable={manager} refreshSignal={refresh + (refreshSignal ?? 0)} onOpenClaim={claim => setEditor({claim})} />
     : <PersonalAccountingWork key={user?.id} ready={!loading && !error && !!boot} driverRate={boot?.settings.driver_rate} refresh={refresh} month={month} search={eventSearch} claims={rows} events={boot?.events ?? []} onOpenClaim={claim => setEditor({claim})}>
       <WarehouseWork claims={rows} month={month} loading={loading} onOpen={claim => setEditor({claim})} personal />
@@ -200,10 +202,10 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
   {ratesOpen&&boot&&<RatesDialog rates={boot.settings} onClose={()=>setRatesOpen(false)} onSaved={()=>{setRatesOpen(false);void load();}}/>}
  </div>;
 }
-function AccountingEventWork({ events, claims, month, search, loading, editable, refreshSignal, onOpenClaim, onPendingChange, onMarkerChange }: {
+function AccountingEventWork({ editorUpdates, events, claims, month, search, loading, editable, refreshSignal, onOpenClaim, onPendingChange, onMarkerChange }: {
   events: ClaimBootstrap['events']; claims: EmployeeClaim[];
   onMarkerChange: (eventId: string, color: AccountingMarkerColor | null) => Promise<void>;
-  month: string; search: string; loading: boolean; editable: boolean; refreshSignal: number; onPendingChange?: (eventId: string, pending: boolean) => void; onOpenClaim: (claim: EmployeeClaim) => void;
+  editorUpdates: EventTarget; month: string; search: string; loading: boolean; editable: boolean; refreshSignal: number; onPendingChange?: (eventId: string, pending: boolean) => void; onOpenClaim: (claim: EmployeeClaim) => void;
 }) {
   const [categoryRequest, setCategoryRequest] = useState<{ eventId: string; sequence: number }>();
   const [opened, setOpened] = useState<Map<string, boolean>>(new Map());
@@ -242,7 +244,7 @@ function AccountingEventWork({ events, claims, month, search, loading, editable,
           {editable && <AccountingEventMarker color={event.accounting_marker_color ?? null} onSave={color => onMarkerChange(event.id, color)} />}
         </header>
         <div id={panelId} hidden={!expanded} className="space-y-3 border-t border-gray-800 p-3">
-          {opened.has(event.id) && <><AccountingEventEditor event={event} editable={editable} refreshSignal={refreshSignal} onPendingChange={onPendingChange}
+          {opened.has(event.id) && <><AccountingEventEditor editorUpdates={editorUpdates} event={event} editable={editable} refreshSignal={refreshSignal} onPendingChange={onPendingChange}
             claims={claims.filter(row => row.event_id === event.id)} onOpenClaim={onOpenClaim}
             addCategoryRequest={categoryRequest?.eventId === event.id ? categoryRequest.sequence : undefined} />
           <AccountingExpenseGroups insideEvent claims={claims.filter(row => row.event_id === event.id)} onOpen={onOpenClaim} /></>}
