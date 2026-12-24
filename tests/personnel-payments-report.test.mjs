@@ -552,3 +552,15 @@ assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);
   assert.equal(validContractAmount('-2'), false);
   assert.equal(validContractAmount(''), false);
 }
+
+{
+  const { gridColumnTitle } = load(resolve('src/lib/paymentGrid.ts'));
+  const crew = ['a', 'b', 'c', 'a'].map(personKey => ({ personKey, work: 'Монтаж', amount: 10 }));
+  const drivers = ['a', 'b'].map(personKey => ({ personKey, work: 'Доставка', driver: true, amount: 10 }));
+  const car = { work: 'Машина', vehicle: 'Passat B6', expense: true, amount: 20 };
+  const titles = eventColumns([...crew, ...drivers, { ...car, personKey: 'a' }, { ...car, name: car.vehicle }]).map(gridColumnTitle);
+  assert.ok(titles.includes('Монтаж (3)'));
+  assert.ok(titles.includes('Доставка (2)'));
+  assert.ok(titles.includes('Итого работы'));
+  assert.equal(gridColumnTitle(eventColumns(crew.slice(0, 1))[0]), 'Монтаж (1)');
+}

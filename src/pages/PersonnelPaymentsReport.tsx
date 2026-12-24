@@ -15,7 +15,7 @@ import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
 import { eventWorkTotals, buildPersonnelReport, reportWeeks, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData } from '../lib/personnelPaymentsReport';
-import { deliveryDescription, deliveryPayment, workPayment, eventColumns, gridDescription, otherExpense as isOtherExpense, paymentName, type GridColumn } from '../lib/paymentGrid';
+import { deliveryDescription, deliveryPayment, workPayment, eventColumns, gridColumnTitle, gridDescription, otherExpense as isOtherExpense, paymentName, type GridColumn } from '../lib/paymentGrid';
 import { attachGridZoom } from '../lib/paymentGridZoom';
 import { canAccess } from '../lib/roles';
 import { supabase } from '../lib/supabase';
@@ -298,7 +298,7 @@ export default function PersonnelPaymentsReport() {
             {warehouseDates.map(date => <th key={date} scope="col" className={sheetCell + ' bg-[#fff2cc]'}>{shortDate(date)}</th>)}
             {groups.flatMap(({ event, columns }) => columns.map(col =>
               <th key={event.id + col.key} scope="col" className={sheetCell + ' min-w-20 max-w-32 text-left ' + (columnColor(col.kind) || 'bg-[#f3f3f3]')}>
-                {col.name}
+                {gridColumnTitle(col)}
               </th>))}
             {visibleTotals.map(({ label, index }) => <th key={label} scope="col" className={`${sheetCell} ${totalColors[index]} max-w-28`}>{label}</th>)}
           </tr>

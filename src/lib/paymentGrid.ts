@@ -67,3 +67,15 @@ export function gridDescription(column: GridColumn, entry: PayoutRow) {
   if (column.key === delivery) return deliveryDescription(entry);
   if (column.key === support) return entry.work;
 }
+
+export function gridColumnTitle(column: GridColumn) {
+  if (column.kind !== 'work') return column.name;
+  const people = new Set<string>();
+  for (const row of column.rows) {
+    // A vehicle without an assigned owner gets its own table row.
+    if (!row.personKey && row.vehicle && !row.driver && row.expense) continue;
+    const key = row.personKey || row.name?.trim();
+    if (key) people.add(key);
+  }
+  return `${column.name} (${people.size})`;
+}
