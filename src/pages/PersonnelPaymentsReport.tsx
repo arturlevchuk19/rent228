@@ -367,7 +367,7 @@ export default function PersonnelPaymentsReport() {
                     <span className="max-w-44 whitespace-normal break-words">{shortDate(event.event_date)} · {event.venue || event.name}</span>
                     <ChevronDown size={15} className={collapsed.has(event.id) ? '-rotate-90' : ''} />
                   </button>}
-                {(print || (!dense && !collapsed.has(event.id))) && <EventWorkTotals {...totals} />}
+                {(print || (!dense && !collapsed.has(event.id))) && <EventWorkTotals {...totals} showLabel={false} />}
               </th>;
             })}
             {standalone && <th rowSpan={2} scope="col" data-channel="other" className={sheetCell + ' bg-[#f4cccc]'}>Без мероприятия</th>}
@@ -440,7 +440,7 @@ export default function PersonnelPaymentsReport() {
                         {shortDate(event.event_date)} · {event.name}
                       </button>}
                     {event.venue && <span className="block font-normal">{event.venue}</span>}
-                    <EventWorkTotals {...totals} />
+                    <EventWorkTotals {...totals} showLabel={false} />
                   </th>
                   <td className={cell}>Всего с доставкой</td>
                   <td className={numericCell}>{money.format(workBudget)}</td>
@@ -599,7 +599,6 @@ export default function PersonnelPaymentsReport() {
           </header>
           {renderResults()}
         </section>
-        <p className="text-xs leading-relaxed text-gray-400">Мероприятие относится к периоду по дате начала. Итог работ по факту и по смете указан без доставки, дороги, склада и расходов. Работы, дорога и вождение грузовой машины оплачиваются по способу расчёта мероприятия. Водитель и машина для доставки техперсонала оплачиваются безналично только при безналичном расчёте и наличии этой доставки в выбранной смете. Склад и прочие расходы оплачиваются наличными.</p>
       </>}
     {tab === 'payouts' && <details className="rounded-xl border border-gray-800 bg-gray-900" onToggle={event => setHistory(event.currentTarget.open)}>
       <summary className="cursor-pointer px-3 py-3 text-sm font-medium">История выплат</summary>
