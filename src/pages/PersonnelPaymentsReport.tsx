@@ -44,7 +44,7 @@ export default function PersonnelPaymentsReport() {
   const [refreshing, setRefreshing] = useState(false);
   const previousPeriod = useRef('');
   const [history, setHistory] = useState(false);
-  const [expenseIds, setExpenseIds] = useState<string[]>();
+  const [details, setDetails] = useState<{ title: string; ids: Set<string> }>();
   const [fullScreen, setFullScreen] = useState(false);
   const [staff, setStaff] = useState<Set<string>>(new Set());
   const tableViewport = useRef<HTMLDivElement>(null);
@@ -105,7 +105,7 @@ export default function PersonnelPaymentsReport() {
       setPayoutData(undefined);
       setPerson('');
       selectEntry(undefined);
-      setExpenseIds(undefined);
+      setDetails(undefined);
     }
     void loadLedger();
     const sequence = requestId;
@@ -196,13 +196,16 @@ export default function PersonnelPaymentsReport() {
     'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#ffe599]'];
   const sum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.amount));
   const warehouseSum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.warehouseReference ?? row.amount));
+  const detailFilters: ((row: PayoutRow) => boolean)[] = [
+    isOtherExpense,
+    row => row.expense,
+    row => !row.expense && !row.warehouse,
+  ];
   const summary = (entries: PayoutRow[], personKey?: string) => {
     const due = totalDue(accounts, personKey || person);
     const { accrued, paid } = reportPaymentBalance(entries, reportPayouts.filter(row => !personKey || row.personnel_id === personKey));
     return [
-      sum(entries.filter(isOtherExpense)),
-      sum(entries.filter(row => row.expense)),
-      sum(entries.filter(row => !row.expense && !row.warehouse)),
+      ...detailFilters.map(matches => sum(entries.filter(matches))),
       warehouseSum(entries.filter(row => row.warehouse)),
       accrued.total,
       paid.cash, paid.card, due.cash, due.card, due.total,
@@ -219,18 +222,25 @@ export default function PersonnelPaymentsReport() {
   const shortDate = (date: string) => date.slice(5, 10).split('-').reverse().join('.');
   const moneyCell = (value: number) => value ? money.format(value) : '—';
 
-  const openExpenses = (entries: PayoutRow[]) => {
-    setExpenseIds(entries.map(row => row.id));
-
+  const renderDetailTotal = (entries: PayoutRow[], title: string) => {
+    if (!entries.length) return moneyCell(0);
+    const amount = money.format(sum(entries));
+    return <button type="button" aria-haspopup="dialog"
+      className="min-h-8 rounded px-1 text-[#705000] underline underline-offset-2 hover:bg-[#fff2cc]"
+      aria-label={`Показать ${title.toLowerCase()}, ${amount} BYN`}
+      onClick={() => setDetails({ title, ids: new Set(entries.map(row => row.id)) })}>{amount}</button>;
   };
-  const renderExpenseTotal = (entries: PayoutRow[]) => entries.length
-    ? <button type="button" className="min-h-8 rounded px-1 text-[#705000] underline underline-offset-2 hover:bg-[#fff2cc]"
-      aria-label={`Показать иные расходы, ${money.format(sum(entries))} BYN`} onClick={() => openExpenses(entries)}>{money.format(sum(entries))}</button>
-    : moneyCell(0);
-  const expenseEntries = expenseIds ? rows.filter(row => expenseIds.includes(row.id)) : [];
+  const renderSummary = (entries: PayoutRow[], index: number, value: number) => {
+    const matches = detailFilters[index];
+    return index < detailFilters.length && (index === 0 || week === null)
+      ? renderDetailTotal(entries.filter(matches), totalColumns[index])
+      : moneyCell(value);
+  };
+  const detailEntries = details ? rows.filter(row => details.ids.has(row.id)) : [];
+  const venues = new Map(groups.map(({ event }) => [event.id, event.venue]));
   const interactive = canEdit && !exportOpen && !refreshing;
   const edit = (row: PayoutRow) => {
-    setExpenseIds(undefined);
+    setDetails(undefined);
     selectEntry(row);
   };
   const renderWork = (entry: PayoutRow, compact = false) => {
@@ -255,7 +265,7 @@ export default function PersonnelPaymentsReport() {
     const entries = personKey === undefined ? column.rows : column.rows.filter(row => (row.personKey || row.name) === personKey);
     const detail = column.kind === 'work' || column.kind === 'vehicle';
     return <td key={column.key} className={sheetNumber + columnColor(column.kind)}>
-      {column.kind === 'other' ? renderExpenseTotal(entries) : personKey !== undefined && detail ?
+      {column.kind === 'other' ? renderDetailTotal(entries, 'Иные расходы') : personKey !== undefined && detail ?
         entries.map(entry => {
           const description = gridDescription(column, entry);
           return <div key={entry.id} title={column.key === 'доставка' ? description : entry.work}>
@@ -302,7 +312,7 @@ export default function PersonnelPaymentsReport() {
             })}
             {groups.map(({ columns }) => columns.map(col => renderColumn(col, key)))}
             {hasStandalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row)).map(entry => renderWork(entry))}</td>}
-            {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} font-medium`}>{index === 0 ? renderExpenseTotal(entries.filter(isOtherExpense)) : moneyCell(personTotals.get(key)![index])}</td>)}
+            {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} font-medium`}>{renderSummary(entries, index, personTotals.get(key)![index])}</td>)}
           </tr>)}
         </tbody>
         <tfoot className="bg-[#efefef] font-semibold"><tr>
@@ -310,7 +320,7 @@ export default function PersonnelPaymentsReport() {
           {warehouseDates.map(date => <td key={date} className={sheetNumber}>{moneyCell(warehouseSum(rows.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date)))}</td>)}
           {groups.map(({ columns }) => columns.map(col => renderColumn(col)))}
           {hasStandalone && <td className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row))))}</td>}
-          {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]}`}>{index === 0 ? renderExpenseTotal(rows.filter(isOtherExpense)) : moneyCell(periodTotals[index])}</td>)}
+          {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]}`}>{renderSummary(rows, index, periodTotals[index])}</td>)}
         </tr>
         {visibleTotals.length > 0 && <tr>
           <th scope="row" className={frozen + ' bg-[#efefef]'}>Начислено</th>
@@ -363,15 +373,18 @@ export default function PersonnelPaymentsReport() {
     {selection && data && payoutData && canEdit && <ReportEntryEditor row={selection} events={data.events} claims={data.claims}
       onClose={() => selectEntry(undefined)}
       onSaved={() => { selectEntry(undefined); setReload(n => n + 1); }} />}
-    {expenseIds && <PeoplePicker title="Иные расходы" closeLabel="Закрыть список расходов"
-      onClose={() => { setExpenseIds(undefined); }}>
+    {details && <PeoplePicker title={details.title} closeLabel="Закрыть детализацию"
+      onClose={() => { setDetails(undefined); }}>
       <div className="space-y-3">
         <ul className="divide-y divide-gray-800">
-          {expenseEntries.map(row => <li key={row.id} className="space-y-2 py-3">
+          {detailEntries.map(row => <li key={row.id} className="space-y-2 py-3">
             <div className="flex flex-wrap items-start justify-between gap-x-3 text-sm">
               <div className="min-w-0 break-words">
                 <p className="font-medium">{row.expenseClaim?.description || row.work}</p>
-                <p className="text-xs text-gray-400">{row.name} · {shortDate(row.date)}{row.paid ? ' · Выплачено' : ''}</p>
+                <p className="text-xs text-gray-400">{row.name} · {shortDate(row.workDate || row.date)}{row.paid ? ' · Выплачено' : ''}</p>
+                <p className="text-xs text-gray-400">
+                  {[row.eventId && venues.get(row.eventId), row.vehicle].filter(Boolean).join(' · ')}
+                </p>
               </div>
               <strong className="tabular-nums">{money.format(row.amount)} BYN</strong>
             </div>
@@ -379,7 +392,7 @@ export default function PersonnelPaymentsReport() {
               onClick={() => edit(row)}>Изменить или удалить</button>}
           </li>)}
         </ul>
-        <p className="border-t border-gray-800 pt-3 text-right text-sm font-semibold">Итого {money.format(sum(expenseEntries))} BYN</p>
+        <p className="border-t border-gray-800 pt-3 text-right text-sm font-semibold">Итого {money.format(sum(detailEntries))} BYN</p>
       </div>
     </PeoplePicker>}
     {exportOpen && <PeoplePicker title="Скачать отчёт" closeLabel="Закрыть выбор формата"
