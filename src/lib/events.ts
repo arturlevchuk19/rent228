@@ -119,7 +119,6 @@ export interface Equipment extends Pick<EquipmentItem, 'weight_kg' | 'gross_weig
 }
 
 export interface WorkItem {
-  is_subcontract?: boolean;
   id: string;
   user_id: string;
   name: string;

@@ -533,7 +533,10 @@ assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);
   assert.equal(excluded.revenue, included.revenue);
   assert.deepEqual(eventWorkTotals(excluded), { actual: 150, budget: 300 });
   assert.deepEqual(eventWorkTotals(included), { actual: 300, budget: 600 });
-  assert.deepEqual(eventWorkTotals(run([person])), { actual: 150, budget: 300 });
+  // Even a cached legacy catalog flag must not hide unassigned work or a regular claim.
+  assert.deepEqual(eventWorkTotals(run([person])), { actual: 150, budget: 600 });
+  const regular = run([], [{ ...claims[0], state: 'approved', lines: [{ kind: 'time', work_name: 'Диджей', amount: 80 }] }]);
+  assert.deepEqual(eventWorkTotals(regular), { actual: 80, budget: 600 });
   assert.deepEqual(excluded.rows.map(row => row.work), ['Монтаж']);
   const mixed = run([contractor, { ...djPerson, id: 'staff', personnel_id: 'other' }], [
     { ...claims[0], id: 'dj-claim', state: 'approved', lines: [{ kind: 'time', work_name: ' диджей ', amount: 40 }] },

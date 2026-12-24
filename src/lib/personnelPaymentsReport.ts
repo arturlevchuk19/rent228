@@ -126,10 +126,7 @@ function budgetReport(event: ReportEvent, people: ProjectPerson[]) {
   const items = getEffectiveBudgetItems(event.items.filter(item =>
     budget ? item.budget_id === budget.id || (!item.budget_id && budget.is_primary) : !item.budget_id
   ), settings);
-  const isSubcontract = subcontractMatcher(items.filter(item => item.item_type === 'work').map(item => ({
-    id: item.work_item_id || item.id, name: item.work_item?.name || item.name || '',
-    is_subcontract: item.work_item?.is_subcontract,
-  })), people);
+  const isSubcontract = subcontractMatcher(people);
   const work = new Map<string, number>();
   let hasPassengerDelivery = false;
   let discountable = 0;

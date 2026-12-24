@@ -33,7 +33,6 @@ export function Contacts({ onClientFormOpen, onVenueFormOpen, refreshSignal }: C
   const [editingWork, setEditingWork] = useState<WorkItem | null>(null);
   const [editingEventType, setEditingEventType] = useState<EventTypeItem | null>(null);
   const [workName, setWorkName] = useState('');
-  const [subcontract, setSubcontract] = useState(false);
   const [workUnit, setWorkUnit] = useState('шт');
   const [eventTypeName, setEventTypeName] = useState('');
   const [units, setUnits] = useState<string[] | null>(null);
@@ -168,8 +167,8 @@ export function Contacts({ onClientFormOpen, onVenueFormOpen, refreshSignal }: C
   const handleUpsertWorkItem = async (workItem?: WorkItem) => {
     try {
       if (!workName.trim()) return alert('Название не может быть пустым');
-      if (workItem) await updateWorkItem(workItem.id, { name: workName.trim(), unit: workUnit.trim() || 'шт', is_subcontract: subcontract });
-      else await createWorkItem({ name: workName.trim(), unit: workUnit.trim() || 'шт', is_subcontract: subcontract });
+      if (workItem) await updateWorkItem(workItem.id, { name: workName.trim(), unit: workUnit.trim() || 'шт' });
+      else await createWorkItem({ name: workName.trim(), unit: workUnit.trim() || 'шт' });
       await loadData();
     } catch (error) {
       console.error('Error saving work item:', error);
@@ -272,7 +271,7 @@ export function Contacts({ onClientFormOpen, onVenueFormOpen, refreshSignal }: C
               onClick={() => {
                 if (activeTab === 'clients') onClientFormOpen?.();
                 if (activeTab === 'venues') onVenueFormOpen?.();
-                if (activeTab === 'works') { setEditingWork(null); setWorkName(''); setWorkUnit('шт'); setSubcontract(false); setWorkDialogOpen(true); }
+                if (activeTab === 'works') { setEditingWork(null); setWorkName(''); setWorkUnit('шт'); setWorkDialogOpen(true); }
                 if (activeTab === 'events') {
                   setEditingEventType(null); setEventTypeName(''); setEventTypeDialogOpen(true);
                 }
@@ -462,7 +461,7 @@ export function Contacts({ onClientFormOpen, onVenueFormOpen, refreshSignal }: C
               <table className="w-full">
                 <thead className="bg-gray-800 border-b border-gray-700"><tr><th className="px-3 py-2 text-left text-xs font-medium text-gray-400">Название</th><th className="px-3 py-2 text-left text-xs font-medium text-gray-400">Единица</th><th className="px-3 py-2 text-right text-xs font-medium text-gray-400">Действия</th></tr></thead>
                 <tbody className="divide-y divide-gray-800">{filteredWorkItems.length === 0 ? <tr><td colSpan={3} className="px-3 py-8 text-center text-gray-500 text-sm">Работы не найдены</td></tr> : filteredWorkItems.map((item) => (
-                  <tr key={item.id} className="hover:bg-gray-800/50 transition-colors"><td className="px-3 py-2 text-white text-sm">{item.name}{item.is_subcontract && <span className="ml-2 text-xs text-amber-300">Субподряд</span>}</td><td className="px-3 py-2 text-gray-400 text-sm">{item.unit}</td><td className="px-3 py-2 text-right"><div className="flex items-center justify-end gap-1"><button disabled={!canAccess(user, 'contacts', 2)} onClick={() => { setEditingWork(item); setWorkName(item.name); setWorkUnit(item.unit); setSubcontract(!!item.is_subcontract); setWorkDialogOpen(true); }} className="inline-flex min-h-11 min-w-11 md:min-h-9 md:min-w-9 items-center justify-center text-gray-300 hover:text-accent-300 hover:bg-gray-800 rounded-lg transition-colors" aria-label="Редактировать"><Pencil className="w-3.5 h-3.5" /></button><button disabled={!canAccess(user, 'contacts', 3)} onClick={() => setDeleteDialog({ kind: 'work', id: item.id, title: item.name })} className="inline-flex min-h-11 min-w-11 md:min-h-9 md:min-w-9 items-center justify-center text-red-400 hover:bg-red-900/30 rounded-lg transition-colors" aria-label="Удалить"><Trash2 className="w-3.5 h-3.5" /></button></div></td></tr>
+                  <tr key={item.id} className="hover:bg-gray-800/50 transition-colors"><td className="px-3 py-2 text-white text-sm">{item.name}</td><td className="px-3 py-2 text-gray-400 text-sm">{item.unit}</td><td className="px-3 py-2 text-right"><div className="flex items-center justify-end gap-1"><button disabled={!canAccess(user, 'contacts', 2)} onClick={() => { setEditingWork(item); setWorkName(item.name); setWorkUnit(item.unit); setWorkDialogOpen(true); }} className="inline-flex min-h-11 min-w-11 md:min-h-9 md:min-w-9 items-center justify-center text-gray-300 hover:text-accent-300 hover:bg-gray-800 rounded-lg transition-colors" aria-label="Редактировать"><Pencil className="w-3.5 h-3.5" /></button><button disabled={!canAccess(user, 'contacts', 3)} onClick={() => setDeleteDialog({ kind: 'work', id: item.id, title: item.name })} className="inline-flex min-h-11 min-w-11 md:min-h-9 md:min-w-9 items-center justify-center text-red-400 hover:bg-red-900/30 rounded-lg transition-colors" aria-label="Удалить"><Trash2 className="w-3.5 h-3.5" /></button></div></td></tr>
                 ))}</tbody>
               </table>
             </div>
@@ -480,13 +479,7 @@ export function Contacts({ onClientFormOpen, onVenueFormOpen, refreshSignal }: C
           )}
         </div>
       </div>
-      {workDialogOpen && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-md p-4 space-y-3"><h3 className="text-white font-semibold">{editingWork ? 'Редактировать работу' : 'Новая работа'}</h3><input value={workName} onChange={(e)=>setWorkName(e.target.value)} className="min-h-11 w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded text-white" placeholder="Название" /><input value={workUnit} onChange={(e)=>setWorkUnit(e.target.value)} className="min-h-11 w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded text-white" placeholder="Ед. изм." />
-        <label className="flex items-start gap-3 text-sm text-gray-200">
-          <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={subcontract} onChange={e => setSubcontract(e.target.checked)} />
-          <span>Субподряд — оплата по договору
-            <span className="mt-1 block text-xs text-gray-400">Исключить работу из расчёта выплат до назначения людей. После назначения способ оплаты выбирается у каждого человека.</span>
-          </span>
-        </label><div className="flex justify-end gap-2"><button disabled={!canAccess(user, 'contacts', 2)} onClick={()=>setWorkDialogOpen(false)} className="min-h-11 px-3 py-2 text-gray-300">Отмена</button><button disabled={!canAccess(user, 'contacts', 2)} onClick={async()=>{await handleUpsertWorkItem(editingWork||undefined); setWorkDialogOpen(false);}} className="min-h-11 px-3 py-2 bg-accent-500 rounded-lg text-gray-950 font-semibold">Сохранить</button></div></div></div>}
+      {workDialogOpen && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-md p-4 space-y-3"><h3 className="text-white font-semibold">{editingWork ? 'Редактировать работу' : 'Новая работа'}</h3><input value={workName} onChange={(e)=>setWorkName(e.target.value)} className="min-h-11 w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded text-white" placeholder="Название" /><input value={workUnit} onChange={(e)=>setWorkUnit(e.target.value)} className="min-h-11 w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded text-white" placeholder="Ед. изм." /><div className="flex justify-end gap-2"><button disabled={!canAccess(user, 'contacts', 2)} onClick={()=>setWorkDialogOpen(false)} className="min-h-11 px-3 py-2 text-gray-300">Отмена</button><button disabled={!canAccess(user, 'contacts', 2)} onClick={async()=>{await handleUpsertWorkItem(editingWork||undefined); setWorkDialogOpen(false);}} className="min-h-11 px-3 py-2 bg-accent-500 rounded-lg text-gray-950 font-semibold">Сохранить</button></div></div></div>}
       {eventTypeDialogOpen && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-md p-4 space-y-3"><h3 className="text-white font-semibold">{editingEventType ? 'Редактировать тип мероприятия' : 'Новый тип мероприятия'}</h3><input value={eventTypeName} onChange={(e)=>setEventTypeName(e.target.value)} className="min-h-11 w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded text-white" placeholder="Название типа" /><div className="flex justify-end gap-2"><button disabled={!canAccess(user, 'contacts', 2)} onClick={()=>setEventTypeDialogOpen(false)} className="min-h-11 px-3 py-2 text-gray-300">Отмена</button><button disabled={!canAccess(user, 'contacts', 2)} onClick={async()=>{if(!eventTypeName.trim()) return; if(editingEventType) await updateEventType(editingEventType.id,eventTypeName.trim()); else await createEventType(eventTypeName.trim()); await loadData(); setEventTypeDialogOpen(false);}} className="min-h-11 px-3 py-2 bg-accent-500 rounded-lg text-gray-950 font-semibold">Сохранить</button></div></div></div>}
       {deleteDialog && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-md p-4 space-y-3"><h3 className="text-white font-semibold">Удаление</h3><p className="text-gray-300 text-sm">Удалить «{deleteDialog.title}»?</p><div className="flex justify-end gap-2"><button disabled={!canAccess(user, 'contacts', 3)} onClick={()=>setDeleteDialog(null)} className="min-h-11 px-3 py-2 text-gray-300">Отмена</button><button disabled={!canAccess(user, 'contacts', 3)} onClick={async()=>{if(deleteDialog.kind==='work') await handleDeleteWorkItem(deleteDialog.id); else {const t=eventTypes.find(x=>x.id===deleteDialog.id); if(t) await handleDeleteEventType(t);} setDeleteDialog(null);}} className="min-h-11 px-3 py-2 bg-red-600 rounded text-white">Удалить</button></div></div></div>}
     </div>

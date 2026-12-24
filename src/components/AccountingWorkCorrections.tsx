@@ -91,17 +91,20 @@ export function PersonalAccountingWork({ children, ready, driverRate, refresh, m
     groups.set(id, group);
     return group;
   };
-  const contracts = new Map(Object.entries(accruals.layouts).map(([id, layout]) =>
-    [id, subcontractMatcher(layout.budgetWorks ?? [], accruals.assignments.flatMap(row =>
-      row.event_id === id && row.kind === 'person' ? [row.item] : []))]));
+  const assignments = new Map<string, Extract<Assignment, { kind: 'person' }>['item'][]>();
   for (const row of accruals.assignments) {
-    if (row.kind === 'person' && row.item.contract_amount !== undefined) continue;
+    if (row.kind === 'person') {
+      const people = assignments.get(row.event_id) ?? [];
+      people.push(row.item);
+      assignments.set(row.event_id, people);
+      if (row.item.contract_amount !== undefined) continue;
+    }
     groupFor(row.event_id).works.push(row);
   }
   for (const claim of claims) {
     if (user && claim.user_id === user.id && claim.event_id && ['approved', 'paid'].includes(claim.state)) {
-      const excluded = contracts.get(claim.event_id);
-      const lines = claim.lines.filter(line => line.kind !== 'time' || !excluded?.(line.work_name));
+      const excluded = subcontractMatcher(assignments.get(claim.event_id) ?? []);
+      const lines = claim.lines.filter(line => line.kind !== 'time' || !excluded(line.work_name));
       if (lines.length) groupFor(claim.event_id).confirmed.push({ ...claim, lines });
     }
   }
