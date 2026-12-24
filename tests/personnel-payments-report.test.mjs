@@ -468,3 +468,18 @@ assert.deepEqual(gridColumns.find(c => c.name === 'Сопровождение').
 assert.equal(gridColumns.filter(c => c.kind === 'work').length, 7);
 assert.equal(gridColumns.filter(c => c.kind === 'work').flatMap(c => c.rows).reduce((sum,r) => sum + r.amount, 0), 36);
 assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);
+
+{
+  const { gridDescription } = load(resolve('src/lib/paymentGrid.ts'));
+  const trips = [
+    { work: 'Доставка персонала', amount: 10, vehicle: 'Ford Transit', workDate: '2026-12-01' },
+    { work: 'Доставка тех. персонала', amount: 20, workDate: '2026-12-02' },
+    { work: 'Доставка', personnelDelivery: true, amount: 5, vehicle: 'Бус' },
+  ];
+  const cols = eventColumns([...trips, { work: 'Свет', amount: 40 }]);
+  const delivery = cols.filter(c => c.name === 'Доставка');
+  assert.equal(delivery.length, 1);
+  assert.deepEqual(delivery[0].rows, trips);
+  assert.deepEqual(trips.map(row => gridDescription(delivery[0], row)), ['Ford Transit', undefined, 'Бус']);
+  assert.equal(cols.find(c => c.name === 'Сопровождение').rows.length, 1);
+}

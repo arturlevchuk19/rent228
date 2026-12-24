@@ -27,6 +27,7 @@ export interface PayoutRow {
   eventId: string | null;
   date: string;
   personKey: string;
+  personnelDelivery?: boolean;
   name: string;
   work: string;
   amount: number;
@@ -211,7 +212,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
         warehouse: line.kind === 'warehouse', workDate: workDay(line.starts_at),
         ...(line.kind === 'warehouse' && line.warehouse_reference_amount != null && amount(line.amount) === 0
           ? { warehouseReference: amount(line.warehouse_reference_amount) } : {}),
-        ...(line.kind === 'trip' ? { kilometers: amount(line.kilometers), ownCar: line.own_car, vehicle: line.vehicle_name } : {}),
+        ...(line.kind === 'trip' ? { kilometers: amount(line.kilometers), ownCar: line.own_car, vehicle: line.vehicle_name, personnelDelivery: transport === 'passenger' } : {}),
         ...(line.minutes ? { hours: line.minutes / 60, rate: String(line.rate ?? '') } : {}),
       };
       return line.kind === 'trip' ? splitTrip(row, Boolean(line.own_car), Boolean(line.own_fuel), driver_rate, passenger ? passengerPayment : 'cash') : [row];
@@ -283,7 +284,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
         id: `transport:${trip.id}:${index}`, eventId: event.id, date: event.event_date, personKey: id,
         transportSource: { id: trip.id, driver: index === 'owner' ? null : Number(index) },
         claimSource: links.get(`transport:${trip.id}:${index}`),
-        name, work: details.expense ? 'Машина' : work, amount: cost, payment: passenger ? passengerPayment : details.expense ? 'cash' : payment, paid: false, ...details,
+        name, personnelDelivery: passenger && !details.expense, work: details.expense ? 'Машина' : work, amount: cost, payment: passenger ? passengerPayment : details.expense ? 'cash' : payment, paid: false, ...details,
       });
       const owner = trip.journey?.owner;
       const vehicleCost = vehiclePayout(trip);

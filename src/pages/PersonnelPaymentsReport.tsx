@@ -15,7 +15,7 @@ import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
 import { eventWorkTotals, buildPersonnelReport, reportWeeks, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData } from '../lib/personnelPaymentsReport';
-import { eventColumns, otherExpense as isOtherExpense, paymentName, type GridColumn } from '../lib/paymentGrid';
+import { eventColumns, gridDescription, otherExpense as isOtherExpense, paymentName, type GridColumn } from '../lib/paymentGrid';
 import { attachGridZoom } from '../lib/paymentGridZoom';
 import { canAccess } from '../lib/roles';
 import { supabase } from '../lib/supabase';
@@ -233,8 +233,8 @@ export default function PersonnelPaymentsReport() {
     setExpenseIds(undefined);
     selectEntry(row);
   };
-  const renderWork = (entry: PayoutRow) => {
-    const quantity = entry.days ?? entry.hours;
+  const renderWork = (entry: PayoutRow, compact = false) => {
+    const quantity = compact ? undefined : entry.days ?? entry.hours;
     return <div key={entry.id} className="flex flex-col items-end py-0.5">
       {interactive && !entry.paid && entry.warehouseReference == null ? <button type="button" aria-label={`Изменить ${entry.work}, ${paymentName(entry.name)}`}
         onClick={() => edit(entry)}
@@ -256,10 +256,13 @@ export default function PersonnelPaymentsReport() {
     const detail = column.kind === 'work' || column.kind === 'vehicle';
     return <td key={column.key} className={sheetNumber + columnColor(column.kind)}>
       {column.kind === 'other' ? renderExpenseTotal(entries) : personKey !== undefined && detail ?
-        entries.map(entry => <div key={entry.id} title={entry.work}>
-          {column.key === 'сопровождение' && <span className="block max-w-32 whitespace-normal text-[11px] text-gray-600">{entry.work}</span>}
-          {renderWork(entry)}
-        </div>) : moneyCell(sum(entries))}
+        entries.map(entry => {
+          const description = gridDescription(column, entry);
+          return <div key={entry.id} title={column.key === 'доставка' ? description : entry.work}>
+            {description && <span className="block max-w-32 whitespace-normal text-[11px] text-gray-600">{description}</span>}
+            {renderWork(entry, column.key === 'доставка')}
+          </div>;
+        }) : moneyCell(sum(entries))}
     </td>;
   };
   const paymentGrid = hasGrid ? <div className={fullScreen ? 'relative min-h-0 flex-1 overflow-hidden overscroll-none' : ''}>
@@ -295,10 +298,10 @@ export default function PersonnelPaymentsReport() {
             <th scope="row" className={frozen + ' bg-[#f4f4f5] font-semibold'}>{personName(key, entries)}</th>
             {warehouseDates.map(date => {
               const shifts = entries.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date);
-              return <td key={date} className={sheetNumber}>{shifts.map(renderWork)}</td>;
+              return <td key={date} className={sheetNumber}>{shifts.map(entry => renderWork(entry))}</td>;
             })}
             {groups.map(({ columns }) => columns.map(col => renderColumn(col, key)))}
-            {hasStandalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row)).map(renderWork)}</td>}
+            {hasStandalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row)).map(entry => renderWork(entry))}</td>}
             {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} font-medium`}>{index === 0 ? renderExpenseTotal(entries.filter(isOtherExpense)) : moneyCell(personTotals.get(key)![index])}</td>)}
           </tr>)}
         </tbody>
