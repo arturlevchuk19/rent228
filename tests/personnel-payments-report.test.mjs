@@ -19,7 +19,7 @@ function load(path) {
   return module;
 }
 
-const { buildPersonnelReport, rateForReportAmount, reportWeeks } = load(resolve('src/lib/personnelPaymentsReport.ts'));
+const { eventWorkTotals, buildPersonnelReport, rateForReportAmount, reportWeeks } = load(resolve('src/lib/personnelPaymentsReport.ts'));
 assert.equal(reportWeeks('2026-02').at(-1).end, 28);
 assert.equal(reportWeeks('2028-02').at(-1).end, 29);
 assert.deepEqual(reportWeeks('2026-11'), [
@@ -240,6 +240,8 @@ assert.deepEqual(balances, {
   const trip = { ...paidTrip, personnel_id: 'driver', employee_name: 'Водитель' };
   const result = buildPersonnelReport({ events: [withEstimate], claims: [crew, trip, claims[1]] });
   const lines = buildPaymentReportParagraphs(result, 'Ноябрь', '').map(p => p.text);
+  assert.deepEqual(eventWorkTotals(result.events[0]), { actual: 120, budget: 1500 });
+  assert.deepEqual(eventWorkTotals({ ...result.events[0], revenue: null }), { actual: 120, budget: null });
   assert.ok(lines.includes('Итого работы: 120р   Итого расходы: 25р'));
   assert.ok(lines.includes('Итого доставка: 7р'));
   assert.ok(lines.includes('Итого работы: 120р / 1 500р   Итого доставка: 7р   Итого расходы: 25р'));

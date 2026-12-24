@@ -1,8 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { accountingWorkLabel, workNameKey } from './installationWork';
-import { deliveryCategory } from './eventPeople';
 import { sumClaimAmounts } from './employeeClaimMath';
-import { reportPaymentBalance, type buildPersonnelReport, type PayoutRow, type PersonnelReportPayout } from './personnelPaymentsReport';
+import { eventWorkTotals, paymentCategory, reportPaymentBalance, type buildPersonnelReport, type PayoutRow, type PersonnelReportPayout } from './personnelPaymentsReport';
 
 interface Paragraph {
   text: string;
@@ -36,10 +35,6 @@ function groupRows(rows: PayoutRow[], keyFor: (row: PayoutRow) => string) {
   return groups;
 }
 
-function isDelivery(work: string) {
-  return Boolean(deliveryCategory(work)) || /^(доставка|машина|водитель)(?:\s|$)/i.test(work.trim());
-}
-
 function paymentTotals(rows: PayoutRow[], budget?: number | null) {
   const groups = groupRows(rows, row => {
     const label = category(row);
@@ -57,11 +52,11 @@ function paymentTotals(rows: PayoutRow[], budget?: number | null) {
 }
 
 function category(row: PayoutRow, period = false) {
+  const kind = paymentCategory(row);
+  if (kind === 'Склад') return period ? 'сопр' : 'Склад';
+  if (kind !== 'работы') return kind;
   const work = accountingWorkLabel(row.work);
   const key = workNameKey(work);
-  if (row.driver || (!row.expenseClaim && isDelivery(work))) return 'водитель';
-  if (row.expense || key === 'дорога') return 'Расходы';
-  if (row.warehouse) return period ? 'сопр' : 'Склад';
   if (key === 'монтаж') return 'м';
   if (key === 'демонтаж') return 'д';
   if (/^(сборы|загрузка|разгрузка)(\((де)?монтаж\))?$/.test(key) || key === 'разбор на складе') return 'Загр/Разгр';
@@ -160,8 +155,7 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
     if (!entries.length) continue;
     paragraphs.push({ style: 'heading', text: [date(event.event_date), event.venue].filter(Boolean).join(' ') });
     appendPeople(paragraphs, entries, 'event');
-    const budget = revenue == null ? null : sumClaimAmounts(metrics
-      .filter(metric => !isDelivery(metric.name)).map(metric => metric.budget));
+    const { budget } = eventWorkTotals({ rows, metrics, revenue });
     const totals = paymentTotals(rows.filter(row => !row.warehouse), budget);
     if (totals) paragraphs.push(
       { style: 'subheading', text: 'Итого по мероприятию · работы по факту / по смете (нал.)' },

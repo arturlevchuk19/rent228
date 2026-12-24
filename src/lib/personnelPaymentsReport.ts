@@ -6,7 +6,7 @@ import { deliveryCategory, isRoadWork, driverMileagePayout, driverMileageRate, p
 import { journeyDrivers, normalizeProjectDetails, type ProjectPerson } from './eventProject';
 import type { EventBudget } from './eventBudgets';
 import type { BudgetItem, Event } from './events';
-import { installationWorkName, isCombinedInstallationWork, isInstallationBudgetWork, isInstallationGroupWork, workNameKey } from './installationWork';
+import { accountingWorkLabel, installationWorkName, isCombinedInstallationWork, isInstallationBudgetWork, isInstallationGroupWork, workNameKey } from './installationWork';
 
 type ReportBudget = Pick<EventBudget, 'id' | 'is_primary' | 'settings' | 'budget_personnel_delivery_markup'>;
 export interface ReportEvent {
@@ -317,4 +317,22 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
 export function rateForReportAmount(person: ProjectPerson, value: number) {
   if (person.trip || value > 1_000_000_000) return null;
   return rateForWorkAmount(value, String(personWorkQuantity(person)));
+}
+
+function isDelivery(work: string) {
+  return Boolean(deliveryCategory(work)) || /^(доставка|машина|водитель)(?:\s|$)/i.test(work.trim());
+}
+
+export function paymentCategory(row: PayoutRow) {
+  const work = accountingWorkLabel(row.work);
+  if (row.driver || (!row.expenseClaim && isDelivery(work))) return 'водитель';
+  if (row.expense || workNameKey(work) === 'дорога') return 'Расходы';
+  return row.warehouse ? 'Склад' : 'работы';
+}
+
+export function eventWorkTotals({ rows, metrics, revenue }: Pick<ReturnType<typeof buildPersonnelReport>['events'][number], 'rows' | 'metrics' | 'revenue'>) {
+  const actual = sumClaimAmounts(rows.filter(row => paymentCategory(row) === 'работы').map(row => row.amount));
+  const budget = revenue == null ? null : sumClaimAmounts(metrics
+    .filter(metric => !isDelivery(metric.name)).map(metric => metric.budget));
+  return { actual, budget };
 }

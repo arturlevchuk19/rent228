@@ -1,3 +1,5 @@
+import { buildPersonnelReport, eventWorkTotals } from '../lib/personnelPaymentsReport';
+import { EventWorkTotals } from './EventWorkTotals';
 import { useEffect, useRef, useState } from 'react';
 import { type EventBudget } from '../lib/eventBudgets';
 import { normalizeProjectDetails, validateProjectDetails, type EventProjectDetails } from '../lib/eventProject';
@@ -116,8 +118,15 @@ export function AccountingEventEditor({ event, editable, refreshSignal, addCateg
     setSaveError('');
   };
 
+  const [result] = buildPersonnelReport({
+    events: [{ ...event, settings: {}, details: { ...project }, budgets, items }],
+    claims: claims.filter(claim => claim.state === 'approved' || claim.state === 'paid')
+      .map(claim => ({ ...claim, date: event.event_date })),
+  }).events;
+
   return <div className="space-y-3">
-    <EventPeoplePanel eventDate={event.event_date} people={project.people} personnel={context.personnel} assigned={assigned} templates={templates}
+    <EventPeoplePanel workSummary={budgetLoading ? 'Загрузка итогов…' : budgetError ? 'Итоги недоступны' : <EventWorkTotals {...eventWorkTotals(result)} />}
+      eventDate={event.event_date} people={project.people} personnel={context.personnel} assigned={assigned} templates={templates}
       onSaveTemplate={editable ? async (name, ids) => {
         const { data, error } = await supabase.from('accounting_staff_templates').insert({ name, personnel_ids: ids }).select('id,name,personnel_ids').single();
         if (error) throw error;

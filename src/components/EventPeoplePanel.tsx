@@ -74,7 +74,8 @@ function RoadWorkFields({ value, onChange, eventDate, editable = true, showPrice
 }
 
 export interface StaffTemplate { id: string; name: string; personnel_ids: string[] }
-export function EventPeoplePanel({ people, personnel, assigned, works, editable, error, onChange, budgets = [], selectedBudgetId = '', onBudgetChange, customWorks = [], onCustomWorksChange, workOrder = emptyWorkOrder, onWorkOrderChange, loadingWorks = false, catalogWorks = [], showPrices = true, eventDate = '', transport = [], onTransportChange, manualCategoryPrices = false, addCategoryRequest, templates = [], onSaveTemplate, claims = [], onOpenClaim }: {
+export function EventPeoplePanel({ workSummary, people, personnel, assigned, works, editable, error, onChange, budgets = [], selectedBudgetId = '', onBudgetChange, customWorks = [], onCustomWorksChange, workOrder = emptyWorkOrder, onWorkOrderChange, loadingWorks = false, catalogWorks = [], showPrices = true, eventDate = '', transport = [], onTransportChange, manualCategoryPrices = false, addCategoryRequest, templates = [], onSaveTemplate, claims = [], onOpenClaim }: {
+  workSummary?: React.ReactNode;
   people: ProjectPerson[]; personnel: PeopleDirectoryEntry[]; assigned: Pick<Personnel, 'id' | 'full_name' | 'employment_type'>[]; works: BudgetPeopleWork[];
   catalogWorks?: PeopleWork[];
   claims?: EmployeeClaim[]; onOpenClaim?: (claim: EmployeeClaim) => void;
@@ -445,7 +446,7 @@ export function EventPeoplePanel({ people, personnel, assigned, works, editable,
     {budgets.length > 1 && <label className="mb-4 block space-y-1 text-xs text-gray-400">{showPrices ? 'Смета для сравнения' : 'Смета для списка работ'}<select aria-label="Смета для сравнения работ" disabled={!editable || loadingWorks} value={selectedBudgetId} onChange={event => onBudgetChange?.(event.target.value)} className={input}>{budgets.map(budget => <option key={budget.id} value={budget.id}>{budget.name}</option>)}</select></label>}
     {error && <p role="alert" className="mb-3 text-xs text-amber-400">{error}</p>}
     {loadingWorks && <p role="status" className="mb-3 text-xs text-gray-500">Загрузка работ из сметы…</p>}
-    {showPrices && <p className="mb-3 text-xs text-gray-400">Затраты на людей и транспорт / сумма в смете (остаток). Все суммы в BYN.</p>}
+    {showPrices && <p className="mb-3 text-xs text-gray-400">{workSummary}</p>}
     <div ref={workList} onDragEnd={cancelDrag} className="space-y-3">
       {order.category.map(id => id !== installationCategoryId ? renderGroup(groupEntry(id)) :
         <section key={id} {...dropTarget('category', id)} aria-label={installationWorkName}

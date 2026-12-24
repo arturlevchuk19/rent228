@@ -1,3 +1,4 @@
+import { EventWorkTotals } from '../components/EventWorkTotals';
 import { watchAccountingChanges } from '../lib/accountingLive';
 import { ReportEntryEditor } from '../components/ReportEntryEditor';
 import { useLayoutEffect, useCallback, useMemo, useEffect, useRef, useState } from 'react';
@@ -13,7 +14,7 @@ import { useAuth } from '../contexts/authContext';
 import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
-import { buildPersonnelReport, reportWeeks, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData } from '../lib/personnelPaymentsReport';
+import { eventWorkTotals, buildPersonnelReport, reportWeeks, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData } from '../lib/personnelPaymentsReport';
 import { eventColumns, otherExpense as isOtherExpense, paymentName, type GridColumn } from '../lib/paymentGrid';
 import { attachGridZoom } from '../lib/paymentGridZoom';
 import { canAccess } from '../lib/roles';
@@ -21,7 +22,6 @@ import { supabase } from '../lib/supabase';
 
 const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const money = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const profitLabel = (balance: number | null) => `Прибыль: ${balance === null ? '—' : `${money.format(balance)} BYN`}`;
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const cell = 'border-r border-gray-800 px-3 py-2 text-left last:border-r-0';
 const numericCell = cell + ' text-right tabular-nums whitespace-nowrap';
@@ -180,9 +180,10 @@ export default function PersonnelPaymentsReport() {
     return entries[0]?.vehicle && !entries[0].personKey ? label : paymentName(label);
   };
   const warehouseDates = [...new Set(rows.filter(row => row.warehouse && !row.eventId).map(row => row.workDate || row.date))].sort();
-  const groups = (report?.events ?? []).flatMap(({ event, balance }) => {
+  const groups = (report?.events ?? []).flatMap(result => {
+    const { event } = result;
     const columns = eventColumns(rows.filter(row => row.eventId === event.id));
-    return columns.length ? [{event, balance, columns}] : [];
+    return columns.length ? [{event, totals: eventWorkTotals(result), columns}] : [];
   });
   const hasStandalone = rows.some(row => !row.eventId && !row.warehouse && !isOtherExpense(row));
   const orderedPeople = [...byPerson].sort((a, b) => Number(staff.has(b[0])) - Number(staff.has(a[0])) ||
@@ -269,12 +270,12 @@ export default function PersonnelPaymentsReport() {
           <tr>
             <th rowSpan={2} scope="col" className={frozen + ' bg-[#efefef]'}>Сотрудник</th>
             {warehouseDates.length > 0 && <th colSpan={warehouseDates.length} scope="colgroup" className={sheetCell + ' bg-[#fff2cc] text-center'}>Склад</th>}
-            {groups.map(({ event, columns, balance }) => {
+            {groups.map(({ event, columns, totals }) => {
               return <th key={event.id} colSpan={columns.length} scope="colgroup"
                 className={sheetCell + (reportPaymentChannel(event) === 'card' ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
                 {shortDate(event.event_date)}
                 {event.venue && <span className="block font-normal">{event.venue}</span>}
-                <span className={`block font-medium ${balance !== null && balance < 0 ? 'text-red-700' : ''}`}>{profitLabel(balance)}</span>
+                <EventWorkTotals {...totals} />
               </th>;
             })}
             {hasStandalone && <th rowSpan={2} scope="col" className={sheetCell + ' bg-[#f4cccc]'}>Без мероприятия</th>}
@@ -446,7 +447,9 @@ export default function PersonnelPaymentsReport() {
               {['Мероприятие', 'Работа', 'По смете', 'Затраты', 'Остаток'].map((label, index) =>
                 <th key={label} scope="col" className={index >= 2 ? numericCell : cell}>{label}</th>)}
             </tr></thead>
-            {report.events.map(({ event, balance, metrics }) => {
+            {report.events.map(result => {
+              const { event, metrics } = result;
+              const totals = eventWorkTotals(result);
               const workBudget = sumClaimAmounts(metrics.map(metric => metric.budget));
               const workCost = sumClaimAmounts(metrics.map(metric => metric.cost));
               const workBalance = sumClaimAmounts([workBudget, -workCost]);
@@ -455,9 +458,9 @@ export default function PersonnelPaymentsReport() {
                   <th scope="row" className={cell}>
                     {event.event_date.split('-').reverse().join('.')}
                     {event.venue && <span className="block font-normal">{event.venue}</span>}
-                    <span className={`block text-xs ${balance === null ? 'text-gray-400' : balance < 0 ? 'text-red-400' : 'text-green-400'}`}>{profitLabel(balance)}</span>
+                    <EventWorkTotals {...totals} />
                   </th>
-                  <td className={cell}>Итого по работам</td>
+                  <td className={cell}>Всего с доставкой</td>
                   <td className={numericCell}>{money.format(workBudget)}</td>
                   <td className={numericCell}>{money.format(workCost)}</td>
                   <td className={numericCell}>{money.format(workBalance)}</td>
@@ -470,7 +473,7 @@ export default function PersonnelPaymentsReport() {
             })}
           </table></div> : <p className="px-3 py-4 text-sm text-gray-400">За выбранный период мероприятий нет.</p>}
         </section>
-        <p className="text-xs leading-relaxed text-gray-400">Мероприятие относится к периоду по дате начала. Прибыль — сумма по наличным ценам выбранной в бухгалтерии сметы за вычетом затрат, вошедших в отчёт. Работы, дорога и вождение грузовой машины оплачиваются по способу расчёта мероприятия. Водитель и машина для доставки техперсонала оплачиваются безналично только при безналичном расчёте и наличии этой доставки в выбранной смете. Склад и прочие расходы оплачиваются наличными.</p>
+        <p className="text-xs leading-relaxed text-gray-400">Мероприятие относится к периоду по дате начала. Итог работ по факту и по смете указан без доставки, дороги, склада и расходов. Работы, дорога и вождение грузовой машины оплачиваются по способу расчёта мероприятия. Водитель и машина для доставки техперсонала оплачиваются безналично только при безналичном расчёте и наличии этой доставки в выбранной смете. Склад и прочие расходы оплачиваются наличными.</p>
       </>}
     {tab === 'payouts' && <details className="rounded-xl border border-gray-800 bg-gray-900" onToggle={event => setHistory(event.currentTarget.open)}>
       <summary className="cursor-pointer px-3 py-3 text-sm font-medium">История выплат</summary>
