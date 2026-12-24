@@ -20,6 +20,7 @@ export interface Personnel {
 }
 
 export interface WorkItem {
+  is_subcontract?: boolean;
   id: string;
   user_id: string;
   name: string;

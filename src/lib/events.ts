@@ -119,6 +119,7 @@ export interface Equipment extends Pick<EquipmentItem, 'weight_kg' | 'gross_weig
 }
 
 export interface WorkItem {
+  is_subcontract?: boolean;
   id: string;
   user_id: string;
   name: string;
@@ -137,6 +138,7 @@ export interface BudgetItem extends BudgetPricingItem {
   event_id: string;
   equipment_id?: string | null;
   work_item_id?: string | null;
+  subcontract_override?: boolean | null;
   modification_id?: string | null;
   parent_budget_item_id?: string | null;
   item_type: 'equipment' | 'work';
@@ -640,7 +642,7 @@ export async function copyBudgetFromEvent(
   for (const item of orderedItems) {
     const created = await createBudgetItem({
       event_id: targetEventId, budget_id: options?.targetBudgetId,
-      equipment_id: item.equipment_id, work_item_id: item.work_item_id,
+      equipment_id: item.equipment_id, work_item_id: item.work_item_id, subcontract_override: item.subcontract_override,
       modification_id: item.modification_id,
       parent_budget_item_id: item.parent_budget_item_id ? idMap.get(item.parent_budget_item_id) || null : null,
       item_type: item.item_type, quantity: item.quantity, price: item.price, total: item.total,

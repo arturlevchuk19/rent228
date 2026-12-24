@@ -1,3 +1,4 @@
+import { subcontractMatcher } from '../lib/subcontract';
 import { personalAccrualTotals, personalVenueReport, type Assignment } from '../lib/personalAccruals';
 import { accountingWorkLabel } from '../lib/installationWork';
 import { useEffect, useState } from 'react';
@@ -90,9 +91,18 @@ export function PersonalAccountingWork({ children, ready, driverRate, refresh, m
     groups.set(id, group);
     return group;
   };
-  for (const row of accruals.assignments) groupFor(row.event_id).works.push(row);
+  const contracts = new Map(Object.entries(accruals.layouts).map(([id, layout]) =>
+    [id, subcontractMatcher(layout.budgetWorks ?? [])]));
+  for (const row of accruals.assignments) {
+    if (row.kind === 'person' && contracts.get(row.event_id)?.(row.item.work_name || row.work_name, row.item.work_id)) continue;
+    groupFor(row.event_id).works.push(row);
+  }
   for (const claim of claims) {
-    if (user && claim.user_id === user.id && claim.event_id && ['approved', 'paid'].includes(claim.state)) groupFor(claim.event_id).confirmed.push(claim);
+    if (user && claim.user_id === user.id && claim.event_id && ['approved', 'paid'].includes(claim.state)) {
+      const excluded = contracts.get(claim.event_id);
+      const lines = claim.lines.filter(line => line.kind !== 'time' || !excluded?.(line.work_name));
+      if (lines.length) groupFor(claim.event_id).confirmed.push({ ...claim, lines });
+    }
   }
   const eventsById = new Map(events.map(event => [event.id, event]));
   const query = search.trim().toLocaleLowerCase('ru-RU');

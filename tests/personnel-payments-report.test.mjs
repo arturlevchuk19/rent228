@@ -520,3 +520,25 @@ assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);
   assert.deepEqual(totals.map(c => c.rows.reduce((sum, r) => sum + r.amount, 0)), [12, 70, 100]);
   assert.deepEqual(reportPaymentBalance(totals.flatMap(c => c.rows), []).accrued, { cash: 57, card: 125, total: 182 });
 }
+
+{
+  const dj = { ...event.items[0], id: 'line', work_item_id: 'dj', work_item: { name: 'Диджей', is_subcontract: true } };
+  const djPerson = { ...person, id: 'dj-person', work_id: 'dj', work_name: 'Диджей' };
+  const run = (items, extraClaims = []) => buildPersonnelReport({
+    events: [{ ...event, items, details: { people: [djPerson, person] } }], claims: extraClaims,
+  }).events[0];
+  const excluded = run([event.items[0], dj]);
+  const included = run([event.items[0], { ...dj, subcontract_override: false }]);
+  assert.equal(excluded.revenue, included.revenue);
+  assert.deepEqual(eventWorkTotals(excluded), { actual: 150, budget: 300 });
+  assert.deepEqual(eventWorkTotals(included), { actual: 300, budget: 600 });
+  assert.deepEqual(excluded.rows.map(row => row.work), ['Монтаж']);
+  const mixed = run([dj, { ...dj, id: 'staff', subcontract_override: false }]);
+  assert.deepEqual(eventWorkTotals(mixed), { actual: 300, budget: 300 });
+  const forced = run([{ ...event.items[0], subcontract_override: true }, dj], [
+    ...claims, { ...claims[0], id: 'dj-claim', state: 'approved', lines: [{ kind: 'time', work_name: ' диджей ', amount: 40 }] },
+  ]);
+  assert.deepEqual(forced.rows.map(row => row.amount), [25]);
+  assert.deepEqual(eventWorkTotals(forced), { actual: 0, budget: 0 });
+  assert.deepEqual(eventWorkTotals(run([event.items[0], { ...dj, budget_id: 'other' }])), { actual: 300, budget: 300 });
+}

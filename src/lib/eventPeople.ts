@@ -185,7 +185,7 @@ export function accountingWorkOrder(groups: Iterable<[string, { name: string }]>
 }
 
 export interface AccountingAccrualWorkLayout {
-  budgetWorks: PeopleWork[];
+  budgetWorks: (PeopleWork & { is_subcontract?: boolean })[];
   customWorks: PeopleWork[];
   references: WorkReference[];
   order?: PeopleWorkOrder;

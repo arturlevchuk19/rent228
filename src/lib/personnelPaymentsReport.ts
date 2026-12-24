@@ -1,3 +1,4 @@
+import { subcontractMatcher } from './subcontract';
 import { getEffectiveBudgetItems } from './budgetCoefficientGroups';
 import { budgetLineAmount, calcCombinedUnitPrice, ceilCurrencyUnit, roundBudgetPrice, roundBudgetTotalDown } from './budgetPricing';
 import { minskInput, minskInstant, sumClaimAmounts } from './employeeClaimMath';
@@ -125,6 +126,10 @@ function budgetReport(event: ReportEvent) {
   const items = getEffectiveBudgetItems(event.items.filter(item =>
     budget ? item.budget_id === budget.id || (!item.budget_id && budget.is_primary) : !item.budget_id
   ), settings);
+  const isSubcontract = subcontractMatcher(items.filter(item => item.item_type === 'work').map(item => ({
+    id: item.work_item_id || item.id, name: item.work_item?.name || item.name || '',
+    is_subcontract: item.subcontract_override ?? item.work_item?.is_subcontract,
+  })));
   const work = new Map<string, number>();
   let hasPassengerDelivery = false;
   let discountable = 0;
@@ -135,7 +140,7 @@ function budgetReport(event: ReportEvent) {
     if (item.is_extra) extras += line;
     else if (item.item_type !== 'work' && item.equipment?.category?.trim().toLowerCase() !== 'расходные материалы') discountable += line;
     else fixed += line;
-    if (item.item_type === 'work') {
+    if (item.item_type === 'work' && !(item.subcontract_override ?? item.work_item?.is_subcontract)) {
       const name = reportWorkKey(item.work_item?.name || item.name || 'Работа');
       if (deliveryCategory(name) === 'passenger') hasPassengerDelivery = true;
       if (isRoadWork(name)) continue;
@@ -153,7 +158,7 @@ function budgetReport(event: ReportEvent) {
   const discount = (settings.discount_enabled ? 1 - amount(settings.discount_percent) / 100 : 1) *
     (settings.discount2_enabled ? 1 - amount(settings.discount2_percent) / 100 : 1);
   const total = roundBudgetTotalDown(roundBudgetPrice(discountable * discount + fixed) + extras);
-  return { revenue: items.length ? total : null, work, hasPassengerDelivery };
+  return { revenue: items.length ? total : null, work, hasPassengerDelivery, isSubcontract };
 }
 
 export function matchesAssignment(line: ClaimLine, assignment: ProjectPerson, personId: string) {
@@ -224,6 +229,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
     const passengerPayment = totals.hasPassengerDelivery ? payment : 'cash';
     const vehicles = new Map(project.transport.flatMap(trip => trip.vehicle_id ? [[trip.vehicle_id, trip.category] as const] : []));
     const related = claimsByEvent.get(event.id) ?? [];
+    const excluded = (line: ClaimLine) => line.kind === 'time' && totals.isSubcontract(line.work_name);
     // Match one claim line to one assignment, prioritizing already-paid claims.
     const matchedPeople = new Set<string>();
     const paidPeople = new Set<string>();
@@ -237,6 +243,12 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
 
     for (const claim of [...related].sort((a, b) => Number(b.state === 'paid') - Number(a.state === 'paid'))) {
       claim.lines.forEach((line, index) => {
+        if (excluded(line)) {
+          const indices = matchedLines.get(claim.id) ?? new Set<number>();
+          indices.add(index);
+          matchedLines.set(claim.id, indices);
+          return;
+        }
         const transport = line.kind === 'trip' && line.vehicle_id && transportDrivers.find(row =>
           !matchedDrivers.has(row.id) && row.vehicleId === line.vehicle_id &&
           row.driver.id === claim.personnel_id && row.driver.kilometers === amount(line.kilometers));
@@ -260,7 +272,7 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
       });
     }
     const rows: PayoutRow[] = project.people.flatMap(person => {
-      if (paidPeople.has(person.id)) return [];
+      if (paidPeople.has(person.id) || totals.isSubcontract(person.work_name, person.work_id)) return [];
       const work = person.work_name || 'Работа';
       const transport = deliveryCategory(work);
       const passenger = transport === 'passenger' || (!transport && person.trip?.own_car);
