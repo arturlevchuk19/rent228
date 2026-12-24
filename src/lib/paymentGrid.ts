@@ -1,6 +1,5 @@
-import { isPersonnelDeliveryWorkName } from './budgetPricing';
 import { accountingWorkLabel, installationSubworks, isInstallationGroupWork, usesHandlingRate, workNameKey } from './installationWork';
-import type { PayoutRow } from './personnelPaymentsReport';
+import { paymentCategory, type PayoutRow } from './personnelPaymentsReport';
 
 export function paymentName(fullName: string) {
   const [surname, first] = fullName.trim().split(/\s+/);
@@ -32,7 +31,7 @@ export function eventColumns(rows: PayoutRow[]): GridColumn[] {
   const work = rows.filter(row => !row.expense);
   const groups = new Map<string, PayoutRow[]>();
   for (const row of work) {
-    const key = row.personnelDelivery || isPersonnelDeliveryWorkName(row.work) ? delivery : workGroup(row.work);
+    const key = paymentCategory(row) === 'водитель' ? delivery : workGroup(row.work);
     const entries = groups.get(key) ?? [];
     entries.push(row);
     groups.set(key, entries);
