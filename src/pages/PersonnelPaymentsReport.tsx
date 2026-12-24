@@ -373,7 +373,7 @@ export default function PersonnelPaymentsReport() {
     {selection && data && payoutData && canEdit && <ReportEntryEditor row={selection} events={data.events} claims={data.claims}
       onClose={() => selectEntry(undefined)}
       onSaved={() => { selectEntry(undefined); setReload(n => n + 1); }} />}
-    {details && <PeoplePicker title={details.title} closeLabel="Закрыть детализацию"
+    {details && <PeoplePicker fixedHeader title={details.title} closeLabel="Закрыть детализацию"
       onClose={() => { setDetails(undefined); }}>
       <div className="space-y-3">
         <ul className="divide-y divide-gray-800">
