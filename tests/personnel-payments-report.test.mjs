@@ -463,9 +463,13 @@ assert.deepEqual(eventColumns([{ expense: true, work: 'Такси', amount: 10 }
 const gridRows = ['Монтаж', 'Монтаж', 'Демонтаж', 'Сборы', 'Загрузка', 'Разгрузка', 'Свет', 'Звук'].map((work, i) =>
   ({ work, amount: i + 1, workDate: '2026-12-0' + (i + 1) }));
 const gridColumns = eventColumns(gridRows);
-assert.deepEqual(gridColumns.filter(c => c.name === 'Монтаж').map(c => c.date), ['2026-12-01', '2026-12-02']);
+assert.deepEqual(gridColumns.filter(c => c.name === 'Монтаж').map(c => c.rows), [gridRows.slice(0, 2)]);
+for (const work of ['Загрузка (монтаж)', 'Разгрузка (монтаж)']) {
+  const rows = [{ work, amount: 15 }, { work, amount: 30, workDate: '2026-12-06' }];
+  assert.deepEqual(eventColumns(rows).filter(c => c.kind === 'work').map(c => c.rows), [rows]);
+}
 assert.deepEqual(gridColumns.find(c => c.name === 'Сопровождение').rows.map(r => r.work), ['Свет', 'Звук']);
-assert.equal(gridColumns.filter(c => c.kind === 'work').length, 7);
+assert.equal(gridColumns.filter(c => c.kind === 'work').length, 6);
 assert.equal(gridColumns.filter(c => c.kind === 'work').flatMap(c => c.rows).reduce((sum,r) => sum + r.amount, 0), 36);
 assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);
 

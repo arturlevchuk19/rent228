@@ -21,7 +21,6 @@ function workGroup(work: string) {
 export type GridColumn = {
   key: string;
   name: string;
-  date?: string;
   kind: 'work' | 'vehicle' | 'other' | 'expenses' | 'works';
   rows: PayoutRow[];
 };
@@ -43,11 +42,7 @@ export function eventColumns(rows: PayoutRow[]): GridColumn[] {
       continue;
     }
     const name = accountingWorkLabel(entries[0].work);
-    const dates = [...new Set(entries.map(row => row.workDate ?? ''))].sort();
-    for (const date of dates) {
-      columns.push({ key: key + ':' + date, name, kind: 'work', date: dates.length > 1 ? date : undefined,
-        rows: entries.filter(row => (row.workDate ?? '') === date) });
-    }
+    columns.push({ key, name, kind: 'work', rows: entries });
   }
   const append = (kind: GridColumn['kind'], name: string, entries: PayoutRow[]) => {
     if (entries.length) columns.push({ key: 'total:' + kind, kind, name, rows: entries });
