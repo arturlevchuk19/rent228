@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from './components/LoadingSkeleton';
 import { InstallAppButton } from './components/InstallAppButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PageErrorBoundary } from './components/PageErrorBoundary';
@@ -28,9 +29,7 @@ const EmployeeClaims = lazy(() => import('./pages/EmployeeClaims').then(m => ({d
 const PersonnelPaymentsReport = lazy(() => import('./pages/PersonnelPaymentsReport'));
 const Templates = lazy(() => import('./pages/Templates').then(m => ({ default: m.Templates })));
 
-function PageFallback() {
-  return <div className="flex min-h-64 items-center justify-center text-gray-400">Загрузка раздела...</div>;
-}
+
 
 function AppContent() {
   const { user, loading } = useAuth();
@@ -51,7 +50,7 @@ function AppContent() {
 
   const eventPage = useEventPageNavigation(!!user && canAccess(user, 'events'));
 
-  if (loading) return <div className="min-h-screen bg-black flex items-center justify-center text-white text-xl">Загрузка...</div>;
+  if (loading) return <div className="min-h-screen bg-gray-950 p-4 sm:p-8"><LoadingSkeleton shape="page" /></div>;
   if (!user) return <>
     <OfflineIndicator />
     {authMode === 'login'
@@ -96,12 +95,12 @@ function AppContent() {
         !window.confirm('В бухгалтерии ещё есть несохранённые изменения. Покинуть раздел?')) return;
       if (!eventPage.open || eventPage.navigateAway()) navigate(page);
     }}>
-      <div hidden={eventPage.open || !!specification} className="h-full"><PageErrorBoundary key={currentPage}><Suspense fallback={<PageFallback />}>{renderPage()}</Suspense></PageErrorBoundary></div>
+      <div hidden={eventPage.open || !!specification} className="h-full"><PageErrorBoundary key={currentPage}><Suspense fallback={<LoadingSkeleton shape="page" />}>{renderPage()}</Suspense></PageErrorBoundary></div>
       {eventPage.open && <div hidden={!!specification}><EventPage event={eventPage.event} loading={eventPage.loading} error={eventPage.error} onDirtyChange={eventPage.setDirty} onBack={eventId => { if (eventPage.close() && eventId && !eventPage.event) setLastCreatedEventId(eventId); }} onSave={eventId => { eventPage.saved(eventId); handleRefresh(eventId); }} onSpecificationOpen={handleSpecificationOpen} onDeleted={() => { eventPage.setDirty(false); eventPage.close(); handleRefresh(); }} /></div>}
       {specification && <div className="flex h-full min-h-0 flex-col">
         <div className="min-h-0 flex-1">
           <PageErrorBoundary key={`${specification.eventId}:${specification.budgetId ?? ''}`}>
-            <Suspense fallback={<PageFallback />}>
+            <Suspense fallback={<LoadingSkeleton shape="page" />}>
               {!canAccess(user, 'specifications')
                 ? <p role="alert" className="p-4 text-sm text-gray-300">Нет доступа к спецификациям.</p>
                 : !validSpecificationId(specification.eventId) || (specification.budgetId !== undefined && !validSpecificationId(specification.budgetId))

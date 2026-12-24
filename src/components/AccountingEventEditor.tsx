@@ -1,3 +1,8 @@
+import { Users, Truck, Receipt } from 'lucide-react';
+import { accountingSummary } from '../lib/accountingSummary';
+import { AccountingExpenseGroups } from './AccountingExpenseGroups';
+import { AccountingWorkCorrections } from './AccountingWorkCorrections';
+import { LoadingSkeleton } from './LoadingSkeleton';
 import { useEffect, useRef, useState } from 'react';
 import { type EventBudget } from '../lib/eventBudgets';
 import { normalizeProjectDetails, validateProjectDetails, type EventProjectDetails } from '../lib/eventProject';
@@ -10,10 +15,12 @@ import { EventPeoplePanel, type StaffTemplate } from './EventPeoplePanel';
 
 interface EventAccountingData { details: unknown; personnel: PeopleDirectoryEntry[]; catalog: PeopleWork[] }
 
-export function AccountingEventEditor({ event, editable, refreshSignal, addCategoryRequest, onPendingChange, claims, onOpenClaim }: { event: ClaimEvent; editable: boolean; refreshSignal?: number; addCategoryRequest?: number; onPendingChange?: (eventId: string, pending: boolean) => void; claims: EmployeeClaim[]; onOpenClaim: (claim: EmployeeClaim) => void }) {
+export function AccountingEventEditor({ event, editable, refreshSignal, onProject, onChanged, onPendingChange, claims, onOpenClaim }: { event: ClaimEvent; editable: boolean; refreshSignal?: number; onProject: (id: string, project: EventProjectDetails) => void; onChanged: () => void; onPendingChange?: (eventId: string, pending: boolean) => void; claims: EmployeeClaim[]; onOpenClaim: (claim: EmployeeClaim) => void }) {
   const changed = useRef(0);
   const [context, setContext] = useState<EventAccountingData>();
   const [project, setProject] = useState<EventProjectDetails>();
+  const [section, setSection] = useState('Персонал');
+  useEffect(() => { if (project) onProject(event.id, project); }, [project, event.id, onProject]);
   const [budgets, setBudgets] = useState<EventBudget[]>([]);
   const [assigned, setAssigned] = useState<Pick<PeopleDirectoryEntry,'id'|'full_name'|'employment_type'>[]>([]);
   const [templates, setTemplates] = useState<StaffTemplate[]>([]);
@@ -107,7 +114,7 @@ export function AccountingEventEditor({ event, editable, refreshSignal, addCateg
 
   if (!context || !project) return error
     ? <p role="alert" className="text-sm text-red-300">{error} <button type="button" className="underline" onClick={() => { setError(''); setRetry(count => count + 1); }}>Повторить</button></p>
-    : <p role="status" className="text-sm text-gray-400">Загрузка расчёта…</p>;
+    : <LoadingSkeleton shape="form" label="Загрузка расчёта…" />;
 
   const budget = budgets.find(row => row.id === project.people_budget_id) ?? budgets.find(row => row.is_primary) ?? budgets[0];
   const update = <K extends keyof EventProjectDetails>(key: K, value: EventProjectDetails[K]) => {
@@ -116,8 +123,30 @@ export function AccountingEventEditor({ event, editable, refreshSignal, addCateg
     setSaveError('');
   };
 
-  return <div className="space-y-3">
-    <EventPeoplePanel eventDate={event.event_date} people={project.people} personnel={context.personnel} assigned={assigned} templates={templates}
+  const summary = accountingSummary(project.people, project.transport, claims);
+  const cards = [
+    { label: 'Персонал', amount: summary.staff, Icon: Users },
+    { label: 'Транспорт', amount: summary.transport, Icon: Truck },
+    { label: 'Расходы', amount: summary.expenses, Icon: Receipt },
+  ];
+  return <div className="space-y-4">
+    <div className="grid gap-2 sm:grid-cols-3">
+      {cards.map(({ label, amount, Icon }) => <button key={label} type="button" onClick={() => setSection(label)}
+        className="flex min-w-0 flex-wrap items-center gap-x-3 rounded-xl border border-gray-800 bg-gray-800/50 px-3 py-3 text-left hover:border-gray-600 sm:p-4">
+        <Icon className="h-5 w-5 shrink-0 text-accent-400" />
+        <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-1 sm:block">
+          <span className="block text-xs text-gray-300">{label}</span>
+          <strong className="block break-words text-sm tabular-nums sm:mt-1 sm:text-base">{amount.toLocaleString('ru-RU')} BYN</strong>
+        </span>
+      </button>)}
+    </div>
+    <nav aria-label={`Расчёт: ${event.name}`} className="flex flex-wrap gap-x-3 border-b border-gray-800">
+      {['Персонал', 'Транспорт', 'Расходы', 'Корректировки'].map(label =>
+        <button key={label} type="button" aria-pressed={section === label} onClick={() => setSection(label)}
+          className={`min-h-11 border-b-2 px-2 text-sm ${section === label ? 'border-accent-500 font-semibold text-gray-100' : 'border-transparent text-gray-400 hover:text-white'}`}>{label}</button>)}
+    </nav>
+    <div hidden={section !== 'Персонал' && section !== 'Транспорт'}>
+    <EventPeoplePanel eventName={event.name} transportOnly={section === 'Транспорт'} eventDate={event.event_date} people={project.people} personnel={context.personnel} assigned={assigned} templates={templates}
       onSaveTemplate={editable ? async (name, ids) => {
         const { data, error } = await supabase.from('accounting_staff_templates').insert({ name, personnel_ids: ids }).select('id,name,personnel_ids').single();
         if (error) throw error;
@@ -128,8 +157,16 @@ export function AccountingEventEditor({ event, editable, refreshSignal, addCateg
       selectedBudgetId={budget?.id ?? ''} onBudgetChange={id => update('people_budget_id', id)}
       customWorks={project.people_works} onCustomWorksChange={rows => update('people_works', rows)}
       workOrder={project.people_work_order} onWorkOrderChange={order => update('people_work_order', order)}
-      claims={claims} onOpenClaim={onOpenClaim} loadingWorks={budgetLoading} transport={project.transport} manualCategoryPrices addCategoryRequest={addCategoryRequest}
+      claims={claims} onOpenClaim={onOpenClaim} loadingWorks={budgetLoading} transport={project.transport} manualCategoryPrices
       onTransportChange={editable ? rows => update('transport', rows) : undefined} />
+    </div>
+    {section === 'Расходы' && <>
+      {!claims.some(c => ['approved', 'paid'].includes(c.state) && c.lines.some(l => ['expense','allowance'].includes(l.kind))) &&
+        <p className="py-4 text-sm text-gray-400">Утверждённых расходов пока нет.</p>}
+      <AccountingExpenseGroups insideEvent claims={claims} onOpen={onOpenClaim} />
+    </>}
+    {section === 'Корректировки' && <AccountingWorkCorrections eventId={event.id} review archived={false}
+      canReview={editable && !dirty && !saving} onChanged={onChanged} />}
     {saving && <p role="status" className="text-xs text-gray-400">Сохранение…</p>}
     {validationError && <p role="alert" className="text-sm text-red-300">{validationError}</p>}
     {saveError && <p role="alert" className="text-sm text-red-300">Не удалось сохранить расчёт. {saveError}{' '}

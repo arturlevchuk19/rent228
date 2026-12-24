@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '../components/LoadingSkeleton';
 import { normalizeEquipmentSearch } from '../lib/equipmentSearch';
 import { searchInputProps } from '../lib/searchInput';
 import { useAuth } from '../contexts/authContext';
@@ -429,7 +430,7 @@ export function Equipment() {
         </div>
       </div>
 
-      {loading && <p role="status" className="py-3 text-center text-sm text-gray-400">Загрузка…</p>}
+      {loading && !items.length && <LoadingSkeleton shape="list" label="Загрузка…" />}
       {error && <div role="alert" className="text-center text-sm text-red-400">{error}<button type="button" onClick={() => void loadPage(offset.current === 0, generation.current)} className="ml-2 text-accent-400">Повторить</button></div>}
       {!error && !loading && items.length < total && <div ref={sentinel} className="h-10 text-center text-sm text-gray-400" role="status">{loadingMore ? 'Загрузка…' : 'Прокрутите для загрузки'}</div>}
 

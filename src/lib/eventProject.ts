@@ -4,7 +4,7 @@ import { dayNumber } from './calendar';
 
 export interface ScheduleEntry { id: string; date: string; title: string; start: string; end: string; }
 export interface ProjectTrip { kilometers: string; own_car: boolean; own_fuel: boolean; }
-export interface ProjectPerson { id: string; personnel_id: string; name: string; group: 'team' | 'freelance' | 'external'; rate: string; work_id?: string; work_name?: string; hours?: string; days?: string; starts_at?: string; ends_at?: string; trip?: ProjectTrip; }
+export interface ProjectPerson { id: string; personnel_id: string; name: string; group: 'team' | 'freelance' | 'external'; rate: string; work_id?: string; work_name?: string; hours?: string; days?: string; starts_at?: string; ends_at?: string; trip?: ProjectTrip; comment?: string; }
 export interface TransportPayee { id: string; name: string; }
 export type TransportDriver = TransportPayee & { kilometers: number };
 export interface TransportJourney {
@@ -75,7 +75,7 @@ export function normalizeProjectDetails(value: unknown): EventProjectDetails {
       ? { people_work_order: { categories: orderIds(rawOrder.categories), installation: orderIds(rawOrder.installation) } } : {}),
     description: text(data.description), sound: text(data.sound), light: text(data.light), media: text(data.media), io: text(data.io),
     schedule: records(data.schedule).map((row, index) => ({ id: text(row.id) || `schedule-${index}`, date: text(row.date), title: text(row.title), start: text(row.start), end: text(row.end) })),
-    people: records(data.people).map((row, index) => ({ id: text(row.id) || `person-${index}`, personnel_id: text(row.personnel_id), name: text(row.name), group: row.group === 'freelance' || row.group === 'external' ? row.group : 'team', rate: text(row.rate), ...(typeof row.work_id === 'string' ? { work_id: row.work_id } : {}), ...(typeof row.work_name === 'string' ? { work_name: row.work_name } : {}), ...(typeof row.hours === 'string' ? { hours: row.hours } : {}), ...(typeof row.days === 'string' ? { days: row.days } : {}), ...(typeof row.starts_at === 'string' ? { starts_at: row.starts_at } : {}), ...(row.trip ? { trip: normalizeTrip(row.trip) } : {}), ...(typeof row.ends_at === 'string' ? { ends_at: row.ends_at } : {}) })),
+    people: records(data.people).map((row, index) => ({ id: text(row.id) || `person-${index}`, personnel_id: text(row.personnel_id), name: text(row.name), group: row.group === 'freelance' || row.group === 'external' ? row.group : 'team', rate: text(row.rate), ...(typeof row.comment === "string" ? { comment: row.comment } : {}), ...(typeof row.work_id === 'string' ? { work_id: row.work_id } : {}), ...(typeof row.work_name === 'string' ? { work_name: row.work_name } : {}), ...(typeof row.hours === 'string' ? { hours: row.hours } : {}), ...(typeof row.days === 'string' ? { days: row.days } : {}), ...(typeof row.starts_at === 'string' ? { starts_at: row.starts_at } : {}), ...(row.trip ? { trip: normalizeTrip(row.trip) } : {}), ...(typeof row.ends_at === 'string' ? { ends_at: row.ends_at } : {}) })),
     transport: records(data.transport).map((row, index) => ({ id: text(row.id) || `transport-${index}`, vehicle: text(row.vehicle), driver: text(row.driver), notes: text(row.notes),
       ...(row.journey ? { journey: normalizeJourney(row.journey) } : {}),
       ...(typeof row.vehicle_id === 'string' ? { vehicle_id: row.vehicle_id } : {}),

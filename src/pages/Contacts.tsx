@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '../components/LoadingSkeleton';
 import { searchInputProps } from '../lib/searchInput';
 import { useAuth } from '../contexts/authContext';
 import { canAccess } from '../lib/roles';
@@ -176,13 +177,7 @@ export function Contacts({ onClientFormOpen, onVenueFormOpen, refreshSignal }: C
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-gray-400">Загрузка...</div>
-      </div>
-    );
-  }
+  if (loading) return <LoadingSkeleton shape="page" />;
 
   return (
     <div className="space-y-4">

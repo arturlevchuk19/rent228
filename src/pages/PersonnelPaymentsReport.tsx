@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '../components/LoadingSkeleton';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Download, Maximize, Pencil, X } from 'lucide-react';
@@ -493,16 +494,16 @@ export default function PersonnelPaymentsReport() {
       </div>
     </PeoplePicker>}
     {error ? <p role="alert" className="rounded-lg border border-red-800 bg-gray-900 px-3 py-2 text-sm text-red-300">{error}</p> :
-      !report || !payoutData ? <p role="status" className="text-sm text-gray-400">Загрузка отчёта…</p> :
+      !report || !payoutData ? <LoadingSkeleton shape="summary" label="Загрузка отчёта…" /> :
       tab === 'payouts' ? <PersonnelReportPayouts key={periodStart + periodEnd + reload} data={{ ...payoutData, payouts: periodPayouts }}
         start={periodStart} end={periodEnd} canEdit={canEdit} onChanged={() => setReload(value => value + 1)} /> :
       tab === 'balance' ? <PersonnelReportBalances rows={payoutRows} data={{ ...payoutData, payouts: periodPayouts }} /> : <>
         <section aria-labelledby="payouts-summary" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
           <h2 id="payouts-summary" className="border-b border-gray-800 px-3 py-2.5 text-base font-semibold">К выплате, BYN</h2>
-          <dl className="grid grid-cols-3 divide-x divide-gray-800">
+          <dl className="grid gap-2 p-3 sm:grid-cols-3">
             {([['Наличными', amountDue.cash], ['На карту', amountDue.card], ['Всего', amountDue.total]] as const).map(([label, value]) =>
-              <div key={label} className="px-2.5 py-2 sm:px-3"><dt className="text-xs text-gray-400">{label}</dt>
-                <dd className="mt-1 text-sm font-semibold tabular-nums text-gray-100">{money.format(value)}</dd></div>)}
+              <div key={label} className={`flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 sm:block ${label === 'Всего' ? 'bg-accent-900 text-accent-300' : 'bg-gray-950'}`}><dt className="text-xs text-gray-400">{label}</dt>
+                <dd className="break-words text-lg font-semibold tabular-nums sm:mt-1">{money.format(value)}</dd></div>)}
           </dl>
         </section>
         {saveError && <p role="alert" className="text-sm text-red-300">{saveError}</p>}

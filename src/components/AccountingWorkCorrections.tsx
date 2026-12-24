@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from './LoadingSkeleton';
 import { accountingWorkLabel } from '../lib/installationWork';
 import { useEffect, useState } from 'react';
 import { ChevronDown, Pencil } from 'lucide-react';
@@ -110,7 +111,7 @@ export function PersonalAccountingWork({ refresh, month, search, claims, events,
   return <section className="space-y-2">
     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {notice && <p role="status" className="text-sm text-gray-300">{notice}</p>}
-    {loading && !visible.length && <p role="status" className="text-sm text-gray-400">Загрузка начислений…</p>}
+    {loading && !visible.length && <LoadingSkeleton shape="list" label="Загрузка начислений…" />}
     {!loading && !error && !visible.length && <p className="text-sm text-gray-400">За выбранный месяц начислений по этому запросу нет.</p>}
     {visible.map(({ id, works, confirmed, name, eventDate, venue }) => {
       const amount = sumClaimAmounts([...works.map(amountFor), ...confirmed.map(row => row.work_amount)]);
@@ -213,10 +214,11 @@ function ProposalForm({ assignment: row, onClose, onSaved }: { assignment: Assig
 const states = { submitted: 'На проверке', approved: 'Утверждена', rejected: 'Отклонена' };
 const proposalLabels: Record<string, string> = { amount: 'Сумма', description: 'Назначение', starts_at: 'Начало', ends_at: 'Окончание', hours: 'Часы', days: 'Дни', kilometers: 'Километраж', rate: 'Ставка', trip_price: 'Стоимость поездки' };
 
-export function AccountingWorkCorrections({ review, canReview = false, archived, month, search = '', onChanged }: {
-  review: boolean; canReview?: boolean; archived: boolean; month?: string; search?: string; onChanged: () => void;
+export function AccountingWorkCorrections({ eventId, review, canReview = false, archived, month, search = '', onChanged }: {
+  eventId?: string; review: boolean; canReview?: boolean; archived: boolean; month?: string; search?: string; onChanged: () => void;
 }) {
   const { user } = useAuth();
+  const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState<Correction[]>([]);
   const [selected, setSelected] = useState<Correction>();
   const [note, setNote] = useState('');
@@ -226,14 +228,17 @@ export function AccountingWorkCorrections({ review, canReview = false, archived,
   useEffect(() => {
     let active = true;
     if (!review && !user?.id) return;
+    setLoading(true);
     const query = supabase.from('accounting_work_corrections').select('*');
+    if (eventId) query.eq('event_id', eventId);
     (review ? query : query.eq('user_id', user!.id)).order('created_at', { ascending: false }).then(({ data, error }) => {
       if (!active) return;
+      setLoading(false);
       if (error) setError(getErrorMessage(error));
       else { setError(''); setRows(data ?? []); }
     });
     return () => { active = false; };
-  }, [version, archived, review, user?.id]);
+  }, [version, archived, review, user?.id, eventId]);
   const query = search.trim().toLocaleLowerCase('ru-RU');
   const visible = rows.filter(row => (!month || accountingMonth(row.created_at) === month) &&
     `${row.event_name} ${accountingWorkLabel(row.work_name)}`.toLocaleLowerCase('ru-RU').includes(query) &&
@@ -251,7 +256,8 @@ export function AccountingWorkCorrections({ review, canReview = false, archived,
   return <section className="space-y-2">
     <h2 className="font-semibold">Правки к начислениям</h2>
     {error && !selected && <p role="alert" className="text-sm text-red-300">{error}</p>}
-    {!visible.length && !error && <p className="text-sm text-gray-400">Правок в этом списке пока нет.</p>}
+    {loading && !visible.length && <LoadingSkeleton label="Загрузка правок…" />}
+    {!loading && !visible.length && !error && <p className="text-sm text-gray-400">Правок в этом списке пока нет.</p>}
     {visible.map(row => <button key={row.id} type="button" className={`${button} block w-full text-left`}
       onClick={() => { setSelected(row); setNote(''); setError(''); }}>
       {review && `${row.employee_name} · `}{row.event_name} · {accountingWorkLabel(row.work_name)}

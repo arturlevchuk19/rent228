@@ -9,7 +9,7 @@ export interface ReportPayoutData {
   payouts: PersonnelReportPayout[];
 }
 
-const field = 'min-h-11 w-full rounded-lg border border-gray-700 bg-gray-900 px-3 text-sm text-gray-100';
+const field = 'min-h-11 min-w-0 w-full rounded-xl border border-gray-700 bg-gray-950 focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 px-3 text-sm text-gray-100';
 const button = 'min-h-11 rounded-lg bg-accent-500 px-4 text-sm font-semibold text-gray-950 disabled:opacity-50';
 const money = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -47,7 +47,7 @@ export function PersonnelReportPayouts({ data, start, end, canEdit, onChanged }:
   };
 
   return <section className="space-y-4">
-    {canEdit && <form className="space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-4" onSubmit={event => {
+    {canEdit && <form className="space-y-5 rounded-2xl border border-gray-800 bg-gray-900 p-4 sm:p-6" onSubmit={event => {
       event.preventDefault();
       const raw = amount.trim().replace(',', '.');
       const value = /^\d+(?:\.\d{1,2})?$/.test(raw) ? Number(raw) : NaN;
@@ -61,31 +61,31 @@ export function PersonnelReportPayouts({ data, start, end, canEdit, onChanged }:
       }));
     }}>
       <h2 className="font-semibold">Добавить выплату</h2>
-      <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="grid gap-1 text-sm">Сотрудник
+      <fieldset disabled={busy} className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <label className="grid min-w-0 gap-1.5 text-sm text-gray-300">Сотрудник
           <select required className={field} value={person} onChange={event => setPerson(event.target.value)}>
             <option value="">Выберите сотрудника</option>
             {data.personnel.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select>
         </label>
-        <label className="grid gap-1 text-sm">Способ выплаты
+        <label className="grid min-w-0 gap-1.5 text-sm text-gray-300">Способ выплаты
           <select className={field} value={channel} onChange={event => setChannel(event.target.value === 'card' ? 'card' : 'cash')}>
             <option value="cash">Наличными</option><option value="card">Безналом</option>
           </select>
         </label>
-        <label className="grid gap-1 text-sm">Статус выплаты
+        <label className="grid min-w-0 gap-1.5 text-sm text-gray-300">Статус выплаты
           <select className={field} value={status} onChange={event => setStatus(event.target.value === 'planned' ? 'planned' : 'paid')}>
             <option value="paid">Выплачено</option><option value="planned">Запланировано</option>
           </select>
         </label>
-        <label className="grid gap-1 text-sm">Дата в расчётном периоде
+        <label className="grid min-w-0 gap-1.5 text-sm text-gray-300">Дата в расчётном периоде
           <input required type="date" min={start} max={end} className={field} value={date} onChange={event => setDate(event.target.value)} />
         </label>
-        <label className="grid gap-1 text-sm">Сумма, BYN
-          <input required inputMode="decimal" className={field} value={amount} onChange={event => setAmount(event.target.value)} />
+        <label className="grid min-w-0 gap-1.5 text-sm text-gray-300">Сумма, BYN
+          <input required inputMode="decimal" placeholder="0,00" className={field + ' font-semibold tabular-nums'} value={amount} onChange={event => setAmount(event.target.value)} />
         </label>
       </fieldset>
-      <button type="submit" className={button} disabled={busy}>{status === 'paid' ? 'Записать выплату' : 'Запланировать выплату'}</button>
+      <button type="submit" className={button + ' w-full sm:w-auto'} disabled={busy}>{status === 'paid' ? 'Записать выплату' : 'Запланировать выплату'}</button>
     </form>}
     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {data.payouts.length ? <ul className="divide-y divide-gray-800 rounded-xl border border-gray-800 bg-gray-900">

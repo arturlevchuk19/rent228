@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '../components/LoadingSkeleton';
 import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, List, Plus, Search } from 'lucide-react';
@@ -123,7 +124,7 @@ export function EventsWorkspace({ refreshSignal = 0, onEventFormOpen, onSpecific
     </div>
     {mode === 'list' && <p className="shrink-0 text-xs text-gray-400">{allDates ? 'Все даты, включая мероприятия без назначенной даты' : `Период: ${new Date(range[0] * 86400000).toLocaleDateString('ru-RU', {timeZone:'UTC'})} — ${new Date(range[1] * 86400000).toLocaleDateString('ru-RU', {timeZone:'UTC'})}`}</p>}
     {error && <div role="alert" className="shrink-0 rounded-lg border border-red-900 p-3 text-sm text-red-300">{error}<button type="button" onClick={() => setAttempt(value=>value+1)} className="ml-3 underline">Повторить</button></div>}
-    {loading ? <div role="status" className="py-12 text-center text-gray-400">Загрузка мероприятий…</div> : <>
+    {loading ? <LoadingSkeleton shape="list" label="Загрузка мероприятий…" /> : <>
       <div className="min-h-0 flex-1"><Calendar initialView={calendarView} onViewChange={value => { setCalendarView(value); setAllDates(false); }} hideHeader eventsData={filtered} selectedPeriod={period} onPeriodChange={changeCalendarPeriod} onRangeChange={reportRange} onEventFormOpen={onEventFormOpen} onSpecificationOpen={onSpecificationOpen}
         toolbarActions={<>
           {mode === 'list' && <button type="button" aria-pressed={allDates} onClick={() => setAllDates(value => !value)} className={`min-h-11 shrink-0 rounded-lg border px-2 text-xs sm:px-3 sm:text-sm ${allDates ? 'border-accent-700 bg-accent-900/40 text-accent-300' : 'border-gray-700 text-gray-300 hover:bg-gray-800'}`}>Все даты</button>}

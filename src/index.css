@@ -170,3 +170,31 @@
     scroll-behavior: auto !important;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .work-drawer[open] { animation: work-drawer-enter 220ms ease-out; }
+  @keyframes work-drawer-enter { from { transform: translateX(100%); } }
+}
+.accounting-rows { container-type: inline-size; }
+.accounting-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 1.25rem;
+  gap: .5rem;
+  align-items: center;
+}
+.accounting-line .work-detail, .accounting-line.work-heading { display: none; }
+@container (min-width: 610px) {
+  .accounting-line, .accounting-line.work-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 4rem 4rem 4rem 5rem 6rem 1.25rem;
+  }
+  .accounting-line .work-detail { display: block; }
+  .accounting-line .work-mobile { display: none; }
+}
+
+:root { --work-drawer-width: clamp(350px, 26vw, 430px); }
+@media (min-width: 1024px) {
+  body:has(.work-drawer[open]) .accounting-page {
+    padding-right: var(--work-drawer-width);
+  }
+}

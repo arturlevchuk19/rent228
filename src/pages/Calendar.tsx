@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '../components/LoadingSkeleton';
 import type { EventsCalendarView } from '../lib/eventsPreferences';
 import { canAccess } from '../lib/roles';
 import { MobileHeaderContent } from '../components/MobileHeaderContent';
@@ -173,7 +174,7 @@ export function Calendar({ onEventFormOpen, onSpecificationOpen, refreshSignal =
     </header>
     {!monthFilter && !listContent && <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-400">{Object.entries(statuses).map(([status, color]) => <span key={status} className="flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-full ${color}`} />{status}</span>)}</div>}
     {!monthFilter && !listContent && !loading && !error && <p className="shrink-0 text-xs text-gray-400">{count ? `Мероприятий за период: ${count}` : 'За этот период мероприятий нет'}</p>}
-    {monthFilter ? null : listContent ? <div className="min-h-0 flex-1 overflow-y-auto">{listContent}</div> : loading ? <div className="py-20 text-center text-gray-400" role="status">Загрузка календаря...</div> : error ? <div role="alert" className="rounded-lg border border-red-900 p-6 text-red-300">{error}<button type="button" onClick={() => setAttempt(value => value + 1)} className="ml-3 underline">Повторить</button></div> : <>
+    {monthFilter ? null : listContent ? <div className="min-h-0 flex-1 overflow-y-auto">{listContent}</div> : loading ? <LoadingSkeleton shape="calendar" label="Загрузка календаря..." /> : error ? <div role="alert" className="rounded-lg border border-red-900 p-6 text-red-300">{error}<button type="button" onClick={() => setAttempt(value => value + 1)} className="ml-3 underline">Повторить</button></div> : <>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-700 bg-gray-900">
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="grid shrink-0 border-b border-gray-700" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>{Array.from({length: columns}, (_, index) => dateFromDay((view === 'month' ? weeks[0] : anchor) + index).toLocaleDateString('ru-RU', {weekday: columns === 1 ? 'long' : 'short', timeZone:'UTC'})).map((day, index) => <div key={day} className={`py-1 sm:py-2 text-center text-xs font-medium uppercase ${[0,6].includes(dateFromDay((view === 'month' ? weeks[0] : anchor) + index).getUTCDay()) ? 'text-gray-500' : 'text-gray-300'}`}>{day}</div>)}</div>

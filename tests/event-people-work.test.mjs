@@ -1,6 +1,7 @@
 import fs from 'node:fs';import ts from 'typescript';import assert from 'node:assert/strict';
-const load=path=>{const exports={};new Function('exports','require',ts.transpile(fs.readFileSync(path,'utf8'),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}))(exports,name=>name==='./personnel'?{isAssignablePersonnel:person=>person.show_in_budgets!==false}:name==='./employeeClaimMath'?load('src/lib/employeeClaimMath.ts'):name==='./installationWork'?load('src/lib/installationWork.ts'):name==='./budgetPricing'?load('src/lib/budgetPricing.ts'):name==='./calendar'?load('src/lib/calendar.ts'):({}));return exports;};
+const load=path=>{const exports={};new Function('exports','require',ts.transpile(fs.readFileSync(path,'utf8'),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}))(exports,name=>name==='./eventPeople'?peopleAPI:name==='./eventProject'?load('src/lib/eventProject.ts'):name==='./personnelPaymentsReport'?load('src/lib/personnelPaymentsReport.ts'):name==='./personnel'?{isAssignablePersonnel:person=>person.show_in_budgets!==false}:name==='./employeeClaimMath'?load('src/lib/employeeClaimMath.ts'):name==='./installationWork'?load('src/lib/installationWork.ts'):name==='./budgetPricing'?load('src/lib/budgetPricing.ts'):name==='./calendar'?load('src/lib/calendar.ts'):({}));return exports;};
 const peopleAPI=load('src/lib/eventPeople.ts');
+const summaryAPI = load('src/lib/accountingSummary.ts');
 const {orderedPeopleWorks,peopleWorkRate,addWorkPeople}=peopleAPI;
 let works=[{id:'warehouse',name:'Работа на складе'},{id:'other',name:'Звукорежиссёр'},{id:'dem',name:'Демонтаж'},{id:'inst',name:'Монтаж'}];
 assert.deepEqual(orderedPeopleWorks(works).slice(0,2).map(x=>x.name),['Монтаж','Демонтаж']);assert.deepEqual(orderedPeopleWorks([]).map(x=>x.name),['Монтаж','Демонтаж']);
@@ -28,6 +29,7 @@ assert.match(validateProjectDetails({ ...project, people: [{ ...roadEntry, days:
 // Exercise the actual two-stage picker with React state and JSX rendered as plain records.
 let states=[],index=0,currentRows=[],customWorks=[],savedOrder;const exports={};const jsx=(type,props)=>({type,props});
 new Function('exports','require',ts.transpile(fs.readFileSync('src/components/EventPeoplePanel.tsx','utf8'),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}))(exports,name=>{
+ if(name.endsWith('/accountingSummary'))return summaryAPI;
  if(name==='react')return {useCallback:callback=>callback,useState:value=>{const i=index++;if(!(i in states))states[i]=value;return [states[i],value=>states[i]=typeof value==='function'?value(states[i]):value];},useEffect:()=>{},useRef:value=>({current:value})};
  if(name.endsWith('/personnel'))return {isAssignablePersonnel:person=>person.show_in_budgets!==false};
  if(name.endsWith('/calendar'))return {dayNumber:value=>value==='2026-11-22'?1:null};
@@ -204,3 +206,13 @@ claimTree = nodes(render(true, true, claims));
 assert.ok(claimTree.some(node => node.type === 'button' && text(node).includes('Исполнитель')));
 assert.ok(!claimTree.some(node => text(node).includes('Ожидает проверки')));
 console.log('PASS: approved claim work is included in its event group and pending work is excluded');
+
+const worker = { ...rows[0], hours: '3', starts_at: '', ends_at: '', rate: '25', work_name: 'Монтаж', personnel_id: 'p' };
+const approved = { state: 'approved', personnel_id: 'p', lines: [
+  { kind: 'time', work_name: 'Монтаж', minutes: 180, amount: 75 },
+  { kind: 'expense', amount: '10.45' }, { kind: 'allowance', amount: '2.10' },
+] };
+const summary = summaryAPI.accountingSummary([worker], [{ id: 'car', trip_price: 50 }], [approved, claims[1]]);
+assert.deepEqual(summary, { staff: 75, transport: 30, expenses: 12.55, total: 117.55, peopleCount: 1, vehicleCount: 1 });
+assert.equal(summaryAPI.accountingSummary([worker], [], [approved, approved]).staff, 150);
+assert.equal(normalizeProjectDetails({people:[{...worker, comment:'Монтаж сцены'}]}).people[0].comment, 'Монтаж сцены');

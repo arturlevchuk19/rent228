@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from './LoadingSkeleton';
 import './warehouseSpecification.css';
 import { MobileHeaderContent } from './MobileHeaderContent';
 import { createOptimisticSpecificationMarks } from '../lib/optimisticSpecificationMarks';
@@ -2141,7 +2142,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
 
   const handleOtherPickedChange = (id: string, value: boolean) => changeAccessoryMark('other', id, 'picked', value);
   if (initialLoading && loading) {
-    return <p role="status" className="p-4 text-sm text-gray-300">Загрузка спецификации…</p>;
+    return <LoadingSkeleton shape="page" label="Загрузка спецификации…" />;
   }
   if (loadError && !eventDetails) {
     return <div role="alert" className="space-y-3 p-4 text-sm text-gray-300">

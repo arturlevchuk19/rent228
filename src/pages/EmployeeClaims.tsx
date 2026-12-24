@@ -1,3 +1,8 @@
+import { accountingSummary } from '../lib/accountingSummary';
+import { normalizeProjectDetails, type EventProjectDetails } from '../lib/eventProject';
+import { supabase } from '../lib/supabase';
+import { Truck, Users, MapPin } from 'lucide-react';
+import { LoadingSkeleton } from '../components/LoadingSkeleton';
 import { ClaimDeliveryVehiclePicker } from '../components/ClaimDeliveryVehiclePicker';
 import { deliveryCategory } from '../lib/eventPeople';
 import { AccountingEventMarker } from '../components/AccountingEventMarker';
@@ -19,7 +24,14 @@ import { ClaimPersonPicker } from '../components/ClaimPersonPicker';
 import { dayNumber, eventOverlapsMonth } from '../lib/calendar';
 import { searchInputProps } from '../lib/searchInput';
 import { accountingWorkLabel, isHourlyClaimWork } from '../lib/installationWork';
-const input='min-h-11 w-full min-w-0 rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100 focus:border-accent-500';
+const claimTone = {
+  draft: 'bg-gray-800 text-gray-300',
+  submitted: 'bg-accent-900 text-accent-300',
+  approved: 'bg-sky-950 text-sky-200',
+  paid: 'bg-emerald-950 text-emerald-200',
+  rejected: 'bg-red-950 text-red-200',
+};
+const input='min-h-11 w-full min-w-0 rounded-xl border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-gray-100 transition-colors hover:border-gray-600 focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 disabled:opacity-70';
 const primary='min-h-11 rounded-lg bg-accent-500 px-4 py-2 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40';
 const secondary='min-h-11 rounded-lg border border-gray-700 px-3 py-2 text-sm text-gray-200 hover:bg-gray-800 disabled:opacity-40';
 const money=(value:number)=>value.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -78,7 +90,7 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
      .toLocaleLowerCase('ru-RU').includes(search.trim().toLocaleLowerCase('ru-RU')));
  const canCreate = Boolean(boot && (manager ? boot.people.length || boot.personnel : boot.personnel));
  const selectTab = (next: typeof tab) => { setTab(next); setFilter('all'); };
- return <div className="space-y-4">
+ return <div className="accounting-page space-y-4">
   {!review && <div className="flex flex-wrap items-center justify-between gap-2">
     <nav aria-label="Разделы расчётов" className="flex items-center gap-1 rounded-xl border border-gray-800 bg-gray-900 p-1">
       {([['events', 'Начисления'], ['requests', 'Заявки']] as const).map(([key, label]) => {
@@ -131,13 +143,13 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
 
   {!loading&&!manager&&!boot?.personnel&&<p role="alert" className="rounded-xl border border-accent-700 p-4 text-sm text-accent-200">Учётная запись пока не связана с персоналом. Администратор может выбрать сотрудника при редактировании пользователя.</p>}
   {error&&<p role="alert" className="rounded-xl border border-red-900 p-3 text-sm text-red-300">{error}<button type="button" className="ml-3 underline" onClick={()=>void load()}>Повторить</button></p>}
-  {review && <nav aria-label="Разделы расчётов" className="flex flex-wrap gap-2">
+  {review && <nav aria-label="Разделы расчётов" className="flex flex-wrap gap-x-3 border-b border-gray-800">
     {([['events', 'Мероприятия'], ['warehouse', 'Склад'], ['requests', 'Заявки сотрудников'], ['moderation', 'Модерация'], ['archive', 'Архив']] as const).map(([key, label]) =>
-      <button type="button" key={key} aria-pressed={tab === key} className={tab === key ? primary : secondary}
+      <button type="button" key={key} aria-pressed={tab === key} className={`min-h-11 border-b-2 px-2 text-sm font-medium transition-colors ${tab === key ? 'border-accent-500 text-white' : 'border-transparent text-gray-300 hover:text-white'}`}
         onClick={() => selectTab(key)}>{label}</button>)}
   </nav>}
   <div hidden={tab !== 'events'}>{review
-    ? <AccountingEventWork events={boot?.events ?? []} claims={rows}
+    ? <AccountingEventWork onChanged={() => { setRefresh(value => value + 1); void load(); }} events={boot?.events ?? []} claims={rows}
       month={month} search={eventSearch} loading={loading} onMarkerChange={updateEventMarker} onPendingChange={onPendingChange} editable={manager} refreshSignal={refresh + (refreshSignal ?? 0)} onOpenClaim={claim => setEditor({claim})} />
     : <><PersonalAccountingWork refresh={refresh} month={month} search={eventSearch} claims={rows} events={boot?.events ?? []} onOpenClaim={claim => setEditor({claim})} />
       <WarehouseWork claims={rows} month={month} loading={loading} onOpen={claim => setEditor({claim})} personal />
@@ -159,7 +171,24 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
     archived={tab === 'archive'} month={review ? month : undefined} search={!review ? search : undefined}
     onChanged={() => { setRefresh(value => value + 1); void load(); }} />}
   {(tab === 'requests' || tab === 'archive') && <>
-  {loading?<p role="status" className="py-10 text-center text-gray-400">Загрузка заявок…</p>:<div className="space-y-2">{visible.map(row=><button type="button" key={row.id} onClick={()=>setEditor({claim:row})} className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-800 bg-gray-900 p-4 text-left hover:border-accent-700"><span className="min-w-0"><span className="block break-words font-semibold text-gray-100">{row.event_name}</span>{review&&<span className="block text-sm text-gray-300">{row.employee_name}</span>}<span className="mt-1 block text-xs text-gray-400">{CLAIM_STATES[row.state]} · {date(row.updated_at)}</span></span><span className="text-right tabular-nums"><span className="block font-semibold text-gray-100">{money(row.total)} BYN</span><span className="block text-xs text-gray-400">Работы {money(row.work_amount)} · расходы {money(row.expense_amount)}</span></span></button>)}{!visible.length&&<p className="rounded-xl bg-gray-900 p-8 text-center text-sm text-gray-400">В этом разделе заявок нет.</p>}</div>}
+  {loading ? <LoadingSkeleton label="Загрузка заявок…" /> : <div className="space-y-3">
+    {visible.map(row => <button type="button" key={row.id} onClick={() => setEditor({claim:row})}
+      className="grid w-full min-w-0 gap-3 rounded-2xl border border-gray-800 bg-gray-900 p-4 text-left transition-colors hover:border-accent-700 sm:grid-cols-[1fr_auto] sm:items-center sm:px-5">
+      <span className="min-w-0">
+        <span className="block break-words font-semibold text-gray-100">{row.event_name}</span>
+        {review && <span className="block break-words text-sm text-gray-300">{row.employee_name}</span>}
+        <span className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-400">
+          <span className={`rounded-full px-2.5 py-1 font-medium ${claimTone[row.state]}`}>{CLAIM_STATES[row.state]}</span>
+          {date(row.updated_at)}
+        </span>
+      </span>
+      <span className="border-t border-gray-800 pt-3 tabular-nums sm:border-0 sm:pt-0 sm:text-right">
+        <span className="block text-lg font-semibold text-gray-100">{money(row.total)} <span className="text-xs text-gray-400">BYN</span></span>
+        <span className="block text-sm text-gray-400">Работы {money(row.work_amount)} · расходы {money(row.expense_amount)}</span>
+      </span>
+    </button>)}
+    {!visible.length && <p className="rounded-xl bg-gray-900 p-8 text-center text-sm text-gray-400">В этом разделе заявок нет.</p>}
+  </div>}
   </>}
   {chooseClaimKind && <PeoplePicker title="Добавить заявку" closeLabel="Закрыть выбор типа заявки" onClose={() => setChooseClaimKind(false)}>
     <div className="grid gap-2">
@@ -175,52 +204,78 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
   {ratesOpen&&boot&&<RatesDialog rates={boot.settings} onClose={()=>setRatesOpen(false)} onSaved={()=>{setRatesOpen(false);void load();}}/>}
  </div>;
 }
-function AccountingEventWork({ events, claims, month, search, loading, editable, refreshSignal, onOpenClaim, onPendingChange, onMarkerChange }: {
-  events: ClaimBootstrap['events']; claims: EmployeeClaim[];
+function AccountingEventWork({ onChanged, events, claims, month, search, loading, editable, refreshSignal, onOpenClaim, onPendingChange, onMarkerChange }: {
+  onChanged: () => void; events: ClaimBootstrap['events']; claims: EmployeeClaim[];
   onMarkerChange: (eventId: string, color: AccountingMarkerColor | null) => Promise<void>;
   month: string; search: string; loading: boolean; editable: boolean; refreshSignal: number; onPendingChange?: (eventId: string, pending: boolean) => void; onOpenClaim: (claim: EmployeeClaim) => void;
 }) {
-  const [categoryRequest, setCategoryRequest] = useState<{ eventId: string; sequence: number }>();
+  const [snapshots, setSnapshots] = useState<Record<string, EventProjectDetails>>({});
+  const [drafts, setDrafts] = useState<Record<string, EventProjectDetails>>({});
+  const onProject = useCallback((id: string, project: EventProjectDetails) => {
+    setDrafts(current => ({ ...current, [id]: project }));
+  }, []);
   const [opened, setOpened] = useState<Map<string, boolean>>(new Map());
   const completedEvents = events.filter(event => event.status === 'Выполнено');
-  const visible = new Set(completedEvents.filter(row => eventOverlapsMonth(row.event_date, row.event_end_date, month) &&
+  const inMonth = completedEvents.filter(row => eventOverlapsMonth(row.event_date, row.event_end_date, month));
+  const ids = JSON.stringify(inMonth.map(row => row.id));
+  const [loadingList, setLoadingList] = useState(false);
+  useEffect(() => {
+    if (ids === '[]') return;
+    let active = true;
+    setLoadingList(true);
+    supabase.rpc('accounting_event_list', { p_events: JSON.parse(ids) }).then(({ data, error }) => {
+      if (!active) return;
+      const rows: { id: string; details: unknown }[] = error ? [] : data ?? [];
+      setSnapshots(Object.fromEntries(rows.map(row => [row.id, normalizeProjectDetails(row.details)])));
+      setLoadingList(false);
+    });
+    return () => { active = false; };
+  }, [ids, refreshSignal]);
+  const visible = new Set(inMonth.filter(row =>
     `${row.name} ${row.venue ?? ''}`.toLocaleLowerCase('ru-RU').includes(search.trim().toLocaleLowerCase('ru-RU'))).map(row => row.id));
   const standaloneClaims = claims.filter(row => !row.event_id && ['approved', 'paid'].includes(row.state) &&
     accountingMonth(row.approved_at ?? row.submitted_at ?? row.created_at) === month);
-  if (loading && !events.length) return <p role="status" className="text-sm text-gray-400">Загрузка мероприятий…</p>;
+  if (loading && !events.length) return <LoadingSkeleton shape="list" label="Загрузка мероприятий…" />;
   return <section className="space-y-3">
     {completedEvents.filter(event => visible.has(event.id) || opened.has(event.id)).map(event => {
       const expanded = opened.get(event.id) === true;
       const panelId = `accounting-event-${event.id}`;
       const venue = event.venue?.trim();
       const showVenue = venue && venue !== event.name;
-      return <section key={event.id} hidden={!visible.has(event.id)} className="rounded-xl border border-gray-800 bg-gray-900">
-        <header className="relative flex min-h-12 items-center gap-2 rounded-t-xl px-3 py-1 text-sm"
+      const eventClaims = claims.filter(row => row.event_id === event.id);
+      const project = drafts[event.id] ?? snapshots[event.id];
+      const summary = project && accountingSummary(project.people, project.transport, eventClaims);
+      const [, monthNumber, day] = event.event_date.split('-');
+      const monthName = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][Number(monthNumber) - 1];
+      return <section key={event.id} hidden={!visible.has(event.id)}
+        style={{ borderLeftColor: event.accounting_marker_color || (expanded ? 'var(--color-accent)' : undefined) }}
+        className="rounded-xl border border-l-[3px] border-gray-800 bg-gray-900 transition-colors hover:border-gray-700">
+        <header className={`flex items-center rounded-[10px] pr-1 sm:pr-3 ${expanded && event.accounting_marker_color ? 'mb-3' : ''}`}
           style={event.accounting_marker_color ? { backgroundColor: `${event.accounting_marker_color}40` } : undefined}>
           <button type="button" aria-expanded={expanded} aria-controls={panelId}
-            aria-label={showVenue ? `${venue} · ${event.name}` : event.name}
-            className="absolute inset-0 rounded-xl hover:bg-gray-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
-            onClick={() => setOpened(current => new Map(current).set(event.id, !current.get(event.id)))} />
-          <ChevronDown aria-hidden="true" className={`pointer-events-none relative h-4 w-4 shrink-0 text-gray-400 ${expanded ? '' : '-rotate-90'}`} />
-          <div className="pointer-events-none relative min-w-0 flex-1">
-            {showVenue && <p className="break-words font-semibold">{venue}</p>}
-            <div className="flex min-w-0 items-center gap-1">
-              <span className={`min-w-0 break-words ${showVenue ? 'text-xs text-gray-400' : 'font-semibold'}`}>{event.name}</span>
-              {expanded && editable && <button type="button" aria-label="Добавить категорию" title="Добавить категорию"
-                className="pointer-events-auto relative z-10 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-sm text-accent-400 hover:bg-gray-800"
-                onClick={() => setCategoryRequest(current => ({ eventId: event.id, sequence: (current?.sequence ?? 0) + 1 }))}>
-                <Plus aria-hidden="true" className="h-4 w-4" /><span className="hidden sm:inline">Добавить категорию</span>
-              </button>}
-            </div>
-          </div>
-          <time className="pointer-events-none relative shrink-0 text-xs text-gray-300" dateTime={event.event_date}>{event.event_date?.split('-').reverse().join('.')}</time>
+            className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-4 text-left hover:bg-gray-800/30 sm:gap-4 sm:px-4"
+            onClick={() => setOpened(current => new Map(current).set(event.id, !current.get(event.id)))}>
+            <time dateTime={event.event_date} className="grid h-12 w-12 shrink-0 place-content-center rounded-lg bg-gray-800 text-center font-semibold">
+              {day}<span className="text-[11px] uppercase text-gray-300">{monthName}</span>
+            </time>
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="min-w-0 flex-auto basis-40 break-words text-sm font-semibold sm:text-base">
+                {event.name}
+                {showVenue && <span className="mt-1 block text-xs font-normal text-gray-400"><MapPin className="mr-1 inline h-3.5 w-3.5" />{venue}</span>}
+              </span>
+              {summary ? <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-gray-300">
+                <span><Users className="mr-1 inline h-4 w-4" /><span className="sr-only">Участники </span>{summary.peopleCount}</span>
+                <span><Truck className="mr-1 inline h-4 w-4" /><span className="sr-only">Машины </span>{summary.vehicleCount}</span>
+                <strong className="border-l border-gray-700 pl-3 text-sm text-gray-100">{money(summary.total)} BYN</strong>
+              </span> : loadingList ? <span className="h-5 w-24 rounded bg-gray-800 motion-safe:animate-pulse" /> : null}
+            </span>
+            <ChevronDown className={`h-4 w-4 shrink-0 text-gray-300 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+          </button>
           {editable && <AccountingEventMarker color={event.accounting_marker_color ?? null} onSave={color => onMarkerChange(event.id, color)} />}
         </header>
-        <div id={panelId} hidden={!expanded} className="space-y-3 border-t border-gray-800 p-3">
-          {opened.has(event.id) && <><AccountingEventEditor event={event} editable={editable} refreshSignal={refreshSignal} onPendingChange={onPendingChange}
-            claims={claims.filter(row => row.event_id === event.id)} onOpenClaim={onOpenClaim}
-            addCategoryRequest={categoryRequest?.eventId === event.id ? categoryRequest.sequence : undefined} />
-          <AccountingExpenseGroups insideEvent claims={claims.filter(row => row.event_id === event.id)} onOpen={onOpenClaim} /></>}
+        <div id={panelId} hidden={!expanded} className="px-2 pb-4 sm:px-4">
+          {opened.has(event.id) && <AccountingEventEditor event={event} editable={editable} refreshSignal={refreshSignal}
+            onPendingChange={onPendingChange} claims={eventClaims} onOpenClaim={onOpenClaim} onProject={onProject} onChanged={onChanged} />}
         </div>
       </section>;
     })}
@@ -248,7 +303,7 @@ function WarehouseWork({ claims, month, loading, onOpen, personal = false }: {
       days.set(day, entries);
     });
   }
-  if (!days.size) return personal ? null : <p role="status" className="text-sm text-gray-400">{loading ? 'Загрузка работ…' : 'За выбранный месяц работ на складе нет.'}</p>;
+  if (!days.size) return personal ? null : loading ? <LoadingSkeleton /> : <p role="status" className="text-sm text-gray-400">За выбранный месяц работ на складе нет.</p>;
   return <section aria-label="Работы на складе" className="space-y-3">
     {[...days.keys()].sort().reverse().map(day => {
       const entries = days.get(day)!;
@@ -521,7 +576,7 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
    const path = employee ? line.employeeReceipts?.[employee.id] : line.receipt_path;
    const label = `Фото чека позиции ${index + 1}${isBatch && employee ? ` — ${employee.full_name}` : ''}`;
    return <div key={employee?.id ?? 'receipt'} className="space-y-1">
-     {!proposing && editable && <label className="block space-y-1 text-xs text-gray-400">{isBatch && employee ? `Фото чека — ${employee.full_name}` : 'Фото чека'}
+     {!proposing && editable && <label className="block space-y-1.5 text-sm text-gray-300">{isBatch && employee ? `Фото чека — ${employee.full_name}` : 'Фото чека'}
        <input aria-label={label} disabled={manager && !claim && !employee} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
          onChange={event => { const file = event.target.files?.[0]; if (file) void receipt(index, file, employee); event.target.value = ''; }}
          className={`${input} text-xs`} />
@@ -539,7 +594,7 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
   <div className={inlineId ? 'space-y-5 p-3 sm:p-5' : 'min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-3 sm:p-5'}>
    {savedCount > 0 && <p role="status" className="text-sm text-gray-300">Сохранено заявок: {savedCount} из {selectedPeople.length}. При повторном сохранении будут отправлены оставшиеся.</p>}
    {error&&<p role="alert" className="rounded-lg border border-red-900 p-3 text-sm text-red-300">{error}</p>}
-   <fieldset disabled={busy||Boolean(claim&&!editable)} className="grid min-w-0 gap-3 md:grid-cols-2">
+   <fieldset disabled={busy||Boolean(claim&&!editable)} className="grid min-w-0 gap-4 md:grid-cols-2">
     {manager && <div className="space-y-1 text-sm text-gray-300">
       <span className="block">Сотрудник</span>
       {claim ? <p className="min-h-11 rounded-lg border border-gray-700 bg-gray-800 px-3 py-2">{person?.full_name}</p>
@@ -563,9 +618,9 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
    <div className="space-y-3">{lines.map((line,index)=>{
     const calc = estimate(line);
     const workChoices = line.kind === 'trip' ? deliveryWorks : siteWorks;
-    return <fieldset key={index} disabled={!editable||busy} className="min-w-0 space-y-4 rounded-xl border border-gray-700 bg-gray-950/25 p-3 sm:p-4">
+    return <fieldset key={index} disabled={!editable||busy} className="min-w-0 space-y-4 rounded-2xl border border-gray-800 bg-gray-900 p-4 sm:p-5">
     <div className="flex items-center justify-between"><h3 className="font-semibold">{lineNames[line.kind]}{lines.length > 1 && ` · ${index + 1}`}</h3>{editable&&!proposing&&(!expenseKind||lines.length>1)&&<button type="button" aria-label={`Удалить позицию ${index+1}`} onClick={()=>{setLines(current=>current.filter((_,i)=>i!==index));setDirty(true);}} className="flex h-11 w-11 items-center justify-center rounded-lg text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4"/></button>}</div>
-    {(line.kind==='time'||line.kind==='trip')&&<label className="block space-y-1 text-xs text-gray-400">{line.kind === 'trip' ? 'Вид доставки' : 'Работа'}<select aria-label={`Работа позиции ${index+1}`} disabled={proposing} value={line.work_name||''} onChange={event => {
+    {(line.kind==='time'||line.kind==='trip')&&<label className="block space-y-1.5 text-sm text-gray-300">{line.kind === 'trip' ? 'Вид доставки' : 'Работа'}<select aria-label={`Работа позиции ${index+1}`} disabled={proposing} value={line.work_name||''} onChange={event => {
       const work_name = event.target.value;
       patch(index, { work_name, rate: undefined, amount: undefined, calculation: undefined,
         ...(deliveryCategory(work_name) === 'cargo' ? {} : { vehicle_id: undefined, vehicle_name: undefined }) });
@@ -576,7 +631,7 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
       <ClaimDateTime label="Окончание работы" position={index + 1} value={line.ends_at}
         onChange={ends_at => patch(index, { ends_at })} />
     </div>}
-    {line.kind==='warehouse'&&<label className="block space-y-1 text-xs text-gray-400">Выполненная работа<textarea aria-label={`Выполненная работа на складе ${index+1}`} required maxLength={2000} value={line.description||''} onChange={event=>patch(index,{description:event.target.value})} className={input}/></label>}
+    {line.kind==='warehouse'&&<label className="block space-y-1.5 text-sm text-gray-300">Выполненная работа<textarea aria-label={`Выполненная работа на складе ${index+1}`} required maxLength={2000} value={line.description||''} onChange={event=>patch(index,{description:event.target.value})} className={input}/></label>}
     {line.kind === 'trip' && deliveryCategory(line.work_name || '') === 'cargo' && <>
       {line.vehicle_name && <p className="text-sm text-gray-200">Автомобиль: {line.vehicle_name}</p>}
       {editable && !proposing && <div className="flex flex-wrap gap-2">
@@ -589,12 +644,12 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
     </>}
     {line.kind==='trip'&&proposing&&<label className="block text-xs text-gray-400">Километраж, км<input className={input} type="number" min="0.01" step="any" value={line.kilometers??''} onChange={event=>patch(index,{kilometers:event.target.value})} /></label>}
     {line.kind==='trip'&&!proposing&&<TripFields value={line} kilometersLabel={`Километраж позиции ${index+1}`} inputClass={input} onChange={updates=>patch(index,{...updates,...('kilometers' in updates?{}:{rate:undefined})})}/>}
-    {(line.kind==='expense'||line.kind==='allowance')&&<><label className="block space-y-1 text-xs text-gray-400">Назначение<textarea aria-label={`Назначение расхода ${index+1}`} value={line.description||''} onChange={event=>patch(index,{description:event.target.value})} className={input}/></label><label className="block space-y-1 text-xs text-gray-400">Сумма, BYN<input aria-label={`Сумма расхода ${index+1}`} type="number" min="0" step="0.01" value={line.amount??''} onChange={event=>patch(index,{amount:event.target.value})} className={input}/></label>{manager && !claim && selectedPeople.length
+    {(line.kind==='expense'||line.kind==='allowance')&&<><label className="block space-y-1.5 text-sm text-gray-300">Назначение<textarea aria-label={`Назначение расхода ${index+1}`} value={line.description||''} onChange={event=>patch(index,{description:event.target.value})} className={input}/></label><label className="block space-y-1.5 text-sm text-gray-300">Сумма, BYN<input aria-label={`Сумма расхода ${index+1}`} type="number" min="0" step="0.01" value={line.amount??''} onChange={event=>patch(index,{amount:event.target.value})} className={input}/></label>{manager && !claim && selectedPeople.length
       ? selectedPeople.filter(employee => !savedPeople.current.has(employee.id)).map(employee => receiptField(line, index, employee))
       : receiptField(line, index)}</>}
-    {(manager||proposing)&&isFixed(line)&&<label className="block space-y-1 text-xs text-gray-400">Сумма за работу, BYN<input type="number" min="0" step="0.01" value={line.calculation==='fixed'?line.amount??'':calc.amount} onChange={event=>patch(index,{amount:event.target.value,calculation:'fixed'})} className={input}/></label>}
+    {(manager||proposing)&&isFixed(line)&&<label className="block space-y-1.5 text-sm text-gray-300">Сумма за работу, BYN<input type="number" min="0" step="0.01" value={line.calculation==='fixed'?line.amount??'':calc.amount} onChange={event=>patch(index,{amount:event.target.value,calculation:'fixed'})} className={input}/></label>}
     {editable&&isFixed(line)&&fixedRates[line.work_name||'']===undefined&&!(manager&&line.calculation==='fixed')&&<p role="alert" className="text-xs text-accent-300">В основной смете нет однозначной цены за эту работу. Администратор должен указать её в смете или бухгалтерии.</p>}
-    {(manager||proposing)&&!isFixed(line)&&(line.kind==='time'||line.kind==='trip'||line.kind==='warehouse')&&<label className="block space-y-1 text-xs text-gray-400">Ставка {line.kind==='trip'?'BYN/км':'BYN/час'}<input type="number" min="0" step="0.01" value={line.rate??calc.rate} onChange={event=>patch(index,{rate:event.target.value})} className={input}/></label>}
+    {(manager||proposing)&&!isFixed(line)&&(line.kind==='time'||line.kind==='trip'||line.kind==='warehouse')&&<label className="block space-y-1.5 text-sm text-gray-300">Ставка {line.kind==='trip'?'BYN/км':'BYN/час'}<input type="number" min="0" step="0.01" value={line.rate??calc.rate} onChange={event=>patch(index,{rate:event.target.value})} className={input}/></label>}
     {isBatch ? <ul className="space-y-1 text-sm tabular-nums text-gray-300">
       {selectedPeople.map(employee => <li key={employee.id} className="flex justify-between gap-2">
         <span>{employee.full_name}</span><strong>{money(estimate(line, employee).amount)} BYN</strong>
