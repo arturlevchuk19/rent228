@@ -459,7 +459,7 @@ const { paymentName, eventColumns } = load(resolve('src/lib/paymentGrid.ts'));
 assert.equal(paymentName('Иванов Иван Иванович'), 'Иван Иванов');
 assert.equal(paymentName('Техник'), 'Техник');
 assert.deepEqual(eventColumns([]), []);
-assert.deepEqual(eventColumns([{ expense: true, work: 'Такси', amount: 10 }]).map(c => c.kind), ['other', 'expenses']);
+assert.deepEqual(eventColumns([{ expense: true, work: 'Такси', amount: 10 }]).map(c => c.kind), ['expenses']);
 const gridRows = ['Монтаж', 'Монтаж', 'Демонтаж', 'Сборы', 'Загрузка', 'Разгрузка', 'Свет', 'Звук'].map((work, i) =>
   ({ work, amount: i + 1, workDate: '2026-12-0' + (i + 1) }));
 const gridColumns = eventColumns(gridRows);
@@ -487,7 +487,7 @@ assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);
   const delivery = cols.filter(c => c.name === 'Доставка');
   assert.equal(delivery.length, 1);
   assert.deepEqual(delivery[0].rows, trips);
-  assert.deepEqual(trips.map(row => gridDescription(delivery[0], row)), ['Ford Transit', undefined, 'Бус', 'MAN', undefined, 'VW']);
+  assert.deepEqual(trips.map(row => gridDescription(delivery[0], row)), ['Водитель · Ford Transit', 'Водитель', 'Водитель · Бус', 'Водитель · MAN', 'Водитель', 'Водитель · VW']);
   assert.equal(cols.find(c => c.name === 'Сопровождение').rows.length, 1);
 }
 
@@ -504,4 +504,19 @@ assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);
     .map(work => ({ work, amount: 10 }));
   assert.deepEqual(personalAccrualTotals([...extra, { work: 'Такси', expense: true, amount: 15 }])
     .map(g => g.amount), [20, 30, 10, 15]);
+}
+
+{
+  const { gridDescription, deliveryPayment, otherExpense, workPayment } = load(resolve('src/lib/paymentGrid.ts'));
+  const driver = { work: 'Доставка', driver: true, vehicle: 'Passat B6', amount: 25, payment: 'card' };
+  const car = { work: 'Машина', vehicle: 'Passat B6', expense: true, amount: 45, payment: 'cash' };
+  const rows = [driver, car, { work: 'Монтаж', amount: 100, payment: 'card' },
+    { work: 'Такси', expense: true, amount: 12, payment: 'cash' }];
+  const columns = eventColumns(rows);
+  const trips = columns.find(c => c.name === 'Доставка');
+  assert.deepEqual(trips.rows.map(row => gridDescription(trips, row)), ['Водитель · Passat B6', 'Машина · Passat B6']);
+  const totals = columns.filter(c => c.name.startsWith('Итого'));
+  assert.deepEqual(totals.map(c => c.rows), [rows.filter(otherExpense), rows.filter(deliveryPayment), rows.filter(workPayment)]);
+  assert.deepEqual(totals.map(c => c.rows.reduce((sum, r) => sum + r.amount, 0)), [12, 70, 100]);
+  assert.deepEqual(reportPaymentBalance(totals.flatMap(c => c.rows), []).accrued, { cash: 57, card: 125, total: 182 });
 }

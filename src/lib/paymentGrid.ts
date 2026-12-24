@@ -6,8 +6,15 @@ export function paymentName(fullName: string) {
   return first ? first + ' ' + surname : surname;
 }
 
-export const vehicleExpense = (row: PayoutRow) => row.expense && row.work === 'Машина';
-export const otherExpense = (row: PayoutRow) => row.expense && !vehicleExpense(row);
+export const otherExpense = (row: PayoutRow) => paymentCategory(row) === 'Расходы';
+export const deliveryPayment = (row: PayoutRow) => paymentCategory(row) === 'водитель';
+export const workPayment = (row: PayoutRow) => paymentCategory(row) === 'работы';
+
+export function deliveryDescription(row: PayoutRow) {
+  const vehicle = !row.driver && (row.expense || /^машина(?:\s|$)/i.test(row.work));
+  const role = vehicle ? 'Машина' : 'Водитель';
+  return [role, row.vehicle?.trim()].filter(Boolean).join(' · ');
+}
 
 const workOrder = installationSubworks.map(work => workNameKey(accountingWorkLabel(work.name)));
 const delivery = 'доставка';
@@ -21,16 +28,19 @@ function workGroup(work: string) {
 export type GridColumn = {
   key: string;
   name: string;
-  kind: 'work' | 'vehicle' | 'other' | 'expenses' | 'works';
+  kind: 'work' | 'delivery' | 'expenses' | 'works';
   rows: PayoutRow[];
 };
 
 export function eventColumns(rows: PayoutRow[]): GridColumn[] {
   const columns: GridColumn[] = [];
-  const work = rows.filter(row => !row.expense);
+  const work = rows.filter(workPayment);
+  const trips = rows.filter(deliveryPayment);
+  const expenses = rows.filter(otherExpense);
   const groups = new Map<string, PayoutRow[]>();
+  if (trips.length) groups.set(delivery, trips);
   for (const row of work) {
-    const key = paymentCategory(row) === 'водитель' ? delivery : workGroup(row.work);
+    const key = workGroup(row.work);
     const entries = groups.get(key) ?? [];
     entries.push(row);
     groups.set(key, entries);
@@ -47,14 +57,13 @@ export function eventColumns(rows: PayoutRow[]): GridColumn[] {
   const append = (kind: GridColumn['kind'], name: string, entries: PayoutRow[]) => {
     if (entries.length) columns.push({ key: 'total:' + kind, kind, name, rows: entries });
   };
-  append('vehicle', 'Машина', rows.filter(vehicleExpense));
-  append('other', 'Иные расходы', rows.filter(otherExpense));
-  append('expenses', 'Итого расходы', rows.filter(row => row.expense));
+  append('expenses', 'Итого расходы', expenses);
+  append('delivery', 'Итого доставка', trips);
   append('works', 'Итого работы', work);
   return columns;
 }
 
 export function gridDescription(column: GridColumn, entry: PayoutRow) {
-  if (column.key === delivery) return entry.vehicle?.trim() || undefined;
+  if (column.key === delivery) return deliveryDescription(entry);
   if (column.key === support) return entry.work;
 }

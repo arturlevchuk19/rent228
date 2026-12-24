@@ -15,7 +15,7 @@ import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
 import { eventWorkTotals, buildPersonnelReport, reportWeeks, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData } from '../lib/personnelPaymentsReport';
-import { eventColumns, gridDescription, otherExpense as isOtherExpense, paymentName, type GridColumn } from '../lib/paymentGrid';
+import { deliveryDescription, deliveryPayment, workPayment, eventColumns, gridDescription, otherExpense as isOtherExpense, paymentName, type GridColumn } from '../lib/paymentGrid';
 import { attachGridZoom } from '../lib/paymentGridZoom';
 import { canAccess } from '../lib/roles';
 import { supabase } from '../lib/supabase';
@@ -190,16 +190,16 @@ export default function PersonnelPaymentsReport() {
     personName(...a).localeCompare(personName(...b), 'ru'));
   const detailColumns = warehouseDates.length + Number(hasStandalone) +
     groups.reduce((count, group) => count + group.columns.length, 0);
-  const totalColumns = ['Иные расходы', 'Итого расходы', 'Итого работы', 'Склад', 'Всего',
+  const totalColumns = ['Итого расходы', 'Итого доставка', 'Итого работы', 'Склад', 'Всего',
     'Оплачено нал.', 'Оплачено на карту', 'Остаток нал.', 'Остаток на карту', 'Остаток к выплате'];
-  const totalColors = ['bg-[#fff2cc]', 'bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]',
+  const totalColors = ['bg-[#f4cccc]', 'bg-[#d9eaf7]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]',
     'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#d9ead3]', 'bg-[#cfe2f3]', 'bg-[#ffe599]'];
   const sum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.amount));
   const warehouseSum = (entries: PayoutRow[]) => sumClaimAmounts(entries.map(row => row.warehouseReference ?? row.amount));
   const detailFilters: ((row: PayoutRow) => boolean)[] = [
     isOtherExpense,
-    row => row.expense,
-    row => !row.expense && !row.warehouse,
+    deliveryPayment,
+    workPayment,
   ];
   const summary = (entries: PayoutRow[], personKey?: string) => {
     const due = totalDue(accounts, personKey || person);
@@ -253,19 +253,19 @@ export default function PersonnelPaymentsReport() {
       </button> : <span className="font-medium">{money.format(entry.warehouseReference ?? entry.amount)}
         {entry.warehouseReference != null && <small className="block">Справочно · без начисления</small>}
       </span>}
-      {entry.expense && entry.vehicle && <span className="text-[11px] text-[#4e5054]">{entry.vehicle}</span>}
+      {!compact && entry.expense && entry.vehicle && <span className="text-[11px] text-[#4e5054]">{entry.vehicle}</span>}
       {quantity !== undefined && <span className="text-[11px] text-[#4e5054]">{number.format(quantity)} {entry.days === undefined ? 'ч' : 'дн.'} × {entry.rate ? number.format(Number(entry.rate.replace(',', '.'))) : '—'}</span>}
     </div>;
   };
   const sheetCell = 'border border-[#c9cbd0] px-1.5 py-1 sm:px-2.5 sm:py-1.5';
   const sheetNumber = sheetCell + ' whitespace-nowrap text-right tabular-nums';
   const frozen = sheetCell + ' sticky left-0 z-10 min-w-[6rem] max-w-[8rem] text-left sm:min-w-[8rem] sm:max-w-[11rem]';
-  const columnColor = (kind: GridColumn['kind']) => kind === 'expenses' ? ' bg-[#fff2cc]' : kind === 'works' ? ' bg-[#ffe599] font-medium' : '';
+  const columnColor = (kind: GridColumn['kind']) => kind === 'delivery' ? ' bg-[#d9eaf7] font-medium' : kind === 'expenses' ? ' bg-[#fff2cc]' : kind === 'works' ? ' bg-[#ffe599] font-medium' : '';
   const renderColumn = (column: GridColumn, personKey?: string) => {
     const entries = personKey === undefined ? column.rows : column.rows.filter(row => (row.personKey || row.name) === personKey);
-    const detail = column.kind === 'work' || column.kind === 'vehicle';
+    const detail = column.kind === 'work';
     return <td key={column.key} className={sheetNumber + columnColor(column.kind)}>
-      {column.kind === 'other' ? renderDetailTotal(entries, 'Иные расходы') : personKey !== undefined && detail ?
+      {column.kind === 'expenses' || column.kind === 'delivery' ? renderDetailTotal(entries, column.name) : personKey !== undefined && detail ?
         entries.map(entry => {
           const description = gridDescription(column, entry);
           return <div key={entry.id} title={column.key === 'доставка' ? description : entry.work}>
@@ -380,10 +380,10 @@ export default function PersonnelPaymentsReport() {
           {detailEntries.map(row => <li key={row.id} className="space-y-2 py-3">
             <div className="flex flex-wrap items-start justify-between gap-x-3 text-sm">
               <div className="min-w-0 break-words">
-                <p className="font-medium">{row.expenseClaim?.description || row.work}</p>
+                <p className="font-medium">{deliveryPayment(row) ? deliveryDescription(row) : row.expenseClaim?.description || row.work}</p>
                 <p className="text-xs text-gray-400">{row.name} · {shortDate(row.workDate || row.date)}{row.paid ? ' · Выплачено' : ''}</p>
                 <p className="text-xs text-gray-400">
-                  {[row.eventId && venues.get(row.eventId), row.vehicle].filter(Boolean).join(' · ')}
+                  {[row.eventId && venues.get(row.eventId), deliveryPayment(row) ? (row.payment === 'cash' ? 'Наличные' : 'Безналичные') : row.vehicle].filter(Boolean).join(' · ')}
                 </p>
               </div>
               <strong className="tabular-nums">{money.format(row.amount)} BYN</strong>
