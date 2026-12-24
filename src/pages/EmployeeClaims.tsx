@@ -1,7 +1,4 @@
-import { accountingSummary } from '../lib/accountingSummary';
-import { normalizeProjectDetails, type EventProjectDetails } from '../lib/eventProject';
-import { supabase } from '../lib/supabase';
-import { Truck, Users, MapPin } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import { LoadingSkeleton } from '../components/LoadingSkeleton';
 import { watchAccountingChanges } from '../lib/accountingLive';
 import { ClaimDeliveryVehiclePicker } from '../components/ClaimDeliveryVehiclePicker';
@@ -236,34 +233,9 @@ function AccountingEventWork({ editorUpdates, onChanged, events, claims, month, 
   onMarkerChange: (eventId: string, color: AccountingMarkerColor | null) => Promise<void>;
   editorUpdates: EventTarget; month: string; search: string; loading: boolean; editable: boolean; refreshSignal: number; onPendingChange?: (eventId: string, pending: boolean) => void; onOpenClaim: (claim: EmployeeClaim) => void;
 }) {
-  const [snapshots, setSnapshots] = useState<Record<string, EventProjectDetails>>({});
-  const [drafts, setDrafts] = useState<Record<string, EventProjectDetails>>({});
-  const onProject = useCallback((id: string, project: EventProjectDetails) => {
-    setDrafts(current => ({ ...current, [id]: project }));
-  }, []);
   const [opened, setOpened] = useState<Map<string, boolean>>(new Map());
   const completedEvents = events.filter(event => event.status === 'Выполнено');
   const inMonth = completedEvents.filter(row => eventOverlapsMonth(row.event_date, row.event_end_date, month));
-  const ids = JSON.stringify(inMonth.map(row => row.id));
-  const [loadingList, setLoadingList] = useState(false);
-  const [listRevision, setListRevision] = useState(0);
-  useEffect(() => {
-    const refresh = () => setListRevision(value => value + 1);
-    editorUpdates.addEventListener('refresh', refresh);
-    return () => editorUpdates.removeEventListener('refresh', refresh);
-  }, [editorUpdates]);
-  useEffect(() => {
-    if (ids === '[]') return;
-    let active = true;
-    setLoadingList(true);
-    supabase.rpc('accounting_event_list', { p_events: JSON.parse(ids) }).then(({ data, error }) => {
-      if (!active) return;
-      const rows: { id: string; details: unknown }[] = error ? [] : data ?? [];
-      setSnapshots(Object.fromEntries(rows.map(row => [row.id, normalizeProjectDetails(row.details)])));
-      setLoadingList(false);
-    });
-    return () => { active = false; };
-  }, [ids, refreshSignal, listRevision]);
   const visible = new Set(inMonth.filter(row =>
     `${row.name} ${row.venue ?? ''}`.toLocaleLowerCase('ru-RU').includes(search.trim().toLocaleLowerCase('ru-RU'))).map(row => row.id));
   const standaloneClaims = claims.filter(row => !row.event_id && ['approved', 'paid'].includes(row.state) &&
@@ -276,8 +248,6 @@ function AccountingEventWork({ editorUpdates, onChanged, events, claims, month, 
       const venue = event.venue?.trim();
       const showVenue = venue && venue !== event.name;
       const eventClaims = claims.filter(row => row.event_id === event.id);
-      const project = drafts[event.id] ?? snapshots[event.id];
-      const summary = project && accountingSummary(project.people, project.transport, eventClaims);
       const [, monthNumber, day] = event.event_date.split('-');
       const monthName = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][Number(monthNumber) - 1];
       return <section key={event.id} hidden={!visible.has(event.id)}
@@ -291,16 +261,9 @@ function AccountingEventWork({ editorUpdates, onChanged, events, claims, month, 
             <time dateTime={event.event_date} className="grid h-12 w-12 shrink-0 place-content-center rounded-lg bg-gray-800 text-center font-semibold">
               {day}<span className="text-[11px] uppercase text-gray-300">{monthName}</span>
             </time>
-            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
-              <span className="min-w-0 flex-auto basis-40 break-words text-sm font-semibold sm:text-base">
-                {event.name}
-                {showVenue && <span className="mt-1 block text-xs font-normal text-gray-400"><MapPin className="mr-1 inline h-3.5 w-3.5" />{venue}</span>}
-              </span>
-              {summary ? <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-gray-300">
-                <span><Users className="mr-1 inline h-4 w-4" /><span className="sr-only">Участники </span>{summary.peopleCount}</span>
-                <span><Truck className="mr-1 inline h-4 w-4" /><span className="sr-only">Машины </span>{summary.vehicleCount}</span>
-                <strong className="border-l border-gray-700 pl-3 text-sm text-gray-100">{money(summary.total)} BYN</strong>
-              </span> : loadingList ? <span className="h-5 w-24 rounded bg-gray-800 motion-safe:animate-pulse" /> : null}
+            <span className="min-w-0 flex-1 break-words text-sm font-semibold sm:text-base">
+              {event.name}
+              {showVenue && <span className="mt-1 block text-xs font-normal text-gray-400"><MapPin className="mr-1 inline h-3.5 w-3.5" />{venue}</span>}
             </span>
             <ChevronDown className={`h-4 w-4 shrink-0 text-gray-300 transition-transform ${expanded ? 'rotate-180' : ''}`} />
           </button>
@@ -308,7 +271,7 @@ function AccountingEventWork({ editorUpdates, onChanged, events, claims, month, 
         </header>
         <div id={panelId} hidden={!expanded} className="px-2 pb-4 sm:px-4">
           {opened.has(event.id) && <AccountingEventEditor editorUpdates={editorUpdates} event={event} editable={editable} refreshSignal={refreshSignal}
-            onPendingChange={onPendingChange} claims={eventClaims} onOpenClaim={onOpenClaim} onProject={onProject} onChanged={onChanged} />}
+            onPendingChange={onPendingChange} claims={eventClaims} onOpenClaim={onOpenClaim} onChanged={onChanged} />}
         </div>
       </section>;
     })}

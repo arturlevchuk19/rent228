@@ -22,23 +22,15 @@ export function accountingLines(people: ProjectPerson[], transport: ProjectTrans
 }
 
 export function accountingSummary(people: ProjectPerson[], transport: ProjectTransport[], claims: EmployeeClaim[]) {
-  const ids = new Set(people.map(p => p.personnel_id || p.id));
   const labor = people.filter(p => !p.trip).map(personWorkAmount);
   const vehicles = [...transport.map(transportCost), ...people.filter(p => p.trip).map(personWorkAmount)];
-  for (const row of transport) {
-    for (const driver of journeyDrivers(row.journey)) ids.add(driver.id);
-    if (row.journey?.owner) ids.add(row.journey.owner.id);
-  }
-  for (const { claim, line, assignmentId } of accountingLines(people, transport, claims)) {
+  for (const { line, assignmentId } of accountingLines(people, transport, claims)) {
     if (assignmentId) continue;
-    ids.add(claim.personnel_id);
     (line.kind === 'trip' ? vehicles : labor).push(Number(line.amount) || 0);
   }
   const expenses = claims.filter(c => c.state === 'approved' || c.state === 'paid')
     .flatMap(c => c.lines.filter(l => l.kind === 'expense' || l.kind === 'allowance').map(l => Number(l.amount) || 0));
   return {
     staff: sumClaimAmounts(labor), transport: sumClaimAmounts(vehicles), expenses: sumClaimAmounts(expenses),
-    total: sumClaimAmounts([...labor, ...vehicles, ...expenses]), peopleCount: ids.size,
-    vehicleCount: new Set(transport.map(t => t.vehicle_id || t.id)).size,
   };
 }

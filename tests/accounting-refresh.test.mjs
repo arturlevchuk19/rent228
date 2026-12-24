@@ -40,7 +40,7 @@ new Function('exports', 'require', 'window', compiled)(api, () => mocks, new Eve
 const editorUpdates = new EventTarget();
 function render() {
   cursor = 0;
-  const tree = api.AccountingEventEditor({ event: { id: 'a' }, editorUpdates, onProject() {}, claims: [], editable: false });
+  const tree = api.AccountingEventEditor({ event: { id: 'a' }, editorUpdates, claims: [], editable: false });
   effects.splice(0).forEach(effect => effect());
   const panel = tree.props.children?.find(child => child?.props?.children?.props?.works);
   return panel?.props.children.props;

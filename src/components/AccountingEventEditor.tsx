@@ -24,7 +24,7 @@ interface BudgetSnapshot {
   assigned: Pick<PeopleDirectoryEntry, 'id' | 'full_name' | 'employment_type'>[];
 }
 
-export function AccountingEventEditor({ editorUpdates, event, editable, refreshSignal, onProject, onChanged, onPendingChange, claims, onOpenClaim }: { editorUpdates: EventTarget; event: ClaimEvent; editable: boolean; refreshSignal?: number; onProject: (id: string, project: EventProjectDetails) => void; onChanged: () => void; onPendingChange?: (eventId: string, pending: boolean) => void; claims: EmployeeClaim[]; onOpenClaim: (claim: EmployeeClaim) => void }) {
+export function AccountingEventEditor({ editorUpdates, event, editable, refreshSignal, onChanged, onPendingChange, claims, onOpenClaim }: { editorUpdates: EventTarget; event: ClaimEvent; editable: boolean; refreshSignal?: number; onChanged: () => void; onPendingChange?: (eventId: string, pending: boolean) => void; claims: EmployeeClaim[]; onOpenClaim: (claim: EmployeeClaim) => void }) {
   const changed = useRef(0);
   const [backgroundRefresh, setBackgroundRefresh] = useState(0);
   useEffect(() => {
@@ -35,7 +35,6 @@ export function AccountingEventEditor({ editorUpdates, event, editable, refreshS
   const [context, setContext] = useState<EventAccountingData>();
   const [project, setProject] = useState<EventProjectDetails>();
   const [section, setSection] = useState('Персонал');
-  useEffect(() => { if (project) onProject(event.id, project); }, [project, event.id, onProject]);
   const [snapshot, setSnapshot] = useState<BudgetSnapshot>();
   const currentBudget = snapshot?.eventId === event.id ? snapshot : undefined;
   const { budgets = [], assigned = [], items = [] } = currentBudget ?? {};

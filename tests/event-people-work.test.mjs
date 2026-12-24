@@ -214,7 +214,7 @@ const approved = { state: 'approved', personnel_id: 'p', lines: [
   { kind: 'expense', amount: '10.45' }, { kind: 'allowance', amount: '2.10' },
 ] };
 const summary = summaryAPI.accountingSummary([worker], [{ id: 'car', trip_price: 50 }], [approved, claims[1]]);
-assert.deepEqual(summary, { staff: 75, transport: 30, expenses: 12.55, total: 117.55, peopleCount: 1, vehicleCount: 1 });
+assert.deepEqual(summary, { staff: 75, transport: 30, expenses: 12.55 });
 assert.equal(summaryAPI.accountingSummary([worker], [], [approved, approved]).staff, 150);
 assert.equal(normalizeProjectDetails({people:[{...worker, comment:'Монтаж сцены'}]}).people[0].comment, 'Монтаж сцены');
 states = [];
