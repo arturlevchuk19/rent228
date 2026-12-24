@@ -1,12 +1,13 @@
+import { subcontractMatcher } from './subcontract';
 import { getEffectiveBudgetItems } from './budgetCoefficientGroups';
 import { budgetLineAmount, calcCombinedUnitPrice, ceilCurrencyUnit, roundBudgetPrice, roundBudgetTotalDown } from './budgetPricing';
 import { minskInput, minskInstant, sumClaimAmounts } from './employeeClaimMath';
 import type { ClaimLine, EmployeeClaim } from './employeeClaims';
-import { driverMileagePayout, driverMileageRate, personWorkAmount, personWorkHours, personWorkQuantity, rateForWorkAmount, vehiclePayout } from './eventPeople';
+import { deliveryCategory, isRoadWork, driverMileagePayout, driverMileageRate, personWorkAmount, personWorkHours, personWorkQuantity, rateForWorkAmount, vehiclePayout } from './eventPeople';
 import { journeyDrivers, normalizeProjectDetails, type ProjectPerson } from './eventProject';
 import type { EventBudget } from './eventBudgets';
 import type { BudgetItem, Event } from './events';
-import { installationWorkName, isCombinedInstallationWork, isInstallationBudgetWork, isInstallationGroupWork, workNameKey } from './installationWork';
+import { accountingWorkLabel, installationWorkName, isCombinedInstallationWork, isInstallationBudgetWork, isInstallationGroupWork, workNameKey } from './installationWork';
 
 type ReportBudget = Pick<EventBudget, 'id' | 'is_primary' | 'settings' | 'budget_personnel_delivery_markup'>;
 export interface ReportEvent {
@@ -37,12 +38,16 @@ export interface PayoutRow {
   vehicle?: string;
   days?: number;
   warehouse?: boolean;
+  warehouseReference?: number;
   workDate?: string;
   rate?: string;
   payment: 'cash' | 'card';
   paid: boolean;
   expense: boolean;
   assignment?: ProjectPerson;
+  claimSource?: { id: string; index: number; revision?: number };
+  transportSource?: { id: string; driver: number | null };
+  tripTotal?: number;
   expenseClaim?: { id: string; index: number; revision?: number; description?: string };
 }
 
@@ -113,7 +118,7 @@ export function reportPaymentBalance(rows: PayoutRow[], payouts: PersonnelReport
   return { accrued, paid, due };
 }
 
-function budgetReport(event: ReportEvent) {
+function budgetReport(event: ReportEvent, people: ProjectPerson[]) {
   const budget = reportBudget(event);
   const settings = { ...event.settings, ...budget?.settings };
   const exchange = settings.budget_exchange_rate || 3;
@@ -121,7 +126,9 @@ function budgetReport(event: ReportEvent) {
   const items = getEffectiveBudgetItems(event.items.filter(item =>
     budget ? item.budget_id === budget.id || (!item.budget_id && budget.is_primary) : !item.budget_id
   ), settings);
+  const isSubcontract = subcontractMatcher(people);
   const work = new Map<string, number>();
+  let hasPassengerDelivery = false;
   let discountable = 0;
   let fixed = 0;
   let extras = 0;
@@ -131,7 +138,10 @@ function budgetReport(event: ReportEvent) {
     else if (item.item_type !== 'work' && item.equipment?.category?.trim().toLowerCase() !== 'расходные материалы') discountable += line;
     else fixed += line;
     if (item.item_type === 'work') {
+      if (isSubcontract(item.work_item?.name || item.name, undefined, item.work_item_id || item.id)) continue;
       const name = reportWorkKey(item.work_item?.name || item.name || 'Работа');
+      if (deliveryCategory(name) === 'passenger') hasPassengerDelivery = true;
+      if (isRoadWork(name)) continue;
       work.set(name, roundBudgetPrice((work.get(name) ?? 0) + line));
     }
   }
@@ -146,7 +156,7 @@ function budgetReport(event: ReportEvent) {
   const discount = (settings.discount_enabled ? 1 - amount(settings.discount_percent) / 100 : 1) *
     (settings.discount2_enabled ? 1 - amount(settings.discount2_percent) / 100 : 1);
   const total = roundBudgetTotalDown(roundBudgetPrice(discountable * discount + fixed) + extras);
-  return { revenue: items.length ? total : null, work };
+  return { revenue: items.length ? total : null, work, hasPassengerDelivery, isSubcontract };
 }
 
 export function matchesAssignment(line: ClaimLine, assignment: ProjectPerson, personId: string) {
@@ -163,13 +173,13 @@ export function matchesAssignment(line: ClaimLine, assignment: ProjectPerson, pe
   return amount(line.minutes) > 0 && Math.abs(personWorkHours(assignment) * 60 - amount(line.minutes)) < 0.01;
 }
 
-function splitTrip(row: PayoutRow, ownCar: boolean, ownFuel: boolean, driverRate: number): PayoutRow[] {
-  const driver = { ...row, ownCar: undefined, driver: true };
+function splitTrip(row: PayoutRow, ownCar: boolean, ownFuel: boolean, driverRate: number, vehiclePayment: PayoutRow['payment']): PayoutRow[] {
+  const driver = { ...row, tripTotal: row.amount, ownCar: undefined, driver: true };
   if ((!ownCar && !ownFuel) || !row.kilometers) return [driver];
   const driving = Math.max(0, Math.min(row.amount, roundBudgetPrice(row.kilometers * driverRate)));
   const expense = sumClaimAmounts([row.amount, -driving]);
   const vehicle: PayoutRow = {
-    ...row, id: `${row.id}:vehicle`, work: ownCar ? 'Машина' : 'Топливо', amount: expense, expense: true, payment: 'cash',
+    ...row, tripTotal: row.amount, id: `${row.id}:vehicle`, work: ownCar ? 'Машина' : 'Топливо', amount: expense, expense: true, payment: ownCar ? vehiclePayment : 'cash',
   };
   return expense === 0 ? [driver] : driving === 0 ? [vehicle] : [{ ...driver, amount: driving }, vehicle];
 }
@@ -183,27 +193,39 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
     list.push(claim);
     claimsByEvent.set(claim.event_id, list);
   }
-  const claimRows = (claim: ReportClaim, event?: ReportEvent, matchedLines?: Set<number>): PayoutRow[] =>
+  const claimRows = (claim: ReportClaim, event?: ReportEvent, matchedLines?: Set<number>,
+    passengerPayment: PayoutRow['payment'] = 'cash', vehicles = new Map<string, string | undefined>()): PayoutRow[] =>
     claim.lines.flatMap((line, index) => {
       if (line.kind === 'expense' || matchedLines?.has(index)) return [];
-      const expense = line.kind === 'allowance';
+      const allowance = line.kind === 'allowance';
+      const road = isRoadWork(line.work_name || '');
+      const transport = (line.vehicle_id && vehicles.get(line.vehicle_id)) || deliveryCategory(line.work_name || '');
+      const passenger = transport === 'passenger' || (!transport && line.own_car);
+      const payment = line.kind === 'warehouse' || (allowance && !road) ? 'cash'
+        : passenger ? passengerPayment : reportPaymentChannel(event);
       const row: PayoutRow = {
         id: `claim:${claim.id}:${index}`, eventId: claim.event_id, date: event?.event_date ?? (line.kind === 'warehouse' ? workDay(line.starts_at) : undefined) ?? claim.date,
         personKey: claim.personnel_id, name: claim.employee_name,
         work: line.work_name || (line.kind === 'warehouse' ? 'Склад' : 'Расходы'),
-        amount: amount(line.amount), payment: expense ? 'cash' : reportPaymentChannel(event),
-        paid: claim.state === 'paid', expense,
-        ...(expense ? { expenseClaim: { id: claim.id, index, revision: claim.revision, description: line.description } } : {}),
+        amount: amount(line.amount), payment,
+        claimSource: { id: claim.id, index, revision: claim.revision },
+        paid: claim.state === 'paid', expense: allowance || road,
+        ...(allowance ? { expenseClaim: { id: claim.id, index, revision: claim.revision, description: line.description } } : {}),
         warehouse: line.kind === 'warehouse', workDate: workDay(line.starts_at),
+        ...(line.kind === 'warehouse' && line.warehouse_reference_amount != null && amount(line.amount) === 0
+          ? { warehouseReference: amount(line.warehouse_reference_amount) } : {}),
         ...(line.kind === 'trip' ? { kilometers: amount(line.kilometers), ownCar: line.own_car, vehicle: line.vehicle_name } : {}),
         ...(line.minutes ? { hours: line.minutes / 60, rate: String(line.rate ?? '') } : {}),
       };
-      return line.kind === 'trip' ? splitTrip(row, Boolean(line.own_car), Boolean(line.own_fuel), driver_rate) : [row];
+      return line.kind === 'trip' ? splitTrip(row, Boolean(line.own_car), Boolean(line.own_fuel), driver_rate, passenger ? passengerPayment : 'cash') : [row];
     });
 
   const result = events.filter(event => selected(event.event_date)).map(event => {
     const project = normalizeProjectDetails(event.details);
     const payment = reportPaymentChannel(event);
+    const totals = budgetReport(event, project.people);
+    const passengerPayment = totals.hasPassengerDelivery ? payment : 'cash';
+    const vehicles = new Map(project.transport.flatMap(trip => trip.vehicle_id ? [[trip.vehicle_id, trip.category] as const] : []));
     const related = claimsByEvent.get(event.id) ?? [];
     // Match one claim line to one assignment, prioritizing already-paid claims.
     const matchedPeople = new Set<string>();
@@ -212,20 +234,30 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
     const transportDrivers = project.transport.flatMap(trip => journeyDrivers(trip.journey).map((driver, index) => ({
       id: `transport:${trip.id}:${index}`, vehicleId: trip.vehicle_id, driver,
     })));
+    const links = new Map<string, PayoutRow['claimSource']>();
     const matchedDrivers = new Set<string>();
     const paidDrivers = new Set<string>();
 
     for (const claim of [...related].sort((a, b) => Number(b.state === 'paid') - Number(a.state === 'paid'))) {
       claim.lines.forEach((line, index) => {
+        if (line.kind === 'time' && totals.isSubcontract(line.work_name, claim.personnel_id)) {
+          const indices = matchedLines.get(claim.id) ?? new Set<number>();
+          indices.add(index);
+          matchedLines.set(claim.id, indices);
+          return;
+        }
         const transport = line.kind === 'trip' && line.vehicle_id && transportDrivers.find(row =>
           !matchedDrivers.has(row.id) && row.vehicleId === line.vehicle_id &&
           row.driver.id === claim.personnel_id && row.driver.kilometers === amount(line.kilometers));
+        const source = { id: claim.id, index, revision: claim.revision };
         if (transport) {
+          links.set(transport.id, source);
           matchedDrivers.add(transport.id);
           if (claim.state === 'paid') paidDrivers.add(transport.id);
         } else {
-          const person = project.people.find(row => !matchedPeople.has(row.id) && matchesAssignment(line, row, claim.personnel_id));
+          const person = project.people.find(row => row.contract_amount === undefined && !matchedPeople.has(row.id) && matchesAssignment(line, row, claim.personnel_id));
           if (!person) return;
+          links.set(person.id, source);
           matchedPeople.add(person.id);
           if (claim.state === 'paid') paidPeople.add(person.id);
         }
@@ -237,35 +269,41 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
       });
     }
     const rows: PayoutRow[] = project.people.flatMap(person => {
-      if (paidPeople.has(person.id)) return [];
+      if (paidPeople.has(person.id) || person.contract_amount !== undefined) return [];
+      const work = person.work_name || 'Работа';
+      const transport = deliveryCategory(work);
+      const passenger = transport === 'passenger' || (!transport && person.trip?.own_car);
       const row: PayoutRow = {
         id: `person:${person.id}`, eventId: event.id, date: event.event_date, personKey: person.personnel_id || person.name,
-        name: person.name, work: person.work_name || 'Работа', amount: personWorkAmount(person),
-        payment, paid: false, expense: false, assignment: person, workDate: workDay(person.starts_at),
+        name: person.name, work, amount: personWorkAmount(person),
+        payment: workNameKey(work) === 'склад' ? 'cash' : passenger ? passengerPayment : payment,
+        paid: false, expense: isRoadWork(work), assignment: person, claimSource: links.get(person.id), workDate: workDay(person.starts_at),
         ...(person.trip ? { kilometers: amount(person.trip.kilometers), ownCar: person.trip.own_car } : {
           ...(person.days === undefined ? { hours: personWorkHours(person) } : { days: personWorkQuantity(person) }),
           rate: person.rate,
         }),
       };
-      return person.trip ? splitTrip(row, person.trip.own_car, person.trip.own_fuel, driver_rate) : [row];
+      return person.trip ? splitTrip(row, person.trip.own_car, person.trip.own_fuel, driver_rate, passenger ? passengerPayment : 'cash') : [row];
     });
     for (const trip of project.transport) {
       const work = trip.journey?.work_name || 'Доставка';
+      const passenger = (trip.category ?? deliveryCategory(work)) === 'passenger';
       const add = (id: string, name: string, cost: number, index: string, details: Pick<PayoutRow, 'vehicle' | 'kilometers' | 'driver' | 'expense'>) => rows.push({
         id: `transport:${trip.id}:${index}`, eventId: event.id, date: event.event_date, personKey: id,
-        name, work: details.expense ? 'Машина' : work, amount: cost, payment: details.expense ? 'cash' : payment, paid: false, ...details,
+        transportSource: { id: trip.id, driver: index === 'owner' ? null : Number(index) },
+        claimSource: links.get(`transport:${trip.id}:${index}`),
+        name, work: details.expense ? 'Машина' : work, amount: cost, payment: passenger ? passengerPayment : details.expense ? 'cash' : payment, paid: false, ...details,
       });
       const owner = trip.journey?.owner;
       const vehicleCost = vehiclePayout(trip);
       if (owner || vehicleCost) add(owner?.id || '', owner?.name || trip.vehicle, vehicleCost, 'owner', { expense: true, vehicle: trip.vehicle, kilometers: trip.journey?.kilometers });
       journeyDrivers(trip.journey).forEach((driver, index) => {
         if (paidDrivers.has(`transport:${trip.id}:${index}`)) return;
-        add(driver.id, driver.name, driverMileagePayout(driver.kilometers), String(index),
+        add(driver.id, driver.name, driverMileagePayout(driver.kilometers, driver.payout), String(index),
           { expense: false, driver: true, kilometers: driver.kilometers, vehicle: trip.vehicle });
       });
     }
-    rows.push(...related.flatMap(claim => claimRows(claim, event, matchedLines.get(claim.id))));
-    const totals = budgetReport(event);
+    rows.push(...related.flatMap(claim => claimRows(claim, event, matchedLines.get(claim.id), passengerPayment, vehicles)));
     const metrics = new Map<string, { name: string; budget: number; cost: number }>();
     const installationKey = reportWorkKey(installationWorkName);
     for (const [name, budget] of totals.work) metrics.set(name, { name: name === installationKey ? installationWorkName : name, budget, cost: 0 });
@@ -288,4 +326,22 @@ export function buildPersonnelReport({ events, claims, driver_rate = driverMilea
 export function rateForReportAmount(person: ProjectPerson, value: number) {
   if (person.trip || value > 1_000_000_000) return null;
   return rateForWorkAmount(value, String(personWorkQuantity(person)));
+}
+
+function isDelivery(work: string) {
+  return Boolean(deliveryCategory(work)) || /^(доставка|машина|водитель)(?:\s|$)/i.test(work.trim());
+}
+
+export function paymentCategory(row: PayoutRow) {
+  const work = accountingWorkLabel(row.work);
+  if (row.driver || (!row.expenseClaim && isDelivery(work))) return 'водитель';
+  if (row.expense || workNameKey(work) === 'дорога') return 'Расходы';
+  return row.warehouse ? 'Склад' : 'работы';
+}
+
+export function eventWorkTotals({ rows, metrics, revenue }: Pick<ReturnType<typeof buildPersonnelReport>['events'][number], 'rows' | 'metrics' | 'revenue'>) {
+  const actual = sumClaimAmounts(rows.filter(row => paymentCategory(row) === 'работы').map(row => row.amount));
+  const budget = revenue == null ? null : sumClaimAmounts(metrics
+    .filter(metric => !isDelivery(metric.name)).map(metric => metric.budget));
+  return { actual, budget };
 }

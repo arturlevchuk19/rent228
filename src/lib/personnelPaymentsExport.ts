@@ -1,12 +1,12 @@
 import { strToU8, zipSync } from 'fflate';
 import { accountingWorkLabel, workNameKey } from './installationWork';
-import { deliveryCategory } from './eventPeople';
 import { sumClaimAmounts } from './employeeClaimMath';
-import { reportPaymentBalance, type buildPersonnelReport, type PayoutRow, type PersonnelReportPayout } from './personnelPaymentsReport';
+import { eventWorkTotals, paymentCategory, reportPaymentBalance, type buildPersonnelReport, type PayoutRow, type PersonnelReportPayout } from './personnelPaymentsReport';
 
 interface Paragraph {
   text: string;
-  style?: 'title' | 'heading' | 'subheading';
+  keepNext?: boolean;
+  style?: 'title' | 'heading' | 'subheading' | 'total';
 }
 
 type Report = ReturnType<typeof buildPersonnelReport>;
@@ -24,133 +24,172 @@ function amountLine(values: [string, number][]) {
 const date = (value: string) => value.slice(0, 10).split('-').reverse().join('.');
 const total = (rows: PayoutRow[]) => sumClaimAmounts(rows.map(row => row.amount));
 
-function duration(row: PayoutRow): string {
-  if (row.days !== undefined) return row.days > 0 ? `${amounts.format(row.days)} дн.` : '';
-  const minutes = Math.round((row.hours ?? 0) * 60);
-  if (minutes <= 0) return '';
-  const hours = Math.floor(minutes / 60);
-  return [hours ? `${hours} ч` : '', minutes % 60 ? `${minutes % 60} мин` : ''].filter(Boolean).join(' ');
-}
-
-const shortWorkLabels: Record<string, string> = {
-  'монтаж': 'М',
-  'демонтаж': 'Д',
-  'загрузка(монтаж)': 'Загр(М)',
-  'разгрузка(монтаж)': 'Разгр(М)',
-  'загрузка(демонтаж)': 'Загр(Д)',
-  'разгрузка(демонтаж)': 'Разгр(Д)',
-};
-
-function workLabel(row: PayoutRow) {
-  const details = [row.expenseClaim?.description, row.vehicle, row.ownCar ? 'своя машина' : '', row.kilometers ? `${amounts.format(row.kilometers)} км` : ''].filter(Boolean);
-  const work = accountingWorkLabel(row.work);
-  const label = deliveryCategory(work) ? (row.expense ? 'Машина' : 'Руль')
-    : row.driver ? `${work} — руль` : shortWorkLabels[workNameKey(work)] ?? work;
-  return details.length ? `${label} (${details.join(', ')})` : label;
-}
-
-function reportNames(rows: PayoutRow[]) {
-  const people = new Map(rows.filter(row => row.personKey).map(row => [row.personKey, row.name]));
-  const nameParts = [...people].map(([key, fullName]) => {
-    const [surname, firstName] = fullName.trim().split(/\s+/);
-    return { key, surname, firstName, surnameKey: surname.toLocaleLowerCase('ru') };
-  });
-  const surnames = new Map<string, number>();
-  for (const { surnameKey } of nameParts) {
-    surnames.set(surnameKey, (surnames.get(surnameKey) ?? 0) + 1);
-  }
-  return new Map(nameParts.map(({ key, surname, firstName, surnameKey }) => [
-    key, firstName && (surnames.get(surnameKey) ?? 0) > 1 ? `${surname} ${firstName}` : surname,
-  ]));
-}
-
-function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], nameFor: (row: PayoutRow) => string) {
-  const people = new Map<string, PayoutRow[]>();
+function groupRows(rows: PayoutRow[], keyFor: (row: PayoutRow) => string) {
+  const groups = new Map<string, PayoutRow[]>();
   for (const row of rows) {
-    const key = row.personKey || row.name;
-    const entries = people.get(key) ?? [];
-    entries.push(row);
-    people.set(key, entries);
+    const key = keyFor(row);
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
   }
+  return groups;
+}
+
+function paymentTotals(rows: PayoutRow[], budget?: number | null) {
+  const groups = groupRows(rows, row => {
+    const label = category(row);
+    return label === 'водитель' || label === 'Расходы' ? label : 'работы';
+  });
+  const parts: string[] = [];
+  for (const [key, label] of [['работы', 'работы'], ['водитель', 'доставка'], ['Расходы', 'расходы']]) {
+    const amount = total(groups.get(key) ?? []);
+    if (!hasAmount(amount)) continue;
+    const comparison = key === 'работы' && budget !== undefined && (budget === null || hasAmount(budget))
+      ? ` / ${budget === null ? 'нет сметы' : money(budget) + 'р'}` : '';
+    parts.push(`Итого ${label}: ${money(amount)}р${comparison}`);
+  }
+  return parts.join('   ');
+}
+
+function category(row: PayoutRow, period = false) {
+  const kind = paymentCategory(row);
+  if (kind === 'Склад') return period ? 'сопр' : 'Склад';
+  if (kind !== 'работы') return kind;
+  const work = accountingWorkLabel(row.work);
+  const key = workNameKey(work);
+  if (key === 'монтаж') return 'м';
+  if (key === 'демонтаж') return 'д';
+  if (/^(сборы|загрузка|разгрузка)(\((де)?монтаж\))?$/.test(key) || key === 'разбор на складе') return 'Загр/Разгр';
+  if (period) return 'сопр';
+  if (/^сопр(овождение)?\.?($|\s)/.test(key)) return 'сопр';
+  return work;
+}
+
+function quantity(label: string, rows: PayoutRow[]) {
+  if (label === 'водитель') {
+    // The vehicle payment can repeat the driver's distance for the same trip.
+    const trips = groupRows(rows, row => row.id.startsWith('transport:')
+      ? row.id.replace(/:[^:]+$/, '') : row.id.replace(/:vehicle$/, ''));
+    let km = 0;
+    for (const trip of trips.values()) {
+      const drivers = trip.filter(row => !row.expense);
+      km += (drivers.length ? drivers : trip).reduce((sum, row) => sum + (row.kilometers ?? 0), 0);
+    }
+    return km ? `${money(km)}км` : '';
+  }
+  const minutes = Math.round(rows.reduce((sum, row) => sum + (row.hours ?? 0), 0) * 60);
+  const days = rows.reduce((sum, row) => sum + (row.days ?? 0), 0);
+  return [days && `${money(days)} дн.`, minutes >= 60 && `${Math.floor(minutes / 60)}ч`,
+    minutes % 60 && `${minutes % 60}мин`].filter(Boolean).join(' ');
+}
+
+const dayOf = (row: PayoutRow) => row.workDate || row.date || '';
+
+export function employeeSummaryParts(entries: PayoutRow[], section: 'event' | 'warehouse' | 'other' | 'period', datedLabels = new Set<string>()) {
+  const warehouse = section === 'warehouse';
+  const groups = groupRows(entries, row => category(row, section === 'period'));
+  const expenses = groups.get('Расходы') ?? [];
+  groups.delete('Расходы');
+  const order = ['м', 'д', 'Загр/Разгр', 'сопр', 'водитель'];
+  const labels = [...new Set([...order, ...groups.keys()])];
+  const parts: string[] = [];
+  for (const label of labels) {
+    const group = groups.get(label);
+    if (!group) continue;
+    const byDay = datedLabels.has(label) ? groupRows(group, dayOf) : new Map([['', group]]);
+    for (const day of [...byDay.keys()].sort()) {
+      const entriesForDay = byDay.get(day)!;
+      const amount = total(entriesForDay);
+      if (!hasAmount(amount)) continue;
+      const units = quantity(label, entriesForDay);
+      parts.push([warehouse ? '' : label, day && date(day).slice(0, 5),
+        units && `(${units})`, `${money(amount)}р`].filter(Boolean).join(' '));
+    }
+  }
+  if (section === 'period') {
+    const deliveryTotal = total(groups.get('водитель') ?? []);
+    groups.delete('водитель');
+    const workTotal = total([...groups.values()].flat());
+    if (hasAmount(workTotal)) parts.push(`ИТОГО РАБОТЫ ${money(workTotal)}р`);
+    if (hasAmount(deliveryTotal)) parts.push(`ИТОГО ДОСТАВКА ${money(deliveryTotal)}р`);
+  }
+  if (hasAmount(total(expenses))) {
+    const kinds = new Set(expenses.map(row => row.expenseClaim?.description?.trim() || row.work));
+    const kind = section !== 'period' && kinds.size === 1 && !kinds.has('Расходы') ? [...kinds][0] : '';
+    parts.push(`Расходы: ${kind ? kind + ' ' : ''}${money(total(expenses))}р`);
+  }
+  return parts;
+}
+
+function appendPeople(paragraphs: Paragraph[], rows: PayoutRow[], section: 'event' | 'warehouse' | 'other' | 'period') {
+  const warehouse = section === 'warehouse';
+  const datedLabels = new Set<string>();
+  if (section === 'event') {
+    const byCategory = groupRows(rows, row => category(row));
+    for (const label of ['м', 'д', 'Загр/Разгр']) {
+      const days = new Set((byCategory.get(label) ?? []).map(dayOf));
+      if (days.size > 1) datedLabels.add(label);
+    }
+  }
+  const people = groupRows(rows, row => row.personKey || row.name);
   for (const entries of [...people.values()].sort((a, b) => a[0].name.localeCompare(b[0].name, 'ru'))) {
-    const work = entries.filter(row => !row.expense);
-    const expenses = entries.filter(row => row.expense);
-    const details = (group: PayoutRow[]) => group.map(row => `${workLabel(row)} — ${money(row.amount)}`).join(', ');
-    const workText = work.length ? `Работы: ${details(work)}. ` : '';
-    const expenseText = expenses.length ? `Расходы: ${details(expenses)}. ` : '';
-    const workTotal = total(work);
-    const expenseTotal = total(expenses);
-    const totals = amountLine([['Итого работы', workTotal], ['Итого расходы', expenseTotal]]);
-    paragraphs.push({ text: `${nameFor(entries[0])}: ${workText}${expenseText}${totals}`.trimEnd() });
+    const parts = employeeSummaryParts(entries, section, datedLabels);
+    if (!parts.length) continue;
+    const totals = section === 'period' ? '' : paymentTotals(entries);
+    const name = entries[0].name.trim().split(/\s+/).slice(0, 2).join(' ');
+    paragraphs.push({ keepNext: !!totals, text: `${name}${warehouse ? '' : ':'} ${parts.join(', ')}` });
+    if (totals) paragraphs.push({ text: totals });
   }
 }
 
-export function buildPaymentReportParagraphs(report: Report, periodLabel: string, personKey: string, personName?: string, payouts: PersonnelReportPayout[] = []): Paragraph[] {
+export function buildPaymentReportParagraphs(report: Report, periodLabel: string, personKey: string, personName?: string, payouts: PersonnelReportPayout[] = [], balance?: { cash: number; card: number; total: number }): Paragraph[] {
   const paragraphs: Paragraph[] = [
     { style: 'title', text: 'Отчёт по выплатам' },
     { text: periodLabel },
   ];
-  const names = reportNames(report.rows);
-  const nameFor = (row: PayoutRow) => names.get(row.personKey) || row.name;
-  if (personName) paragraphs.push({ text: `Сотрудник: ${names.get(personKey) || personName}` });
+  if (personName) paragraphs.push({ text: `Сотрудник: ${personName}` });
   const forEmployee = (row: PayoutRow) => !personKey || row.personKey === personKey;
-  const visibleEntry = (row: PayoutRow) => forEmployee(row) && hasAmount(row.amount);
-  for (const { event, rows, metrics } of report.events) {
-    const entries = rows.filter(visibleEntry);
-    if (personKey && !entries.length) continue;
+  const visible = report.rows.filter(row => forEmployee(row) && hasAmount(row.amount));
+  for (const { event, rows, metrics, revenue } of report.events) {
+    const entries = rows.filter(row => !row.warehouse && forEmployee(row) && hasAmount(row.amount));
+    if (!entries.length) continue;
     paragraphs.push({ style: 'heading', text: [date(event.event_date), event.venue].filter(Boolean).join(' ') });
-    const works = new Map<string, Map<string, { time: string; amount: number; names: string[] }>>();
-    for (const row of entries.filter(row => !row.expense)) {
-      const label = workLabel(row);
-      const groups = works.get(label) ?? new Map();
-      const time = duration(row);
-      const key = JSON.stringify([row.days ?? null, Math.round((row.hours ?? 0) * 60), row.amount]);
-      const group = groups.get(key) ?? { time, amount: row.amount, names: [] };
-      group.names.push(nameFor(row));
-      groups.set(key, group);
-      works.set(label, groups);
-    }
-    if (works.size) paragraphs.push({ style: 'subheading', text: 'Выполненные работы' });
-    for (const [label, groups] of works) {
-      const details = [...groups.values()].map(({ names, time, amount }) =>
-        `${names.join(', ')} — ${[time, `по ${money(amount)}`].filter(Boolean).join(', ')}`);
-      paragraphs.push({ text: `${label}: ${details.join(' / ')}.` });
-    }
-    if (entries.length) paragraphs.push({ style: 'subheading', text: 'Начисления по сотрудникам' });
-    appendPeople(paragraphs, entries, nameFor);
-
-    const budget = sumClaimAmounts(metrics.map(metric => metric.budget));
-    const actual = sumClaimAmounts(metrics.map(metric => metric.cost));
-    const remaining = sumClaimAmounts([budget, -actual]);
-    const workSummary = amountLine([
-      ['По смете', budget], ['По факту', actual],
-      [remaining < 0 ? 'Перерасход' : 'Остаток', Math.abs(remaining)],
-    ]);
-    if (workSummary) paragraphs.push({ style: 'subheading', text: 'Итого по работам мероприятия' }, { text: workSummary });
+    appendPeople(paragraphs, entries, 'event');
+    const { budget } = eventWorkTotals({ rows, metrics, revenue });
+    const totals = paymentTotals(rows.filter(row => !row.warehouse), budget);
+    if (totals) paragraphs.push(
+      { style: 'subheading', text: 'Итого по мероприятию · работы по факту / по смете (нал.)' },
+      { style: 'total', text: totals },
+    );
   }
-  const standalone = report.rows.filter(row => !row.eventId && visibleEntry(row));
-  for (const group of [
-    { title: 'Работа на складе', rows: standalone.filter(row => row.warehouse) },
-    { title: 'Заявки без мероприятия', rows: standalone.filter(row => !row.warehouse) },
-  ]) {
-    if (!group.rows.length) continue;
-    paragraphs.push({ style: 'heading', text: group.title });
-    appendPeople(paragraphs, group.rows, nameFor);
+  const warehouse = groupRows(visible.filter(row => row.warehouse), row => row.workDate || row.date);
+  for (const day of [...warehouse.keys()].sort()) {
+    paragraphs.push({ style: 'heading', text: `${date(day)} Склад` });
+    appendPeople(paragraphs, warehouse.get(day)!, 'warehouse');
+  }
+  const standalone = visible.filter(row => !row.eventId && !row.warehouse);
+  if (standalone.length) {
+    paragraphs.push({ style: 'heading', text: 'Заявки без мероприятия' });
+    appendPeople(paragraphs, standalone, 'other');
   }
   if (!paragraphs.some(paragraph => paragraph.style === 'heading')) paragraphs.push({ text: 'За выбранный период записей нет.' });
-  const due = reportPaymentBalance(report.rows.filter(forEmployee), payouts).due;
+  const due = balance ?? reportPaymentBalance(report.rows.filter(forEmployee), payouts).due;
   const dueSummary = amountLine([['Наличными', due.cash], ['На карту', due.card], ['Всего', due.total]]);
   if (dueSummary) paragraphs.push({ style: 'subheading', text: 'К выплате' }, { text: dueSummary });
+  if (visible.length) {
+    paragraphs.push({ style: 'heading', text: 'Итого за период' });
+    appendPeople(paragraphs, visible, 'period');
+  }
   return paragraphs;
 }
 
-const xmlEscape = (text: string) => text.replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '')
+const xmlEscape = (text: string) => text.replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export function buildPaymentReportDocx(paragraphs: Paragraph[]): Uint8Array {
-  const sizes = { title: 36, heading: 28, subheading: 23 };
-  const body = paragraphs.map(({ style, text }) =>
-    `<w:p><w:pPr>${style ? '<w:keepNext/>' : ''}<w:spacing w:before="${style ? 160 : 0}" w:after="100"/></w:pPr><w:r><w:rPr>${style ? '<w:b/>' : ''}<w:sz w:val="${style ? sizes[style] : 22}"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>`).join('');
+  const sizes = { title: 36, heading: 28, subheading: 23, total: 22 };
+  const body = paragraphs.map(({ style, text, keepNext }) =>
+    `<w:p><w:pPr>${keepNext || (style && style !== 'total') ? '<w:keepNext/>' : ''}<w:spacing w:before="${style ? 160 : 0}" w:after="100"/></w:pPr><w:r><w:rPr>${style ? '<w:b/>' : ''}<w:sz w:val="${style ? sizes[style] : 22}"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>`).join('');
   return zipSync({
     '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
     '_rels/.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
@@ -158,8 +197,8 @@ export function buildPaymentReportDocx(paragraphs: Paragraph[]): Uint8Array {
   });
 }
 
-export function downloadPersonnelPaymentsWord(report: Report, periodLabel: string, personKey: string, personName?: string, payouts: PersonnelReportPayout[] = []) {
-  const paragraphs = buildPaymentReportParagraphs(report, periodLabel, personKey, personName, payouts);
+export function downloadPersonnelPaymentsWord(report: Report, periodLabel: string, personKey: string, personName?: string, payouts: PersonnelReportPayout[] = [], balance?: { cash: number; card: number; total: number }) {
+  const paragraphs = buildPaymentReportParagraphs(report, periodLabel, personKey, personName, payouts, balance);
   const filename = `Отчёт по выплатам — ${periodLabel}.docx`;
   const bytes = buildPaymentReportDocx(paragraphs);
   const url = URL.createObjectURL(new Blob([bytes.slice().buffer], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));

@@ -30,3 +30,14 @@ const sql=fs.readFileSync('supabase/migrations/20261026020000_account_and_role_a
 for(const module of roles.MODULES)assert.ok(sql.includes("'"+module[0]+"'"));
 assert.ok(sql.includes('AS RESTRICTIVE'));assert.ok(sql.includes('REVOKE UPDATE, DELETE ON public.users'));assert.ok(sql.includes('actor.id = target.id'));assert.ok(sql.includes("p_key = 'superuser'"));
 console.log('PASS: role levels, disabled accounts, Russian labels, protected owners, no self-management, verified tokens, password validation, privilege dominance, SQL guards');
+for (const module of ['users', 'staff']) {
+  const manager = person('clerk');
+  assert.equal(roles.canAccess(manager, module), true);
+  assert.equal(roles.canAccess(manager, module, 2), true);
+  assert.equal(roles.canAccess(manager, module, 3), false);
+  assert.equal(roles.canAccess(person('clerk', 'inactive'), module), false);
+  assert.equal(roles.canAccess({ ...manager, permissions: { ...roles.defaultPermissions('clerk'), [module]: 0 } }, module), false);
+}
+assert.equal(roles.canManageUser(person('clerk'), person('staff')), true);
+assert.equal(roles.canManageUser(person('clerk'), person('admin')), false);
+assert.equal(roles.canAccess(person('clerk'), 'roles'), false);

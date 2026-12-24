@@ -4,6 +4,7 @@ import { prepareGaragePhoto } from './garagePhoto';
 export type ClaimState = 'draft'|'submitted'|'approved'|'paid'|'rejected';
 export type ClaimKind = 'time'|'trip'|'warehouse'|'expense'|'allowance';
 export interface ClaimLine {
+ warehouse_reference_amount?:number;
  id?:number; kind:ClaimKind; work_name?:string; starts_at?:string; ends_at?:string;
  break_minutes?:number|string; kilometers?:number|string; own_car?:boolean; own_fuel?:boolean;
  description?:string; receipt_path?:string; vehicle_id?:string; vehicle_name?:string; amount?:number|string; rate?:number|string; minutes?:number; calculation?:'fixed'|'hourly'; budget_id?:string;

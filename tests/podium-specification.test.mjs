@@ -63,3 +63,13 @@ test('restores saved child quantities and displays other options with zero', () 
   assert.equal(modules.find(item => item.id === 'leg').quantity, 0);
   assert.equal(modules.find(item => item.id === 'double-clamp-pkc').quantity, 0);
 });
+
+test('platform list excludes TV equipment from catalog, templates and saved rows', () => {
+  const unrelated = ['ТВ панель', 'Труба для ТВ панели', 'Площадка для ТВ панели', 'Настил'].map(
+    (name, i) => ({ id: String(i), name, sku: '', quantity: 1 }));
+  const deck = { id: 'deck', name: 'Подиум 2х1 Внутренний', sku: '', quantity: 7 };
+  const outdoor = { id: 'outer', name: 'Модуль', sku: 'SCN_PDM_OUT_1x1' };
+  const modules = getPodiumModules([deck, unrelated[0]], [...unrelated.slice(1), outdoor]);
+  assert.deepEqual(modules.map(item => item.id), ['deck', 'outer']);
+  assert.equal(getPodiumCoveredArea(modules), 14);
+});

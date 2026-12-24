@@ -36,6 +36,10 @@ export function defaultPermissions(role: UserRole): Permissions {
   if (role === 'clerk' || role === 'foreman') {
     for (const key of ['events', 'equipment', 'budgets', 'logistics'] as AppModule[]) permissions[key] = 2;
   }
+  if (role === 'clerk') {
+    permissions.users = 2;
+    permissions.staff = 2;
+  }
   if (role === 'staff') permissions.dashboard = 0;
   if (role === 'foreman' || role === 'warehouse') permissions.specifications = 2;
   return permissions;

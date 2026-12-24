@@ -9,6 +9,7 @@ const staff={id:'one',full_name:'Иван',installation_rate:15,warehouse_rate:1
 let id=0;const next=()=>String(++id);const rows=addWorkPeople([], [staff,freelance],{id:'inst',name:'Монтаж'},next);
 assert.deepEqual(rows.map(row=>[row.group,row.rate,row.hours]),[['team','15',''],['freelance','20','']]);assert.equal(peopleWorkRate(staff,'Работа на складе'),'10');assert.equal(peopleWorkRate({...staff,warehouse_work_rate:17},'Работа на складе'),'17');assert.equal(peopleWorkRate({...staff,warehouse_work_rate:17},'Загрузка'),'10');assert.equal(peopleWorkRate({...staff,warehouse_work_rate:17},'Разгрузка'),'10');assert.equal(peopleWorkRate(staff,'Демонтаж'),'15');
 assert.equal(peopleWorkRate({...staff, warehouse_work_rate:17}, '  Склад '), '10');
+assert.equal(peopleWorkRate({...staff, warehouse_work_rate:17}, '  СБОРЫ '), '10');
 assert.deepEqual(peopleAPI.personWorkPeriod({ hours: '7' }, '2026-11-22'), {
   starts_at: '2026-11-22T00:00', ends_at: '2026-11-22T07:00',
 });
@@ -216,3 +217,26 @@ const summary = summaryAPI.accountingSummary([worker], [{ id: 'car', trip_price:
 assert.deepEqual(summary, { staff: 75, transport: 30, expenses: 12.55, total: 117.55, peopleCount: 1, vehicleCount: 1 });
 assert.equal(summaryAPI.accountingSummary([worker], [], [approved, approved]).staff, 150);
 assert.equal(normalizeProjectDetails({people:[{...worker, comment:'Монтаж сцены'}]}).people[0].comment, 'Монтаж сцены');
+states = [];
+const installation = { id: 'inst', name: 'Монтаж' };
+currentRows = addWorkPeople([], [staff], installation, next, { starts_at: commonStart, ends_at: commonEnd });
+const findNode = predicate => nodes(render()).find(predicate);
+findNode(n => n.type === 'button' && text(n) === 'Добавить').props.onClick();
+findNode(n => n.type === 'button' && text(n).startsWith('Монтаж') && n.props['aria-expanded'] === undefined).props.onClick();
+const repeatChoice = findNode(n => n.props?.type === 'checkbox');
+assert.equal(repeatChoice.props.disabled, false);
+repeatChoice.props.onChange({ target: { checked: true } });
+findNode(n => n.type === 'button' && text(n).startsWith('Далее')).props.onClick();
+const changeTime = (label, value) => findNode(n => n.props?.['aria-label'] === label).props.onChange({ target: { value } });
+changeTime('С — общее начало работы', '2026-11-22T09:00');
+changeTime('По — общее окончание работы', '2026-11-23T17:00');
+assert.equal(findNode(n => n.props?.type === 'submit').props.disabled, true);
+assert.match(text(findNode(n => n.props?.role === 'alert')), /Иван/);
+changeTime('С — общее начало работы', '2026-11-23T09:00');
+assert.equal(findNode(n => n.props?.type === 'submit').props.disabled, false);
+findNode(n => n.type === 'form').props.onSubmit({ preventDefault() {}, stopPropagation() {} });
+assert.deepEqual(currentRows.map(row => row.starts_at), [commonStart, '2026-11-23T09:00']);
+assert.notEqual(currentRows[0].id, currentRows[1].id);
+assert.equal(addWorkPeople(currentRows, [staff], installation, next, currentRows[1]).length, 2);
+assert.equal(peopleAPI.copyPeopleToWork([], currentRows, { id: 'dem', name: 'Демонтаж' }, next).length, 2);
+console.log('PASS: separate installation dates, same-day conflict and multi-day copy');

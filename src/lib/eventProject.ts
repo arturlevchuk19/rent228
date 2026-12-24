@@ -4,12 +4,13 @@ import { dayNumber } from './calendar';
 
 export interface ScheduleEntry { id: string; date: string; title: string; start: string; end: string; }
 export interface ProjectTrip { kilometers: string; own_car: boolean; own_fuel: boolean; }
-export interface ProjectPerson { id: string; personnel_id: string; name: string; group: 'team' | 'freelance' | 'external'; rate: string; work_id?: string; work_name?: string; hours?: string; days?: string; starts_at?: string; ends_at?: string; trip?: ProjectTrip; comment?: string; }
+export interface ProjectPerson { id: string; personnel_id: string; name: string; group: 'team' | 'freelance' | 'external'; rate: string; comment?: string; contract_amount?: string; work_id?: string; work_name?: string; hours?: string; days?: string; starts_at?: string; ends_at?: string; trip?: ProjectTrip; }
 export interface TransportPayee { id: string; name: string; }
-export type TransportDriver = TransportPayee & { kilometers: number };
+export type TransportDriver = TransportPayee & { kilometers: number; payout?: number };
 export interface TransportJourney {
   work_name: string;
   owner?: TransportPayee;
+  owner_payout?: number;
   kilometers?: number;
   own_fuel?: boolean;
   driver?: TransportDriver;
@@ -43,16 +44,19 @@ function normalizeJourney(value: unknown): TransportJourney | undefined {
     const entry = value as Record<string, unknown>;
     return text(entry.id) && text(entry.name) ? { id: text(entry.id), name: text(entry.name) } : undefined;
   };
+  const payout = (amount: unknown) => typeof amount === 'number' && Number.isFinite(amount) && amount >= 0;
   const owner = payee(row.owner);
   const work_name = text(row.work_name);
   if (!work_name) return undefined;
   const readDriver = (value: unknown): TransportDriver | undefined => {
     const person = payee(value);
     const kilometers = (value as { kilometers?: unknown } | undefined)?.kilometers;
-    return person && typeof kilometers === 'number' ? { ...person, kilometers } : undefined;
+    const override = (value as TransportDriver | undefined)?.payout;
+    return person && typeof kilometers === 'number' ? { ...person, kilometers, ...(payout(override) ? { payout: override } : {}) } : undefined;
   };
   const driver = readDriver(row.driver);
   return { work_name,
+    ...(payout(row.owner_payout) ? { owner_payout: Number(row.owner_payout) } : {}),
     ...(owner ? { owner } : {}),
     ...(typeof row.kilometers === 'number' ? { kilometers: row.kilometers, own_fuel: row.own_fuel === true } : {}),
     ...(Array.isArray(row.drivers)
@@ -75,7 +79,7 @@ export function normalizeProjectDetails(value: unknown): EventProjectDetails {
       ? { people_work_order: { categories: orderIds(rawOrder.categories), installation: orderIds(rawOrder.installation) } } : {}),
     description: text(data.description), sound: text(data.sound), light: text(data.light), media: text(data.media), io: text(data.io),
     schedule: records(data.schedule).map((row, index) => ({ id: text(row.id) || `schedule-${index}`, date: text(row.date), title: text(row.title), start: text(row.start), end: text(row.end) })),
-    people: records(data.people).map((row, index) => ({ id: text(row.id) || `person-${index}`, personnel_id: text(row.personnel_id), name: text(row.name), group: row.group === 'freelance' || row.group === 'external' ? row.group : 'team', rate: text(row.rate), ...(typeof row.comment === "string" ? { comment: row.comment } : {}), ...(typeof row.work_id === 'string' ? { work_id: row.work_id } : {}), ...(typeof row.work_name === 'string' ? { work_name: row.work_name } : {}), ...(typeof row.hours === 'string' ? { hours: row.hours } : {}), ...(typeof row.days === 'string' ? { days: row.days } : {}), ...(typeof row.starts_at === 'string' ? { starts_at: row.starts_at } : {}), ...(row.trip ? { trip: normalizeTrip(row.trip) } : {}), ...(typeof row.ends_at === 'string' ? { ends_at: row.ends_at } : {}) })),
+    people: records(data.people).map((row, index) => ({ id: text(row.id) || `person-${index}`, personnel_id: text(row.personnel_id), name: text(row.name), group: row.group === 'freelance' || row.group === 'external' ? row.group : 'team', rate: text(row.rate), ...(typeof row.comment === 'string' ? { comment: row.comment } : {}), ...(typeof row.contract_amount === 'string' ? { contract_amount: row.contract_amount } : {}), ...(typeof row.work_id === 'string' ? { work_id: row.work_id } : {}), ...(typeof row.work_name === 'string' ? { work_name: row.work_name } : {}), ...(typeof row.hours === 'string' ? { hours: row.hours } : {}), ...(typeof row.days === 'string' ? { days: row.days } : {}), ...(typeof row.starts_at === 'string' ? { starts_at: row.starts_at } : {}), ...(row.trip ? { trip: normalizeTrip(row.trip) } : {}), ...(typeof row.ends_at === 'string' ? { ends_at: row.ends_at } : {}) })),
     transport: records(data.transport).map((row, index) => ({ id: text(row.id) || `transport-${index}`, vehicle: text(row.vehicle), driver: text(row.driver), notes: text(row.notes),
       ...(row.journey ? { journey: normalizeJourney(row.journey) } : {}),
       ...(typeof row.vehicle_id === 'string' ? { vehicle_id: row.vehicle_id } : {}),
@@ -85,6 +89,10 @@ export function normalizeProjectDetails(value: unknown): EventProjectDetails {
     })),
   };
 }
+export function validContractAmount(value: string) {
+  return /^\d+(?:[.,]\d{1,2})?$/.test(value) && Number.isFinite(Number(value.replace(',', '.'))) && Number(value.replace(',', '.')) > 0;
+}
+
 export function validateProjectDetails(value: EventProjectDetails, startDate: string, endDate: string): string | null {
   const start = dayNumber(startDate); const end = dayNumber(endDate || startDate);
   for (const row of value.schedule) {
@@ -94,6 +102,7 @@ export function validateProjectDetails(value: EventProjectDetails, startDate: st
     if ([row.start, row.end].some(time => time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))) return 'Время в тайминге должно быть в формате ЧЧ:ММ.';
   }
   if (value.people.some(person => !person.name.trim())) return 'Укажите имена всех добавленных участников.';
+  if (value.people.some(person => person.contract_amount !== undefined && !validContractAmount(person.contract_amount))) return 'Укажите сумму по договору в BYN с точностью до копеек.';
   if (value.people.some(person => person.rate && (!Number.isFinite(Number(person.rate)) || Number(person.rate) < 0))) return 'Ставка участника должна быть неотрицательным числом.';
   if (value.people.some(person => (person.starts_at || person.ends_at) && workDurationMinutes(person.starts_at, person.ends_at) <= 0)) {
     return 'Укажите начало и окончание работы. Для ночной смены укажите следующую дату окончания.';

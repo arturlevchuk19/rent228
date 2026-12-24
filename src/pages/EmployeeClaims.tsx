@@ -3,6 +3,7 @@ import { normalizeProjectDetails, type EventProjectDetails } from '../lib/eventP
 import { supabase } from '../lib/supabase';
 import { Truck, Users, MapPin } from 'lucide-react';
 import { LoadingSkeleton } from '../components/LoadingSkeleton';
+import { watchAccountingChanges } from '../lib/accountingLive';
 import { ClaimDeliveryVehiclePicker } from '../components/ClaimDeliveryVehiclePicker';
 import { deliveryCategory } from '../lib/eventPeople';
 import { AccountingEventMarker } from '../components/AccountingEventMarker';
@@ -57,6 +58,8 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
  const [boot,setBoot]=useState<ClaimBootstrap|null>(null),[rows,setRows]=useState<EmployeeClaim[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true),[filter,setFilter]=useState('all'),[search,setSearch]=useState('');
  const [tab, setTab] = useState<'events' | 'warehouse' | 'requests' | 'moderation' | 'archive'>('events');
  const [refresh, setRefresh] = useState(0);
+ // Open editors also need to check assignments when the event list has not changed.
+ const [editorUpdates] = useState(() => new EventTarget());
  const [eventSearch, setEventSearch] = useState('');
  const [eventSearchOpen, setEventSearchOpen] = useState(false);
  const eventSearchButton = useRef<HTMLButtonElement>(null);
@@ -72,8 +75,31 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
  });
  const month = `${String(period.year).padStart(4, '0')}-${String(period.month + 1).padStart(2, '0')}`;
  const [editor,setEditor]=useState<{claim:EmployeeClaim|null;kind?:ClaimKind}|null>(null),[ratesOpen,setRatesOpen]=useState(false);
- const load=useCallback(async()=>{setLoading(true);try{const [context,claims]=await Promise.all([claimBootstrap(),listClaims(review?undefined:user?.id)]);setBoot(context);setRows(claims);setError('');}catch(caught){setError(getErrorMessage(caught));}finally{setLoading(false);}},[review,user?.id]);
- useEffect(()=>{void load();},[load, refreshSignal]);
+ const requestId = useRef(0);
+ const load = useCallback(async (background = false) => {
+   const id = ++requestId.current;
+   if (!background) setLoading(true);
+   try {
+     const [context, claims] = await Promise.all([claimBootstrap(), listClaims(review ? undefined : user?.id)]);
+     if (id !== requestId.current) return;
+     setBoot(previous => background && JSON.stringify(previous) === JSON.stringify(context) ? previous : context);
+     setRows(previous => background && JSON.stringify(previous) === JSON.stringify(claims) ? previous : claims);
+     setError('');
+     if (background) editorUpdates.dispatchEvent(new Event('refresh'));
+   } catch (caught) {
+     if (id === requestId.current) setError(getErrorMessage(caught));
+   } finally {
+     if (id === requestId.current) setLoading(false);
+   }
+ }, [review, user?.id, editorUpdates]);
+ useEffect(() => {
+   void load();
+   const sequence = requestId;
+   return () => { sequence.current++; };
+ }, [load, refreshSignal]);
+ useEffect(() => {
+   if (review && user?.id) return watchAccountingChanges(() => load(true));
+ }, [load, review, user?.id]);
  const updateEventMarker = async (eventId: string, color: AccountingMarkerColor | null) => {
    await saveAccountingEventMarker(eventId, color);
    setBoot(current => current && {
@@ -149,12 +175,13 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
         onClick={() => selectTab(key)}>{label}</button>)}
   </nav>}
   <div hidden={tab !== 'events'}>{review
-    ? <AccountingEventWork onChanged={() => { setRefresh(value => value + 1); void load(); }} events={boot?.events ?? []} claims={rows}
+    ? <AccountingEventWork editorUpdates={editorUpdates} onChanged={() => { setRefresh(value => value + 1); void load(); }} events={boot?.events ?? []} claims={rows}
       month={month} search={eventSearch} loading={loading} onMarkerChange={updateEventMarker} onPendingChange={onPendingChange} editable={manager} refreshSignal={refresh + (refreshSignal ?? 0)} onOpenClaim={claim => setEditor({claim})} />
-    : <><PersonalAccountingWork refresh={refresh} month={month} search={eventSearch} claims={rows} events={boot?.events ?? []} onOpenClaim={claim => setEditor({claim})} />
+    : <PersonalAccountingWork key={user?.id} ready={!loading && !error && !!boot} driverRate={boot?.settings.driver_rate} refresh={refresh} month={month} search={eventSearch} claims={rows} events={boot?.events ?? []} onOpenClaim={claim => setEditor({claim})}>
       <WarehouseWork claims={rows} month={month} loading={loading} onOpen={claim => setEditor({claim})} personal />
       <AccountingExpenseGroups claims={rows.filter(row => !row.event_id &&
-        accountingMonth(row.approved_at ?? row.submitted_at ?? row.created_at) === month)} onOpen={claim => setEditor({claim})} /></>}</div>
+        accountingMonth(row.approved_at ?? row.submitted_at ?? row.created_at) === month)} onOpen={claim => setEditor({claim})} />
+    </PersonalAccountingWork>}</div>
   {review && tab === 'warehouse' && <WarehouseWork claims={rows} month={month} loading={loading} onOpen={claim => setEditor({claim})} />}
   {tab !== 'events' && tab !== 'warehouse' && (!review || tab !== 'moderation') && <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
     <div className="relative min-w-0">
@@ -204,10 +231,10 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
   {ratesOpen&&boot&&<RatesDialog rates={boot.settings} onClose={()=>setRatesOpen(false)} onSaved={()=>{setRatesOpen(false);void load();}}/>}
  </div>;
 }
-function AccountingEventWork({ onChanged, events, claims, month, search, loading, editable, refreshSignal, onOpenClaim, onPendingChange, onMarkerChange }: {
+function AccountingEventWork({ editorUpdates, onChanged, events, claims, month, search, loading, editable, refreshSignal, onOpenClaim, onPendingChange, onMarkerChange }: {
   onChanged: () => void; events: ClaimBootstrap['events']; claims: EmployeeClaim[];
   onMarkerChange: (eventId: string, color: AccountingMarkerColor | null) => Promise<void>;
-  month: string; search: string; loading: boolean; editable: boolean; refreshSignal: number; onPendingChange?: (eventId: string, pending: boolean) => void; onOpenClaim: (claim: EmployeeClaim) => void;
+  editorUpdates: EventTarget; month: string; search: string; loading: boolean; editable: boolean; refreshSignal: number; onPendingChange?: (eventId: string, pending: boolean) => void; onOpenClaim: (claim: EmployeeClaim) => void;
 }) {
   const [snapshots, setSnapshots] = useState<Record<string, EventProjectDetails>>({});
   const [drafts, setDrafts] = useState<Record<string, EventProjectDetails>>({});
@@ -219,6 +246,12 @@ function AccountingEventWork({ onChanged, events, claims, month, search, loading
   const inMonth = completedEvents.filter(row => eventOverlapsMonth(row.event_date, row.event_end_date, month));
   const ids = JSON.stringify(inMonth.map(row => row.id));
   const [loadingList, setLoadingList] = useState(false);
+  const [listRevision, setListRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setListRevision(value => value + 1);
+    editorUpdates.addEventListener('refresh', refresh);
+    return () => editorUpdates.removeEventListener('refresh', refresh);
+  }, [editorUpdates]);
   useEffect(() => {
     if (ids === '[]') return;
     let active = true;
@@ -230,7 +263,7 @@ function AccountingEventWork({ onChanged, events, claims, month, search, loading
       setLoadingList(false);
     });
     return () => { active = false; };
-  }, [ids, refreshSignal]);
+  }, [ids, refreshSignal, listRevision]);
   const visible = new Set(inMonth.filter(row =>
     `${row.name} ${row.venue ?? ''}`.toLocaleLowerCase('ru-RU').includes(search.trim().toLocaleLowerCase('ru-RU'))).map(row => row.id));
   const standaloneClaims = claims.filter(row => !row.event_id && ['approved', 'paid'].includes(row.state) &&
@@ -274,7 +307,7 @@ function AccountingEventWork({ onChanged, events, claims, month, search, loading
           {editable && <AccountingEventMarker color={event.accounting_marker_color ?? null} onSave={color => onMarkerChange(event.id, color)} />}
         </header>
         <div id={panelId} hidden={!expanded} className="px-2 pb-4 sm:px-4">
-          {opened.has(event.id) && <AccountingEventEditor event={event} editable={editable} refreshSignal={refreshSignal}
+          {opened.has(event.id) && <AccountingEventEditor editorUpdates={editorUpdates} event={event} editable={editable} refreshSignal={refreshSignal}
             onPendingChange={onPendingChange} claims={eventClaims} onOpenClaim={onOpenClaim} onProject={onProject} onChanged={onChanged} />}
         </div>
       </section>;
@@ -430,7 +463,7 @@ function ClaimForms({ kind, boot, manager, onClose, onSaved }: {
           <button type="button" disabled={busy || !forms.length || saveMode === true} className={secondary}
             onClick={() => void saveAll(false)}>Сохранить все черновики</button>
           <button type="button" disabled={busy || !forms.length || saveMode === false} className={primary}
-            onClick={() => void saveAll(true)}>{busy && saveMode ? 'Отправляем…' : 'Отправить все заявки'}</button>
+            onClick={() => void saveAll(true)}>{busy && saveMode ? 'Отправляем…' : manager && (isExpenseKind(kind) || kind === 'trip') ? 'Сохранить и утвердить все' : 'Отправить все заявки'}</button>
         </div>
       </footer>
     </div>
@@ -533,7 +566,7 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
          await saveClaim(claim, eventId, employeeLines, submit, manager ? id : undefined, note, requestId);
        } catch (caught) {
          const saved = claim ? null : await findClaimById(requestId).catch(() => null);
-         if (!saved || saved.personnel_id !== id || saved.state !== (submit ? 'submitted' : 'draft')) {
+         if (!saved || saved.personnel_id !== id || saved.state !== (submit ? manager && employeeLines.every(line => isExpenseKind(line.kind) || line.kind === 'trip') ? 'approved' : 'submitted' : 'draft')) {
            throw Error(isBatch && employee ? `${employee.full_name}: ${getErrorMessage(caught)}` : getErrorMessage(caught));
          }
        }
@@ -703,7 +736,7 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
         {(!manager || !claim || claim.state === 'draft') && <button type="button" disabled={busy || (manager && !person) || batchSubmit.current === true}
           className={secondary} onClick={() => save(false)}>Сохранить черновик</button>}
         <button type="button" disabled={busy || (manager && !person) || batchSubmit.current === false}
-          className={primary} onClick={() => save(true)}>{manager && claim ? 'Сохранить исправления' : lines.some(line => line.kind === 'warehouse') ? 'Сохранить работу' : 'Отправить на проверку'}</button>
+          className={primary} onClick={() => save(true)}>{manager && (!claim || claim.state === 'draft') && lines.every(line => isExpenseKind(line.kind) || line.kind === 'trip') ? 'Сохранить и утвердить' : manager && claim ? 'Сохранить исправления' : lines.some(line => line.kind === 'warehouse') ? 'Сохранить работу' : 'Отправить на проверку'}</button>
       </>}
       {!manager && ownClaim && claim && ['submitted', 'rejected'].includes(claim.state) && !expired &&
         <button type="button" className={secondary} disabled={busy} onClick={() => void perform(() => reviewClaim(claim, 'withdraw'))}>Вернуть в черновик</button>}

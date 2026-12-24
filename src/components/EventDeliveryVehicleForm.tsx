@@ -12,12 +12,12 @@ const submit = 'min-h-11 w-full rounded-lg bg-accent-500 px-4 py-3 text-sm font-
 
 type DeliveryFormProps = {
   workName: string; defaultCategory: EventGarageVehicle['category']; allowPassenger: boolean;
-  previous?: ProjectTransport; people: PeopleDirectoryEntry[];
+  initialDriver?: TransportPayee; previous?: ProjectTransport; people: PeopleDirectoryEntry[];
   onSave: (row: ProjectTransport) => void; onClose: () => void;
 };
 type DriverDraft = { key: string; person?: TransportPayee; kilometers?: string };
 
-export function EventDeliveryVehicleForm({ workName, defaultCategory, allowPassenger, previous, people, onSave, onClose }: DeliveryFormProps) {
+export function EventDeliveryVehicleForm({ workName, defaultCategory, allowPassenger, initialDriver, previous, people, onSave, onClose }: DeliveryFormProps) {
   const [vehicles, setVehicles] = useState<EventGarageVehicle[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -37,7 +37,7 @@ export function EventDeliveryVehicleForm({ workName, defaultCategory, allowPasse
     const selected = vehicles.find(row => row.id === vehicleId);
     const existingVehicle = previous?.vehicle_id === vehicleId ? previous : undefined;
     const owner = selected?.owner_id && selected.owner_name ? { id: selected.owner_id, name: selected.owner_name } : undefined;
-    return <TripDetails key={vehicleId} workName={workName} people={people} previous={previous}
+    return <TripDetails key={vehicleId} initialDriver={initialDriver} workName={workName} people={people} previous={previous}
       vehicleId={vehicleId} vehicleName={selected ? [selected.name, selected.plate_number].filter(Boolean).join(' · ') : existingVehicle?.vehicle ?? ''}
       category={existingVehicle?.category ?? selected?.category ?? category}
       group={existingVehicle?.employment_type ?? selected?.employment_type ?? group}
@@ -58,8 +58,8 @@ export function EventDeliveryVehicleForm({ workName, defaultCategory, allowPasse
   </PeoplePicker>;
 }
 
-function TripDetails({ workName, people, previous, vehicleId, vehicleName, category, group, garageOwner, onBack, onClose, onSave }: {
-  workName: string; people: PeopleDirectoryEntry[]; previous?: ProjectTransport;
+function TripDetails({ initialDriver, workName, people, previous, vehicleId, vehicleName, category, group, garageOwner, onBack, onClose, onSave }: {
+  initialDriver?: TransportPayee; workName: string; people: PeopleDirectoryEntry[]; previous?: ProjectTransport;
   vehicleId: string; vehicleName: string; category: EventGarageVehicle['category']; group: EventGarageVehicle['employment_type'];
   garageOwner?: TransportPayee; onBack: () => void; onClose: () => void; onSave: (row: ProjectTransport) => void;
 }) {
@@ -67,7 +67,7 @@ function TripDetails({ workName, people, previous, vehicleId, vehicleName, categ
   const [kilometers, setKilometers] = useState(previous?.journey?.kilometers?.toString() ?? '');
   const [ownFuel, setOwnFuel] = useState(previous?.journey?.own_fuel ?? false);
   const [owner, setOwner] = useState(previous?.vehicle_id === vehicleId ? previous.journey?.owner : undefined);
-  const [drivers, setDrivers] = useState<DriverDraft[]>(() => journeyDrivers(previous?.journey).map((driver, index) => ({
+  const [drivers, setDrivers] = useState<DriverDraft[]>(() => initialDriver && !previous ? [{ key: 'initial', person: initialDriver }] : journeyDrivers(previous?.journey).map((driver, index) => ({
     key: String(index), person: { id: driver.id, name: driver.name }, kilometers: String(driver.kilometers),
   })));
   const [error, setError] = useState('');
@@ -80,13 +80,20 @@ function TripDetails({ workName, people, previous, vehicleId, vehicleName, categ
     setDrivers(current => current.map(driver => driver.key === key ? { ...driver, ...patch } : driver));
     setError('');
   };
-  const resolvedOwner = garageOwner ?? owner;
+  const savedJourney = previous?.vehicle_id === vehicleId ? previous.journey : undefined;
+  const driverOverride = (draft: DriverDraft) => journeyDrivers(savedJourney)
+    .find(driver => driver.id === draft.person?.id && driver.kilometers === Number(driverKm(draft)))?.payout;
+  const resolvedOwner = savedJourney?.owner_payout === 0 && !savedJourney.owner ? owner : garageOwner ?? owner;
+  const keepOverride = savedJourney && resolvedOwner?.id === savedJourney.owner?.id &&
+    (category === 'cargo' ? Number(price) === previous?.trip_price :
+      Number(kilometers) === savedJourney.kilometers && ownFuel === !!savedJourney.own_fuel);
   const trip = {
     id: previous?.id ?? '', vehicle_id: vehicleId, vehicle: vehicleName, category, employment_type: group,
     notes: previous?.notes ?? '', driver: '',
     ...(category === 'cargo' ? { trip_price: moneyRound(Number(price)) } : {}),
     journey: {
       work_name: workName,
+      ...(keepOverride && savedJourney.owner_payout !== undefined ? { owner_payout: savedJourney.owner_payout } : {}),
       ...(resolvedOwner ? { owner: resolvedOwner } : {}),
       ...(category === 'passenger' ? { kilometers: Number(kilometers), own_fuel: ownFuel } : {}),
     },
@@ -114,7 +121,8 @@ function TripDetails({ workName, people, previous, vehicleId, vehicleName, categ
         if (savedDrivers.some(driver => driver.id === row.person?.id)) {
           setError('Выберите разных водителей для одной поездки.'); return;
         }
-        savedDrivers.push({ ...row.person, kilometers: km });
+        const payout = driverOverride(row);
+        savedDrivers.push({ ...row.person, kilometers: km, ...(payout !== undefined ? { payout } : {}) });
       }
       onSave({ ...trip, id: trip.id || newProjectId(), driver: savedDrivers.map(driver => driver.name).join(', '),
         journey: { ...trip.journey, drivers: savedDrivers } });
@@ -143,7 +151,7 @@ function TripDetails({ workName, people, previous, vehicleId, vehicleName, categ
         </label>
       </>}
       <div className="flex flex-wrap justify-between gap-1 text-sm">
-        <span>{resolvedOwner ? 'Выплата владельцу' : 'Затраты на автомобиль'} · {category === 'cargo'
+        <span>{resolvedOwner ? 'Выплата владельцу' : 'Затраты на автомобиль'} · {trip.journey.owner_payout !== undefined ? 'по отчёту' : category === 'cargo'
           ? (group === 'staff' ? '60%' : '100%') : `${money(passengerMileageRate(ownFuel))} BYN/км`}</span>
         <output className="font-semibold tabular-nums">{money(vehiclePayout(trip))} BYN</output>
       </div>
@@ -159,8 +167,8 @@ function TripDetails({ workName, people, previous, vehicleId, vehicleName, categ
             <input type="number" min="0" step="any" inputMode="decimal" value={driverKm(driver)}
               onChange={event => updateDriver(driver.key, { kilometers: event.target.value })} className={input} />
           </label>
-          <div className="flex flex-wrap justify-between gap-2 text-sm"><span>{money(driverMileageRate)} BYN/км</span>
-            <output className="font-semibold tabular-nums">{money(driverMileagePayout(Number(driverKm(driver))))} BYN</output>
+          <div className="flex flex-wrap justify-between gap-2 text-sm"><span>{driverOverride(driver) !== undefined ? 'По отчёту' : money(driverMileageRate) + ' BYN/км'}</span>
+            <output className="font-semibold tabular-nums">{money(driverMileagePayout(Number(driverKm(driver)), driverOverride(driver)))} BYN</output>
           </div>
           <button type="button" className="min-h-11 text-sm text-red-300" onClick={() => {
             setDrivers(current => current.filter(row => row.key !== driver.key)); setError('');
