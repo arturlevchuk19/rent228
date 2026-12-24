@@ -1,7 +1,8 @@
 import type { ProjectPerson, ProjectTransport, TransportDriver } from './eventProject';
-import { minskInput } from './employeeClaimMath';
+import { minskInput, sumClaimAmounts } from './employeeClaimMath';
 import type { EmployeeClaim } from './employeeClaims';
-import { buildPersonnelReport } from './personnelPaymentsReport';
+import { accountingWorkLabel } from './installationWork';
+import { buildPersonnelReport, paymentCategory, type PayoutRow } from './personnelPaymentsReport';
 
 export type Assignment = { event_id: string; event_date: string; event_name: string; work_name: string; target_id: string } & (
   { kind: 'person'; item: ProjectPerson; part: ProjectPerson } |
@@ -40,4 +41,34 @@ export function personalVenueReport(venues: {
   const report = buildPersonnelReport({ events, claims: [...claims, ...otherClaims], driver_rate: driverRate });
   const rows = report.rows.filter(row => row.eventId || !month || row.date.startsWith(month + '-'));
   return { ...report, rows };
+}
+
+function accrualGroup(row: PayoutRow) {
+  const category = paymentCategory(row);
+  if (category === 'водитель') return 'Итого доставка';
+  if (category === 'Расходы') return 'Итого расходы';
+  if (category === 'Склад') return 'Склад';
+  // Imported labels can include dates and multiple tasks, e.g. «Сборы+загрузка 18.11».
+  const tasks = accountingWorkLabel(row.work).toLowerCase().split(/[^а-яё]+/);
+  const technical = tasks.some(task =>
+    /^(?:де)?монтаж(?:ные)?$/.test(task) ||
+    /^(?:за|раз|по|вы)груз(?:ка|очные|очно)$/.test(task) ||
+    ['сборы', 'сбор', 'сборка', 'разбор', 'разборка'].includes(task));
+  return technical ? 'Итого работы' : 'Итого сопровождение';
+}
+
+export function personalAccrualTotals(rows: PayoutRow[]) {
+  const groups = new Map<string, PayoutRow[]>([
+    ['Итого работы', []], ['Итого сопровождение', []], ['Итого доставка', []], ['Итого расходы', []],
+  ]);
+  for (const row of rows) {
+    if (!row.amount) continue;
+    const label = accrualGroup(row);
+    const entries = groups.get(label) ?? [];
+    entries.push(row);
+    groups.set(label, entries);
+  }
+  return [...groups].map(([label, entries]) => ({
+    label, entries, amount: sumClaimAmounts(entries.map(row => row.amount)),
+  }));
 }

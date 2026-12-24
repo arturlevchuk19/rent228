@@ -490,3 +490,18 @@ assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);
   assert.deepEqual(trips.map(row => gridDescription(delivery[0], row)), ['Ford Transit', undefined, 'Бус', 'MAN', undefined, 'VW']);
   assert.equal(cols.find(c => c.name === 'Сопровождение').rows.length, 1);
 }
+
+{
+  const { personalAccrualTotals } = load(resolve('src/lib/personalAccruals.ts'));
+  const rows = [
+    ['Сборы+загрузка', 9], ['Разгрузка+дорога', 5], ['Сборы+загрузка+ дорога+ разгрузка 18.11', 60],
+    ['Монтаж 18.11', 93.75], ['Монтаж 19.11', 137.5], ['Сборы+загрузка', 22.5],
+    ['Сопровождение', 150], ['Старший', 500], ['Загрузка+разгрузка', 22.5],
+    ['Загрузка+разгрузка', 24.9], ['Сопровождение', 155],
+  ].map(([work, amount]) => ({ work, amount }));
+  assert.deepEqual(personalAccrualTotals(rows).map(g => g.amount), [375.15, 805, 0, 0]);
+  const extra = ['Демонтаж 21.11', 'Погрузка', 'Техник', 'Оператор', 'Светорежиссёр', 'Доставка персонала']
+    .map(work => ({ work, amount: 10 }));
+  assert.deepEqual(personalAccrualTotals([...extra, { work: 'Такси', expense: true, amount: 15 }])
+    .map(g => g.amount), [20, 30, 10, 15]);
+}

@@ -1,5 +1,4 @@
-import { personalVenueReport, type Assignment } from '../lib/personalAccruals';
-import { employeeSummaryParts } from '../lib/personnelPaymentsExport';
+import { personalAccrualTotals, personalVenueReport, type Assignment } from '../lib/personalAccruals';
 import { accountingWorkLabel } from '../lib/installationWork';
 import { useEffect, useState } from 'react';
 import { ChevronDown, Pencil } from 'lucide-react';
@@ -110,7 +109,7 @@ export function PersonalAccountingWork({ children, ready, driverRate, refresh, m
     `${venue ?? ''} ${name}`.toLocaleLowerCase('ru-RU').includes(query));
   const report = personalVenueReport(venues, driverRate, claims.filter(claim => user && claim.user_id === user.id && !claim.event_id), month);
   const amounts = new Map(report.events.map(entry => [entry.event.id, entry.cost]));
-  const parts = employeeSummaryParts(report.rows.filter(row => row.amount !== 0), 'period');
+  const parts = personalAccrualTotals(report.rows);
   return <section className="space-y-2">
     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {notice && <p role="status" className="text-sm text-gray-300">{notice}</p>}
@@ -167,7 +166,24 @@ export function PersonalAccountingWork({ children, ready, driverRate, refresh, m
     {ready && !loading && !error && report.rows.length > 0 && <section className="rounded-xl border border-gray-700 bg-gray-900 p-3 text-sm">
       <h3 className="font-semibold">Итого за месяц</h3>
       <ul className="mt-2 space-y-1 tabular-nums text-gray-300">
-        {parts.map(part => <li key={part}>{part}</li>)}
+        {parts.map(({ label, amount, entries }) => {
+          const total = <span className="flex flex-1 justify-between gap-2">
+            <span>{label}</span><span className="whitespace-nowrap">{money(amount)} BYN</span>
+          </span>;
+          return <li key={label}>{entries.length ? <details className="group">
+            <summary className="flex cursor-pointer list-none items-center gap-1 py-2">
+              <span aria-hidden="true" className="group-open:rotate-90">›</span>{total}
+            </summary>
+            <ul className="space-y-1 pl-3 text-xs text-gray-400">
+              {entries.map(row => <li key={row.id} className="flex justify-between gap-2">
+                <span>{(row.workDate || row.date)?.slice(5, 10).split('-').reverse().join('.')} {row.work}
+                  {row.hours ? ' · ' + workHoursLabel(row.hours) : row.days ? ' · ' + row.days + ' дн.' : row.kilometers ? ' · ' + row.kilometers + ' км' : ''}
+                </span>
+                <span className="whitespace-nowrap">{money(row.amount)} BYN</span>
+              </li>)}
+            </ul>
+          </details> : <div className="py-2 pl-3">{total}</div>}</li>;
+        })}
       </ul>
       <div className="mt-2 flex justify-between border-t border-gray-700 pt-2 font-semibold tabular-nums">
         <span>Всего</span><span>{money(sumClaimAmounts(report.rows.map(row => row.amount)))} BYN</span>
