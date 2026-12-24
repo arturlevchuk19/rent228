@@ -85,7 +85,7 @@ export function ReportEntryEditor({ row, events: initialEvents, claims: initialC
     }
   }
 
-  return <PeoplePicker title="Изменить начисление" onClose={close} closeLabel="Закрыть редактор">
+  return <PeoplePicker drawer title="Изменить начисление" onClose={close} closeLabel="Закрыть редактор">
     <form className="space-y-3 text-sm" onSubmit={e => {
       e.preventDefault();
       if (deleting || busy) return;

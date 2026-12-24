@@ -1,10 +1,12 @@
+import './paymentsReport.css';
+import { EmployeeFilter, GridControls } from '../components/ReportControls';
 import { LoadingSkeleton } from '../components/LoadingSkeleton';
 import { EventWorkTotals } from '../components/EventWorkTotals';
 import { watchAccountingChanges } from '../lib/accountingLive';
 import { ReportEntryEditor } from '../components/ReportEntryEditor';
 import { useLayoutEffect, useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Maximize, Pencil, X } from 'lucide-react';
+import { Download, Maximize, Pencil, X, ChevronDown, Banknote, CreditCard, Wallet, RefreshCw } from 'lucide-react';
 import { Calendar } from './Calendar';
 import { balances, ledgerLines, totalDue, type LedgerData } from '../lib/personnelLedger';
 import { PersonnelLedger } from '../components/PersonnelLedger';
@@ -16,7 +18,7 @@ import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
 import { eventWorkTotals, buildPersonnelReport, reportWeeks, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData } from '../lib/personnelPaymentsReport';
-import { deliveryDescription, deliveryPayment, workPayment, eventColumns, gridColumnTitle, gridDescription, otherExpense as isOtherExpense, paymentName, type GridColumn } from '../lib/paymentGrid';
+import { deliveryDescription, deliveryPayment, workPayment, reportColumns, gridColumnTitle, gridDescription, otherExpense as isOtherExpense, paymentName, type GridColumn } from '../lib/paymentGrid';
 import { attachGridZoom } from '../lib/paymentGridZoom';
 import { canAccess } from '../lib/roles';
 import { supabase } from '../lib/supabase';
@@ -27,6 +29,19 @@ const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const cell = 'border-r border-gray-800 px-3 py-2 text-left last:border-r-0';
 const numericCell = cell + ' text-right tabular-nums whitespace-nowrap';
 const control = 'min-h-11 rounded-lg border border-gray-700 bg-gray-900 px-3 text-sm text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500';
+
+const toggle = (current: Set<string>, id: string) => {
+  const next = new Set(current);
+  if (!next.delete(id)) next.add(id);
+  return next;
+};
+
+function reportPreference(key: string) {
+  try { return localStorage.getItem('report.' + key); } catch { return null; }
+}
+function remember(key: string, value: string) {
+  try { localStorage.setItem('report.' + key, value); } catch { /* Storage is optional. */ }
+}
 
 export default function PersonnelPaymentsReport() {
   const { user } = useAuth();
@@ -49,7 +64,16 @@ export default function PersonnelPaymentsReport() {
   const [fullScreen, setFullScreen] = useState(false);
   const [staff, setStaff] = useState<Set<string>>(new Set());
   const tableViewport = useRef<HTMLDivElement>(null);
+  const [light, setLight] = useState(() => reportPreference('theme') === 'light');
+  useEffect(() => { remember('theme', light ? 'light' : 'dark'); }, [light]);
+  const [compact, setCompact] = useState(() => reportPreference('density') === 'compact');
+  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const [expanded, setExpanded] = useState(new Set<string>());
+  const [overOnly, setOverOnly] = useState(false);
+  const [eventFilter, setEventFilter] = useState('');
   const scaleRef = useRef(1);
+  useEffect(() => { remember('density', compact ? 'compact' : 'details'); }, [compact]);
+  useEffect(() => { setEventFilter(''); setCollapsed(new Set()); setExpanded(new Set()); }, [month, week]);
   const fullScreenDialog = useRef<HTMLDialogElement>(null);
   const fullScreenTrigger = useRef<HTMLButtonElement>(null);
 
@@ -181,16 +205,27 @@ export default function PersonnelPaymentsReport() {
     return entries[0]?.vehicle && !entries[0].personKey ? label : paymentName(label);
   };
   const warehouseDates = [...new Set(rows.filter(row => row.warehouse && !row.eventId).map(row => row.workDate || row.date))].sort();
-  const groups = (report?.events ?? []).flatMap(result => {
+  const events = report?.events ?? [];
+  const selectedEvent = events.find(result => result.event.id === eventFilter)?.event.id;
+  const groups = events.flatMap(result => {
     const { event } = result;
-    const columns = eventColumns(rows.filter(row => row.eventId === event.id));
-    return columns.length ? [{event, totals: eventWorkTotals(result), columns}] : [];
+    const entries = rows.filter(row => row.eventId === event.id);
+    return entries.length ? [{ event, totals: eventWorkTotals(result), entries }] : [];
   });
   const hasStandalone = rows.some(row => !row.eventId && !row.warehouse && !isOtherExpense(row));
   const orderedPeople = [...byPerson].sort((a, b) => Number(staff.has(b[0])) - Number(staff.has(a[0])) ||
     personName(...a).localeCompare(personName(...b), 'ru'));
-  const detailColumns = warehouseDates.length + Number(hasStandalone) +
-    groups.reduce((count, group) => count + group.columns.length, 0);
+  const visibleGroups = groups.filter(group => !selectedEvent || group.event.id === selectedEvent);
+  const gridControls = <GridControls light={light} setLight={setLight} compact={compact} setCompact={setCompact} disabled={!visibleGroups.length}
+    collapsed={visibleGroups.every(group => collapsed.has(group.event.id))}
+    changeAll={collapse => setCollapsed(current => {
+      const next = new Set(current);
+      for (const { event } of visibleGroups) {
+        if (collapse) next.add(event.id);
+        else next.delete(event.id);
+      }
+      return next;
+    })} />;
   const totalColumns = ['Итого расходы', 'Итого доставка', 'Итого работы', 'Склад', 'Всего',
     'Оплачено нал.', 'Оплачено на карту', 'Остаток нал.', 'Остаток на карту', 'Остаток к выплате'];
   const totalColors = ['bg-[#f4cccc]', 'bg-[#d9eaf7]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]',
@@ -215,10 +250,14 @@ export default function PersonnelPaymentsReport() {
   const periodTotals = summary(rows);
   const personTotals = new Map(orderedPeople.map(([key, entries]) => [key, summary(entries, key)]));
   const visibleTotals = totalColumns.flatMap((label, index) =>
-    periodTotals[index] || [...personTotals.values()].some(values => values[index]) ? [{ label, index }] : []);
+    index === 9 || periodTotals[index] || [...personTotals.values()].some(values => values[index]) ? [{ label, index }] : []);
   const hasGrid = orderedPeople.length > 0;
   useLayoutEffect(() => {
-    if (fullScreen && hasGrid && tableViewport.current) return attachGridZoom(tableViewport.current, scaleRef);
+    if (!fullScreen || !hasGrid || !tableViewport.current) return;
+    const saved = Number(reportPreference('zoom'));
+    if (saved >= 0.2 && saved <= 1.8) scaleRef.current = saved;
+    const detach = attachGridZoom(tableViewport.current, scaleRef);
+    return () => { detach(); remember('zoom', String(scaleRef.current)); };
   }, [fullScreen, hasGrid]);
   const shortDate = (date: string) => date.slice(5, 10).split('-').reverse().join('.');
   const moneyCell = (value: number) => value ? money.format(value) : '—';
@@ -262,87 +301,172 @@ export default function PersonnelPaymentsReport() {
   const sheetNumber = sheetCell + ' whitespace-nowrap text-right tabular-nums';
   const frozen = sheetCell + ' sticky left-0 z-10 min-w-[6rem] max-w-[8rem] text-left sm:min-w-[8rem] sm:max-w-[11rem]';
   const columnColor = (kind: GridColumn['kind']) => kind === 'delivery' ? ' bg-[#d9eaf7] font-medium' : kind === 'expenses' ? ' bg-[#fff2cc]' : kind === 'works' ? ' bg-[#ffe599] font-medium' : '';
-  const renderColumn = (column: GridColumn, personKey?: string) => {
+  const renderColumn = (column: GridColumn, dense: boolean, personKey?: string) => {
     const entries = personKey === undefined ? column.rows : column.rows.filter(row => (row.personKey || row.name) === personKey);
     const detail = column.kind === 'work';
+    const showDetails = column.key === 'event' || column.kind === 'expenses' || column.kind === 'delivery';
     return <td key={column.key} className={sheetNumber + columnColor(column.kind)}>
-      {column.kind === 'expenses' || column.kind === 'delivery' ? renderDetailTotal(entries, column.name) : personKey !== undefined && detail ?
+      {!entries.length ? '—' : showDetails ? renderDetailTotal(entries, column.name) : personKey !== undefined && detail ?
         entries.map(entry => {
           const description = gridDescription(column, entry);
           return <div key={entry.id} title={column.key === 'доставка' ? description : entry.work}>
-            {description && <span className="block max-w-32 whitespace-normal text-[11px] text-gray-600">{description}</span>}
-            {renderWork(entry, column.key === 'доставка')}
+            {!dense && description && <span className="block max-w-32 whitespace-normal text-[11px] text-gray-600">{description}</span>}
+            {renderWork(entry, dense || column.key === 'доставка')}
           </div>;
         }) : moneyCell(sum(entries))}
     </td>;
   };
-  const paymentGrid = hasGrid ? <div className={fullScreen ? 'relative min-h-0 flex-1 overflow-hidden overscroll-none' : ''}>
-    <div ref={tableViewport} className={fullScreen ? 'absolute inset-0 origin-top-left overflow-auto overscroll-none [touch-action:pan-x_pan-y] [will-change:transform]' : 'overflow-x-auto'}
-      role="region" aria-label="Таблица выплат по сотрудникам и мероприятиям" tabIndex={0}>
-      <table ref={paymentsTable} className="w-max min-w-full border-separate border-spacing-0 bg-white text-[11px] leading-tight text-[#202124] [text-size-adjust:100%] sm:text-xs">
+  const renderGrid = (print = false) => {
+    const dense = compact && !print;
+    const shown = (print ? groups : visibleGroups).map(group => ({
+      ...group, columns: reportColumns(group.entries, !print && collapsed.has(group.event.id)),
+    }));
+    const dates = !print && selectedEvent ? [] : warehouseDates;
+    const standalone = hasStandalone && (print || !selectedEvent);
+    const detailColumns = dates.length + Number(standalone) + shown.reduce((count, group) => count + group.columns.length, 0);
+    return hasGrid ? <div className={fullScreen ? 'relative min-h-0 flex-1 overflow-hidden overscroll-none' : ''}>
+    <div tabIndex={print ? undefined : 0} ref={print ? undefined : tableViewport} className={fullScreen ? 'absolute inset-0 origin-top-left overflow-auto overscroll-none [touch-action:pan-x_pan-y] [will-change:transform]' : 'max-h-[65vh] overflow-auto'}
+      role="region" aria-label="Таблица выплат по сотрудникам и мероприятиям">
+      <table ref={print ? paymentsTable : undefined}
+        onMouseOver={print ? undefined : event => {
+          const table = event.currentTarget;
+          const cell = (event.target as Element).closest('td');
+          const column = cell?.closest('tbody') ? cell.cellIndex : -1;
+          if (table.dataset.column === String(column)) return;
+          table.dataset.column = String(column);
+          table.querySelectorAll('.cross').forEach(el => el.classList.remove('cross'));
+          if (column < 1) return;
+          table.querySelectorAll(`tbody td:nth-child(${column + 1}), tfoot tr:first-child td:nth-child(${column + 1})`).forEach(el => el.classList.add('cross'));
+          let offset = 0;
+          let subColumn = column;
+          for (const heading of table.tHead!.rows[0].cells) {
+            if (column < offset + heading.colSpan) {
+              heading.classList.add('cross');
+              if (heading.rowSpan === 1) table.tHead!.rows[1].cells[subColumn]?.classList.add('cross');
+              break;
+            }
+            if (heading.rowSpan === 2) subColumn -= heading.colSpan;
+            offset += heading.colSpan;
+          }
+        }}
+        onMouseLeave={event => {
+          delete event.currentTarget.dataset.column;
+          event.currentTarget.querySelectorAll('.cross').forEach(el => el.classList.remove('cross'));
+        }}
+        className={`${print ? '' : `pay-sheet ${light ? 'sheet-light' : 'sheet-dark'} ${dense ? 'dense' : ''}`} w-max min-w-full border-separate border-spacing-0 bg-white text-[11px] leading-tight text-[#202124] [text-size-adjust:100%] sm:text-xs`}>
         <thead>
           <tr>
             <th rowSpan={2} scope="col" className={frozen + ' bg-[#efefef]'}>Сотрудник</th>
-            {warehouseDates.length > 0 && <th colSpan={warehouseDates.length} scope="colgroup" className={sheetCell + ' bg-[#fff2cc] text-center'}>Склад</th>}
-            {groups.map(({ event, columns, totals }) => {
+            {dates.length > 0 && <th colSpan={dates.length} scope="colgroup" data-channel="warehouse" className={sheetCell + ' bg-[#fff2cc] text-center'}>Склад</th>}
+            {shown.map(({ event, columns, totals }) => {
               return <th key={event.id} colSpan={columns.length} scope="colgroup"
-                className={sheetCell + (reportPaymentChannel(event) === 'card' ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
-                {shortDate(event.event_date)}
-                {event.venue && <span className="block font-normal">{event.venue}</span>}
-                <EventWorkTotals {...totals} />
+                data-channel={reportPaymentChannel(event)} className={sheetCell + (reportPaymentChannel(event) === 'card' ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
+                {print ? <>{shortDate(event.event_date)} {event.venue || event.name}</> :
+                  <button type="button" title={event.name} className="flex min-h-9 w-full items-center justify-between gap-2 text-left"
+                    aria-expanded={!collapsed.has(event.id)} onClick={() => setCollapsed(current => toggle(current, event.id))}>
+                    <span className="max-w-44 whitespace-normal break-words">{shortDate(event.event_date)} · {event.venue || event.name}</span>
+                    <ChevronDown size={15} className={collapsed.has(event.id) ? '-rotate-90' : ''} />
+                  </button>}
+                {(print || (!dense && !collapsed.has(event.id))) && <EventWorkTotals {...totals} />}
               </th>;
             })}
-            {hasStandalone && <th rowSpan={2} scope="col" className={sheetCell + ' bg-[#f4cccc]'}>Без мероприятия</th>}
+            {standalone && <th rowSpan={2} scope="col" data-channel="other" className={sheetCell + ' bg-[#f4cccc]'}>Без мероприятия</th>}
             {visibleTotals.length > 0 && <th colSpan={visibleTotals.length} scope="colgroup" className={sheetCell + ' bg-[#efefef] text-center'}>{week === null ? 'Итого за месяц' : 'Итого за неделю'}</th>}
           </tr>
           <tr>
-            {warehouseDates.map(date => <th key={date} scope="col" className={sheetCell + ' bg-[#fff2cc]'}>{shortDate(date)}</th>)}
-            {groups.flatMap(({ event, columns }) => columns.map(col =>
+            {dates.map(date => <th key={date} scope="col" className={sheetCell + ' bg-[#fff2cc]'}>{shortDate(date)}</th>)}
+            {shown.flatMap(({ event, columns }) => columns.map(col =>
               <th key={event.id + col.key} scope="col" className={sheetCell + ' min-w-20 max-w-32 text-left ' + (columnColor(col.kind) || 'bg-[#f3f3f3]')}>
-                {gridColumnTitle(col)}
+                {col.key === 'event' ? col.name : gridColumnTitle(col)}
               </th>))}
-            {visibleTotals.map(({ label, index }) => <th key={label} scope="col" className={`${sheetCell} ${totalColors[index]} max-w-28`}>{label}</th>)}
+            {visibleTotals.map(({ label, index }) => <th key={label} scope="col" className={`${sheetCell} ${totalColors[index]} ${index === 9 ? 'due' : ''} max-w-28`}>{label}</th>)}
           </tr>
         </thead>
         <tbody>
           {orderedPeople.map(([key, entries]) => <tr key={key} className="even:bg-[#f8f9fa] hover:bg-[#fffaf0]">
             <th scope="row" className={frozen + ' bg-[#f4f4f5] font-semibold'}>{personName(key, entries)}</th>
-            {warehouseDates.map(date => {
+            {dates.map(date => {
               const shifts = entries.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date);
-              return <td key={date} className={sheetNumber}>{shifts.map(entry => renderWork(entry))}</td>;
+              return <td key={date} className={sheetNumber}>{shifts.length ? shifts.map(entry => renderWork(entry, dense)) : '—'}</td>;
             })}
-            {groups.map(({ columns }) => columns.map(col => renderColumn(col, key)))}
-            {hasStandalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row)).map(entry => renderWork(entry))}</td>}
-            {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} font-medium`}>{renderSummary(entries, index, personTotals.get(key)![index])}</td>)}
+            {shown.map(({ columns }) => columns.map(col => renderColumn(col, dense, key)))}
+            {standalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row)).map(entry => renderWork(entry, dense))}</td>}
+            {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} ${index === 9 ? 'due' : ''} font-medium`} data-negative={personTotals.get(key)![index] < 0}>{renderSummary(entries, index, personTotals.get(key)![index])}</td>)}
           </tr>)}
         </tbody>
         <tfoot className="bg-[#efefef] font-semibold"><tr>
           <th scope="row" className={frozen + ' bg-[#efefef]'}>Итого</th>
-          {warehouseDates.map(date => <td key={date} className={sheetNumber}>{moneyCell(warehouseSum(rows.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date)))}</td>)}
-          {groups.map(({ columns }) => columns.map(col => renderColumn(col)))}
-          {hasStandalone && <td className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row))))}</td>}
-          {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]}`}>{renderSummary(rows, index, periodTotals[index])}</td>)}
+          {dates.map(date => <td key={date} className={sheetNumber}>{moneyCell(warehouseSum(rows.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date)))}</td>)}
+          {shown.map(({ columns }) => columns.map(col => renderColumn(col, dense)))}
+          {standalone && <td className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row))))}</td>}
+          {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} ${index === 9 ? 'due' : ''}`} data-negative={periodTotals[index] < 0}>{renderSummary(rows, index, periodTotals[index])}</td>)}
         </tr>
         {visibleTotals.length > 0 && <tr>
           <th scope="row" className={frozen + ' bg-[#efefef]'}>Начислено</th>
           {detailColumns > 0 && <td colSpan={detailColumns} />}
           <td colSpan={visibleTotals.length} className={sheetCell + ' text-right'}>
-            <span className="inline-block bg-[#d9ead3] p-1">Итого наличными {money.format(periodAccrued.cash)}</span>{' '}
-            <span className="inline-block bg-[#cfe2f3] p-1">Итого безналичными {money.format(periodAccrued.card)}</span>
+            <span data-channel="cash" className="inline-block bg-[#d9ead3] p-1">Итого наличными {money.format(periodAccrued.cash)}</span>{' '}
+            <span data-channel="card" className="inline-block bg-[#cfe2f3] p-1">Итого безналичными {money.format(periodAccrued.card)}</span>
           </td>
         </tr>}</tfoot>
       </table>
     </div>
   </div> : <p className="px-3 py-4 text-sm text-gray-400">За выбранный период записей нет.</p>;
 
+  };
+  const paymentGrid = renderGrid();
+  const renderResults = (print = false) => {
+    const filtered = print ? events : events.filter(({ event, metrics }) =>
+      (!selectedEvent || selectedEvent === event.id) && (!overOnly ||
+        sumClaimAmounts(metrics.map(m => m.cost)) > sumClaimAmounts(metrics.map(m => m.budget))));
+    return filtered.length ? <div className="overflow-x-auto"><table ref={print ? eventsTable : undefined} className="w-full min-w-[42rem] text-xs sm:text-sm">
+            <thead className="bg-gray-800 text-xs text-gray-300"><tr>
+              {['Мероприятие', 'Работа', 'По смете', 'Затраты', 'Остаток'].map((label, index) =>
+                <th key={label} scope="col" className={index >= 2 ? numericCell : cell}>{label}</th>)}
+            </tr></thead>
+            {filtered.map(result => {
+              const { event, metrics } = result;
+              const totals = eventWorkTotals(result);
+              const workBudget = sumClaimAmounts(metrics.map(metric => metric.budget));
+              const workCost = sumClaimAmounts(metrics.map(metric => metric.cost));
+              const workBalance = sumClaimAmounts([workBudget, -workCost]);
+              return <tbody key={event.id} className="border-b border-gray-800 last:border-b-0">
+                <tr className="bg-gray-800/50 font-semibold">
+                  <th scope="row" className={cell}>
+                    {print ? event.event_date.split('-').reverse().join('.') :
+                      <button type="button" aria-expanded={expanded.has(event.id)} onClick={() => setExpanded(current => toggle(current, event.id))}
+                        className="inline-flex min-h-10 items-center gap-2 text-left hover:text-accent-300">
+                        <ChevronDown size={16} className={expanded.has(event.id) ? '' : '-rotate-90'} />
+                        {shortDate(event.event_date)} · {event.name}
+                      </button>}
+                    {event.venue && <span className="block font-normal">{event.venue}</span>}
+                    <EventWorkTotals {...totals} />
+                  </th>
+                  <td className={cell}>Всего с доставкой</td>
+                  <td className={numericCell}>{money.format(workBudget)}</td>
+                  <td className={numericCell}>{money.format(workCost)}</td>
+                  <td className={numericCell + (workBalance < 0 ? ' text-red-300' : ' text-emerald-300')}>{money.format(workBalance)}</td>
+                </tr>
+                {(print || expanded.has(event.id)) && metrics.map(metric => <tr key={metric.name}>
+                  <td className={cell}></td><td className={cell + ' capitalize'}>{metric.name}</td><td className={numericCell}>{money.format(metric.budget)}</td>
+                  <td className={numericCell}>{money.format(metric.cost)}</td><td className={numericCell}>{money.format(metric.budget - metric.cost)}</td>
+                </tr>)}
+              </tbody>;
+            })}
+          </table></div> : <p className="px-3 py-4 text-sm text-gray-400">Нет мероприятий по выбранным условиям.</p>;
+  };
+
   return <div className="space-y-4">
+    {exportOpen && <div aria-hidden="true" className="pointer-events-none fixed left-[-100000px] top-0 opacity-0">
+      {renderGrid(true)}{renderResults(true)}
+    </div>}
     <Calendar monthFilter selectedPeriod={{ year: Number(month.slice(0, 4)), month: Number(month.slice(5)) - 1 }}
       onPeriodChange={period => {
         if (exporting) return;
         setMonth(`${String(period.year).padStart(4, '0')}-${String(period.month + 1).padStart(2, '0')}`);
         setWeek(null);
       }}
-      toolbarActions={<label className="grid gap-1 text-xs text-gray-400">Неделя
+      toolbarActions={<label className="report-week flex items-center gap-2 text-xs text-gray-400 sm:ml-3">Неделя
         <select className={control} disabled={exporting} value={week ?? ''} onChange={event => {
           setWeek(event.target.value === '' ? null : Number(event.target.value));
 
@@ -351,20 +475,21 @@ export default function PersonnelPaymentsReport() {
           {weeks.map(({ start, end }, index) => <option key={start} value={index}>{start}–{end}</option>)}
         </select>
       </label>} />
-    <nav aria-label="Разделы отчёта по выплатам" className="flex flex-wrap gap-2">
+    <nav aria-label="Разделы отчёта по выплатам" className="flex gap-x-4 overflow-x-auto whitespace-nowrap border-b border-gray-800">
       {([['report', 'Начисления'], ['payouts', 'Выплаты'], ['moves', 'Переносы и корректировки'], ['balance', 'Остатки'], ['history', 'История операций']] as const).map(([key, label]) =>
-        <button key={key} type="button" aria-pressed={tab === key} className={`${control} ${tab === key ? '!border-accent-500 text-accent-300' : ''}`}
+        <button key={key} type="button" aria-pressed={tab === key} className={`min-h-11 border-b-2 px-1 text-sm font-medium ${tab === key ? 'border-accent-500 text-white' : 'border-transparent text-gray-400 hover:text-gray-100'}`}
           onClick={() => setTab(key)}>{label}</button>)}
     </nav>
     {closed && <p className="text-sm text-amber-300">Период закрыт. Корректировки доступны в открытом месяце.</p>}
     {tab === 'report' && <div className="flex flex-wrap items-end gap-3">
-      <label className="grid gap-1 text-xs font-medium text-gray-400">Сотрудник
-        <select value={person} disabled={refreshing} onChange={event => { setPerson(event.target.value); }} className={control}>
-          <option value="">Все сотрудники</option>
-          {[...people].sort((a, b) => a[1].localeCompare(b[1], 'ru')).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      </label>
-      <button type="button" className={control} disabled={refreshing} onClick={() => setReload(value => value + 1)}>Обновить</button>
+      <EmployeeFilter people={people} value={person} onChange={setPerson} disabled={refreshing} />
+      <select aria-label="Мероприятие" className={control + ' min-w-0 flex-1 basis-52'} value={selectedEvent || ''} onChange={e => setEventFilter(e.target.value)}>
+        <option value="">Все мероприятия</option>
+        {events.map(({ event }) => <option key={event.id} value={event.id}>{shortDate(event.event_date)} · {event.name} {event.venue}</option>)}
+      </select>
+      <button type="button" aria-label="Обновить" title="Обновить" className={control} disabled={refreshing} onClick={() => setReload(value => value + 1)}>
+        <RefreshCw size={17} className={refreshing ? 'motion-safe:animate-spin' : ''} />
+      </button>
       <button type="button" disabled={!report || refreshing} aria-haspopup="dialog"
         className={`${control} inline-flex items-center gap-2 disabled:opacity-50`}
         onClick={() => { setExportError(''); setExportOpen(true); }}>
@@ -374,7 +499,7 @@ export default function PersonnelPaymentsReport() {
     {selection && data && payoutData && canEdit && <ReportEntryEditor row={selection} events={data.events} claims={data.claims}
       onClose={() => selectEntry(undefined)}
       onSaved={() => { selectEntry(undefined); setReload(n => n + 1); }} />}
-    {details && <PeoplePicker fixedHeader title={details.title} closeLabel="Закрыть детализацию"
+    {details && <PeoplePicker drawer fixedHeader title={details.title} closeLabel="Закрыть детализацию"
       onClose={() => { setDetails(undefined); }}>
       <div className="space-y-3">
         <ul className="divide-y divide-gray-800">
@@ -399,6 +524,7 @@ export default function PersonnelPaymentsReport() {
     {exportOpen && <PeoplePicker title="Скачать отчёт" closeLabel="Закрыть выбор формата"
       onClose={() => { if (!exporting) setExportOpen(false); }}>
       <div className="grid gap-2">
+        <p className="text-sm text-gray-400">Все мероприятия за выбранный период, с учётом выбора сотрудника. Свёрнутые разделы будут раскрыты.</p>
         <button type="button" disabled={exporting} onClick={() => void download('pdf')} className={control}>PDF</button>
         <button type="button" disabled={exporting} onClick={() => void download('docx')} className={control}>Word (.docx)</button>
         {exporting && <p role="status" className="text-sm text-gray-400">Готовим отчёт…</p>}
@@ -418,17 +544,22 @@ export default function PersonnelPaymentsReport() {
       tab !== 'report' ? <PersonnelLedger key={tab+periodStart+periodEnd+reload} tab={tab} data={payoutData}
         accounts={tab === 'history' ? allAccounts : accounts} start={periodStart} end={periodEnd} canEdit={canEdit}
         refresh={() => setReload(value => value + 1)} /> : <>
-        <section aria-labelledby="payouts-summary" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
-          <h2 id="payouts-summary" className="border-b border-gray-800 px-3 py-2.5 text-base font-semibold">К выплате, BYN</h2>
-          <dl className="grid grid-cols-3 divide-x divide-gray-800">
-            {([['Наличными', amountDue.cash], ['На карту', amountDue.card], ['Всего', amountDue.total]] as const).map(([label, value]) =>
-              <div key={label} className="px-2.5 py-2 sm:px-3"><dt className="text-xs text-gray-400">{label}</dt>
-                <dd className="mt-1 text-sm font-semibold tabular-nums text-gray-100">{money.format(value)}</dd></div>)}
-          </dl>
-        </section>
+        <dl aria-label="К выплате за период" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {([{ label: 'К выплате', value: amountDue.total, Icon: Wallet },
+            { label: 'Наличными', value: amountDue.cash, Icon: Banknote },
+            { label: 'На карту', value: amountDue.card, Icon: CreditCard }]).map(({ label, value, Icon }, i) =>
+            <div key={label} className={`rounded-xl border p-4 ${i ? 'border-gray-800 bg-gray-900' : 'col-span-2 border-accent-800 bg-accent-900 sm:col-span-1'}`}>
+              <dt className="flex items-center gap-2 text-sm text-gray-300"><Icon size={17} className="text-accent-400" />{label}</dt>
+              <dd className={`mt-2 break-words text-lg font-semibold tabular-nums lg:text-2xl ${value < 0 ? 'text-red-300' : i ? '' : 'text-accent-300'}`}>
+                {money.format(value)} <span className="text-xs font-medium text-gray-400">BYN</span></dd>
+            </div>)}
+        </dl>
+        {selectedEvent && <p className="text-sm text-gray-300">Показано одно мероприятие. Суммы к выплате и итоговые столбцы относятся ко всему выбранному периоду.</p>}
+        {selectedEvent && !visibleGroups.length && <p className="text-sm text-gray-400">По этому мероприятию нет начислений для выбранного сотрудника.</p>}
         <section aria-labelledby="work-report-title" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 px-3 py-2">
             <h2 id="work-report-title" className="text-sm font-semibold sm:text-base">Работы и выплаты, BYN</h2>
+            {hasGrid && gridControls}
             {orderedPeople.length > 0 && <button ref={fullScreenTrigger} type="button" aria-haspopup="dialog"
               className={`${control} inline-flex items-center gap-2`} onClick={() => setFullScreen(true)}>
               <Maximize className="h-4 w-4" aria-hidden="true" />На весь экран
@@ -445,7 +576,8 @@ export default function PersonnelPaymentsReport() {
               }}
               className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none overflow-hidden bg-gray-900 p-0 text-gray-100">
               <div className="flex h-full flex-col pb-[env(safe-area-inset-bottom)]">
-                <header className="flex shrink-0 justify-end border-b border-gray-700 px-1 pt-[env(safe-area-inset-top)]">
+                <header className="flex shrink-0 items-center justify-between border-b border-gray-700 px-2 pt-[env(safe-area-inset-top)]">
+                  {gridControls}
                   <button type="button" aria-label="Закрыть полноэкранный отчёт"
                     className="grid h-11 w-11 place-items-center rounded-lg hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
                     onClick={() => setFullScreen(false)}>
@@ -458,37 +590,14 @@ export default function PersonnelPaymentsReport() {
 
         </section>
         <section aria-labelledby="event-report-title" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
-          <h2 id="event-report-title" className="border-b border-gray-800 px-3 py-2.5 font-semibold">Результат по мероприятиям, BYN</h2>
-          {report.events.length ? <div className="overflow-x-auto"><table ref={eventsTable} className="w-full min-w-[42rem] text-xs sm:text-sm">
-            <thead className="bg-gray-800 text-xs text-gray-300"><tr>
-              {['Мероприятие', 'Работа', 'По смете', 'Затраты', 'Остаток'].map((label, index) =>
-                <th key={label} scope="col" className={index >= 2 ? numericCell : cell}>{label}</th>)}
-            </tr></thead>
-            {report.events.map(result => {
-              const { event, metrics } = result;
-              const totals = eventWorkTotals(result);
-              const workBudget = sumClaimAmounts(metrics.map(metric => metric.budget));
-              const workCost = sumClaimAmounts(metrics.map(metric => metric.cost));
-              const workBalance = sumClaimAmounts([workBudget, -workCost]);
-              return <tbody key={event.id} className="border-b border-gray-800 last:border-b-0">
-                <tr className="bg-gray-800/50 font-semibold">
-                  <th scope="row" className={cell}>
-                    {event.event_date.split('-').reverse().join('.')}
-                    {event.venue && <span className="block font-normal">{event.venue}</span>}
-                    <EventWorkTotals {...totals} />
-                  </th>
-                  <td className={cell}>Всего с доставкой</td>
-                  <td className={numericCell}>{money.format(workBudget)}</td>
-                  <td className={numericCell}>{money.format(workCost)}</td>
-                  <td className={numericCell}>{money.format(workBalance)}</td>
-                </tr>
-                {metrics.map(metric => <tr key={metric.name}>
-                  <td className={cell}></td><td className={cell + ' capitalize'}>{metric.name}</td><td className={numericCell}>{money.format(metric.budget)}</td>
-                  <td className={numericCell}>{money.format(metric.cost)}</td><td className={numericCell}>{money.format(metric.budget - metric.cost)}</td>
-                </tr>)}
-              </tbody>;
-            })}
-          </table></div> : <p className="px-3 py-4 text-sm text-gray-400">За выбранный период мероприятий нет.</p>}
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 px-3 py-2">
+            <h2 id="event-report-title" className="font-semibold">Результат по мероприятиям, BYN</h2>
+            <label className="flex min-h-10 items-center gap-2 text-sm text-gray-300">
+              <input type="checkbox" checked={overOnly} onChange={e => setOverOnly(e.target.checked)} className="h-4 w-4 accent-accent-500" />
+              Только с перерасходом
+            </label>
+          </header>
+          {renderResults()}
         </section>
         <p className="text-xs leading-relaxed text-gray-400">Мероприятие относится к периоду по дате начала. Итог работ по факту и по смете указан без доставки, дороги, склада и расходов. Работы, дорога и вождение грузовой машины оплачиваются по способу расчёта мероприятия. Водитель и машина для доставки техперсонала оплачиваются безналично только при безналичном расчёте и наличии этой доставки в выбранной смете. Склад и прочие расходы оплачиваются наличными.</p>
       </>}

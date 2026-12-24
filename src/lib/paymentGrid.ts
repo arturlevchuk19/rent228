@@ -79,3 +79,10 @@ export function gridColumnTitle(column: GridColumn) {
   }
   return `${column.name} (${people.size})`;
 }
+
+// Expanded columns also contain subtotals. A collapsed event must use the source entries once.
+export function reportColumns(entries: PayoutRow[], collapsed: boolean): GridColumn[] {
+  return collapsed && entries.length
+    ? [{ key: 'event', name: 'За мероприятие', kind: 'works', rows: entries }]
+    : eventColumns(entries);
+}

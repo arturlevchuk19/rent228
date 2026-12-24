@@ -567,3 +567,13 @@ assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);
   assert.ok(titles.includes('Итого работы'));
   assert.equal(gridColumnTitle(eventColumns(crew.slice(0, 1))[0]), 'Монтаж (1)');
 }
+
+{
+  const { reportColumns } = load(resolve('src/lib/paymentGrid.ts'));
+  const source = [{ work: 'Монтаж', amount: 125 }, { work: 'Такси', expense: true, amount: 15 }];
+  assert.deepEqual(reportColumns(source, false), eventColumns(source));
+  const compact = reportColumns(source, true);
+  assert.equal(compact.length, 1);
+  assert.equal(compact[0].rows.reduce((n, r) => n + r.amount, 0), 140);
+  assert.deepEqual(reportColumns([], true), []);
+}
