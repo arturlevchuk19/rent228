@@ -92,9 +92,10 @@ export function PersonalAccountingWork({ children, ready, driverRate, refresh, m
     return group;
   };
   const contracts = new Map(Object.entries(accruals.layouts).map(([id, layout]) =>
-    [id, subcontractMatcher(layout.budgetWorks ?? [])]));
+    [id, subcontractMatcher(layout.budgetWorks ?? [], accruals.assignments.flatMap(row =>
+      row.event_id === id && row.kind === 'person' ? [row.item] : []))]));
   for (const row of accruals.assignments) {
-    if (row.kind === 'person' && contracts.get(row.event_id)?.(row.item.work_name || row.work_name, row.item.work_id)) continue;
+    if (row.kind === 'person' && row.item.contract_amount !== undefined) continue;
     groupFor(row.event_id).works.push(row);
   }
   for (const claim of claims) {

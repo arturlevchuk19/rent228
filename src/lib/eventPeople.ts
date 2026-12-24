@@ -38,7 +38,7 @@ export function hasWorkAssignment(rows: ProjectPerson[], personId: string, work:
     (!supportsWorkDates(work.name) || sameWorkDay(row, period, eventDate)));
 }
 
-export function addWorkPeople(current: ProjectPerson[], selected: PeopleDirectoryEntry[], work: PeopleWork, id: () => string, calculation: WorkQuantity & { rate?: string } = { hours: '' }, eventDate = ''): ProjectPerson[] {
+export function addWorkPeople(current: ProjectPerson[], selected: PeopleDirectoryEntry[], work: PeopleWork, id: () => string, calculation: WorkQuantity & { rate?: string; contract_amount?: string } = { hours: '' }, eventDate = ''): ProjectPerson[] {
   return [...current, ...selected.filter(person => isAssignablePersonnel(person) && !hasWorkAssignment(current, person.id, work, calculation, eventDate)).map(person => ({
     id: id(), personnel_id: person.id, name: person.full_name,
     group: person.employment_type === 'freelance' ? 'freelance' as const : 'team' as const,
@@ -101,7 +101,11 @@ export function personWorkQuantity(person: WorkQuantity): number {
   const days = Number(person.days.replace(',', '.'));
   return Number.isFinite(days) && days >= 0 ? days : 0;
 }
-export function personWorkAmount(person: WorkQuantity & Pick<ProjectPerson, 'rate' | 'trip'>): number {
+export function personWorkAmount(person: WorkQuantity & Pick<ProjectPerson, 'rate' | 'trip' | 'contract_amount'>): number {
+  if (person.contract_amount !== undefined) {
+    const fixed = Number(person.contract_amount.replace(',', '.'));
+    return Number.isFinite(fixed) && fixed >= 0 ? moneyRound(fixed) : 0;
+  }
   // The report derives the kilometre rate from the requested total. Round only the final payout.
   const rate = Number((person.rate || '').replace(',', '.'));
   const units = person.trip ? Number(person.trip.kilometers.replace(',', '.')) : personWorkQuantity(person);
@@ -276,7 +280,9 @@ export function copyPeopleToWork(current: ProjectPerson[], source: ProjectPerson
       (!supportsWorkDates(target.name) || !supportsWorkDates(person.work_name || '') || sameWorkDay(row, person, eventDate)) &&
       (person.personnel_id ? row.personnel_id === person.personnel_id : !row.personnel_id && normalized(row.name) === normalized(person.name)));
     if (exists) continue;
-    result.push({ ...person, id: id(), work_id: target.id, work_name: target.name });
+    const copy = { ...person, id: id(), work_id: target.id, work_name: target.name };
+    delete copy.contract_amount;
+    result.push(copy);
   }
   return result;
 }

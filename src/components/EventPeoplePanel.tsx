@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { Plus, Trash2, ArrowLeft, Copy, ChevronDown, GripVertical, Truck } from 'lucide-react';
 import { isAssignablePersonnel, type Personnel } from '../lib/personnel';
 import type { EventBudget } from '../lib/eventBudgets';
-import { journeyDrivers, newProjectId, type PeopleWorkOrder, type ProjectPerson, type ProjectTransport, type ProjectTrip } from '../lib/eventProject';
+import { validContractAmount, journeyDrivers, newProjectId, type PeopleWorkOrder, type ProjectPerson, type ProjectTransport, type ProjectTrip } from '../lib/eventProject';
 import { addWorkPeople, supportsWorkDates, sameWorkDay, hasWorkAssignment, deliveryCategory, deliveryWorksAfterTransport, driverMileagePayout, isRoadWork, transportCost, vehiclePayout, peopleWorkRate, personWorkAmount, personWorkHours, personWorkPeriod, personWorkQuantity, peopleWorkBalance, rateForWorkAmount, copyPeopleToWork, withLoadingWorks, accountingWorkOptions, accountingWorkGroupId, accountingWorkOrder, installationCategoryId, moveWorkId, type BudgetPeopleWork, type PeopleWork, type PeopleDirectoryEntry } from '../lib/eventPeople';
 import { accountingWorkLabel, installationWorkName, isCombinedInstallationWork, isInstallationGroupWork, workNameKey } from '../lib/installationWork';
 import { dayNumber } from '../lib/calendar';
@@ -16,6 +16,24 @@ import { PeoplePicker } from './PeoplePicker';
 import { useBudgetTouchDrag, type BudgetDragSource } from '../lib/useBudgetTouchDrag';
 
 const input = 'min-h-11 w-full min-w-0 rounded-lg border border-gray-700 bg-gray-950/50 px-3 py-2 text-sm text-gray-200 outline-none focus:border-accent-500';
+function ContractFields({ amount, onChange, multiple = false }: {
+  amount?: string; onChange: (value?: string) => void; multiple?: boolean;
+}) {
+  return <div className="space-y-2">
+    <label className="flex min-h-11 items-center gap-2 text-sm text-gray-200">
+      <input type="checkbox" className="h-4 w-4 accent-accent-500" checked={amount !== undefined}
+        onChange={event => onChange(event.target.checked ? '' : undefined)} />
+      Субподряд (оплачено по договору)
+    </label>
+    {amount !== undefined && <label className="block space-y-1 text-xs text-gray-400">
+      <span>{multiple ? 'Сумма на каждого человека, BYN' : 'Сумма по договору, BYN'}</span>
+      <input inputMode="decimal" required placeholder="0,00" className={input} value={amount}
+        onChange={event => onChange(event.target.value)} />
+      <span className="block">{amount && !validContractAmount(amount) ? 'Введите положительную сумму с точностью до копеек.' : 'Учитывается в работах, исключается из выплат.'}</span>
+    </label>}
+  </div>;
+}
+
 const emptyPeriod = { starts_at: '', ends_at: '' };
 const insetInput = `${input} block min-h-14 pt-6 pb-1.5`;
 const insetLabel = 'pointer-events-none absolute inset-x-3 top-1.5 truncate text-xs text-gray-400';
@@ -108,6 +126,7 @@ export function EventPeoplePanel({ workSummary, people, personnel, assigned, wor
   const [road, setRoad] = useState(emptyRoad);
   const [manualDriver, setManualDriver] = useState(false);
   const [tripEditor, setTripEditor] = useState<ProjectPerson | null>(null);
+  const [contractAmount, setContractAmount] = useState<string>();
   const [period, setPeriod] = useState(emptyPeriod);
   const [activeDate, setActiveDate] = useState<string | null>(null);
   const workList = useRef<HTMLDivElement>(null);
@@ -261,15 +280,15 @@ export function EventPeoplePanel({ workSummary, people, personnel, assigned, wor
   const enteringRoad = isRoadWork(work?.name || '');
   const unavailable = (personId: string) => Boolean(work && !supportsWorkDates(work.name) &&
     hasWorkAssignment(people, personId, work, {}, eventDate));
-  const conflicts = work && editingPeriod && validPeriod && supportsWorkDates(work.name)
-    ? personnel.filter(person => selected.has(person.id) && hasWorkAssignment(people, person.id, work, period, eventDate))
+  const conflicts = work && editingPeriod && (contractAmount !== undefined || validPeriod) && supportsWorkDates(work.name)
+    ? personnel.filter(person => selected.has(person.id) && hasWorkAssignment(people, person.id, work, contractAmount !== undefined ? {} : period, eventDate))
     : [];
-  const validCalculation = enteringRoad
+  const validCalculation = contractAmount !== undefined ? validContractAmount(contractAmount) && !conflicts.length : enteringRoad
     ? personWorkQuantity(road) > 0 && (!showPrices || (road.rate.trim() !== '' && Number.isFinite(Number(road.rate)) && Number(road.rate) >= 0))
     : validPeriod && conflicts.length === 0;
   const automatic = assigned.filter(person => !people.some(row => row.personnel_id === person.id));
   const patch = (id: string, updates: Partial<ProjectPerson>) => onChange(people.map(person => person.id === id ? { ...person, ...updates } : person));
-  const open = useCallback((selectedWork: PeopleWork | null = null) => { setWork(selectedWork); setTab('staff'); setSelected(new Set()); setSearch(''); setNewWorkId(''); setPeriod(emptyPeriod); setRoad(emptyRoad); setActiveDate(null); setEditingPeriod(false); setManualDriver(false); setTemplateName(''); setTemplateError(''); setAdding(true); }, []);
+  const open = useCallback((selectedWork: PeopleWork | null = null) => { setWork(selectedWork); setContractAmount(undefined); setTab('staff'); setSelected(new Set()); setSearch(''); setNewWorkId(''); setPeriod(emptyPeriod); setRoad(emptyRoad); setActiveDate(null); setEditingPeriod(false); setManualDriver(false); setTemplateName(''); setTemplateError(''); setAdding(true); }, []);
   const handledCategoryRequest = useRef<number>();
   useEffect(() => {
     if (!editable || addCategoryRequest === undefined || handledCategoryRequest.current === addCategoryRequest) return;
@@ -278,7 +297,7 @@ export function EventPeoplePanel({ workSummary, people, personnel, assigned, wor
   }, [addCategoryRequest, editable, open]);
   const addSelected = () => {
     if (!work || !selected.size || !editable || !validCalculation) return;
-    onChange(addWorkPeople(people, personnel.filter(person => selected.has(person.id)), work, newProjectId, enteringRoad ? road : period, eventDate));
+    onChange(addWorkPeople(people, personnel.filter(person => selected.has(person.id)), work, newProjectId, contractAmount !== undefined ? { contract_amount: contractAmount } : enteringRoad ? road : period, eventDate));
     setExpanded(current => new Set(current).add(work.id)); setAdding(false);
   };
   const addTrip = (trip: ProjectTrip, rate: string, name: string) => {
@@ -411,7 +430,11 @@ export function EventPeoplePanel({ workSummary, people, personnel, assigned, wor
           {editable && <button type="button" aria-label={`Удалить ${person.name} из работы ${accountingWorkLabel(group.name)}`} onClick={() => onChange(people.filter(row => row.id !== person.id))} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg p-2 text-red-400 hover:bg-red-900/20"><Trash2 className="h-4 w-4" /></button>}
           </div>
           {claimLink(person.id)}
-          {person.trip ? <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-300">
+          {!person.trip && !roadWork && showPrices && editable && <ContractFields amount={person.contract_amount}
+            onChange={contract_amount => patch(person.id, { contract_amount })} />}
+          {person.contract_amount !== undefined ? (!editable || !showPrices) && <p className="text-sm text-gray-300">
+            Субподряд (оплачено по договору){showPrices && ' · ' + money(personWorkAmount(person)) + ' BYN'}
+          </p> : person.trip ? <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-300">
             <span>{person.trip.kilometers} км{person.trip.own_car && ' · Своя машина'}{person.trip.own_fuel && ' · Своё топливо'}{showPrices && ` · ${money(personWorkAmount(person))} BYN`}</span>
             {editable && <button type="button" onClick={() => setTripEditor(person)} className="min-h-11 rounded-lg px-2 text-accent-400 hover:bg-gray-800">Изменить поездку</button>}
           </div> : roadWork ? <RoadWorkFields value={person} eventDate={eventDate} onChange={change => patch(person.id, change)} editable={editable} showPrices={showPrices} /> : <>
@@ -490,24 +513,25 @@ export function EventPeoplePanel({ workSummary, people, personnel, assigned, wor
       <EventDriverTrip initial={tripEditor.trip} initialRate={tripEditor.rate} showPrices={showPrices} saveLabel="Сохранить поездку"
         onSave={(trip, rate) => { patch(tripEditor.id, { trip, rate }); setTripEditor(null); }} />
     </PeoplePicker>}
-    {editable && adding && <PeoplePicker onClose={() => setAdding(false)} title={editingPeriod ? (enteringRoad ? 'Расчёт дороги' : deliveryCategory(work?.name || '') ? 'Расчёт поездки' : 'Время работы') : work ? accountingWorkLabel(work.name) : 'Выберите работу'}>
+    {editable && adding && <PeoplePicker onClose={() => setAdding(false)} title={editingPeriod ? (enteringRoad ? 'Расчёт дороги' : deliveryCategory(work?.name || '') ? 'Расчёт поездки' : contractAmount !== undefined ? 'Субподряд' : 'Время работы') : work ? accountingWorkLabel(work.name) : 'Выберите работу'}>
       {work && deliveryCategory(work.name) && (manualDriver || editingPeriod) ? <>
         {!manualDriver && <button type="button" onClick={() => setEditingPeriod(false)} className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К выбору сотрудников</button>}
         <EventDriverTrip manual={manualDriver} showPrices={showPrices} saveLabel={manualDriver ? 'Добавить водителя' : `Добавить выбранных (${selected.size})`} onSave={addTrip} />
       </> : work && editingPeriod ? <form className="space-y-3" onSubmit={event => { event.preventDefault(); event.stopPropagation(); addSelected(); }}>
         <button type="button" onClick={() => setEditingPeriod(false)} className="inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К выбору сотрудников</button>
         <p className="text-sm text-gray-300">{accountingWorkLabel(work.name)} · Выбрано сотрудников: {selected.size}</p>
-        {enteringRoad ? <RoadWorkFields value={road} eventDate={eventDate} onChange={change => setRoad(current => ({ ...current, ...change }))} showPrices={showPrices} /> : <>
+        {showPrices && !enteringRoad && <ContractFields amount={contractAmount} multiple={selected.size > 1} onChange={setContractAmount} />}
+        {contractAmount !== undefined ? null : enteringRoad ? <RoadWorkFields value={road} eventDate={eventDate} onChange={change => setRoad(current => ({ ...current, ...change }))} showPrices={showPrices} /> : <>
           {dateField('shared:start', 'С', 'С — общее начало работы', period.starts_at, starts_at => setPeriod(current => ({ ...current, starts_at })), true)}
           {dateField('shared:end', 'По', 'По — общее окончание работы', period.ends_at, ends_at => setPeriod(current => ({ ...current, ends_at })), true)}
           {period.starts_at && period.ends_at && !validPeriod && <p role="alert" className="text-sm text-red-300">Окончание должно быть позже начала. Для ночной смены укажите следующую дату.</p>}
         </>}
         {conflicts.length > 0 && <p role="alert" className="text-sm text-red-300">
-          На эту дату уже назначены: {conflicts.map(person => person.full_name).join(', ')}. Измените дату начала или выбор сотрудников.
+          На эту дату уже назначены: {conflicts.map(person => person.full_name).join(', ')}. {contractAmount !== undefined ? 'Откройте существующую строку, чтобы изменить способ оплаты.' : 'Измените дату начала или выбор сотрудников.'}
         </p>}
         <button type="submit" disabled={!validCalculation} className="w-full min-h-11 rounded-lg bg-accent-500 px-4 py-3 text-sm font-semibold text-gray-950 hover:bg-accent-400 disabled:opacity-40">Добавить выбранных ({selected.size})</button>
       </form> : work ? <>
-        <button type="button" onClick={() => { setWork(null); setSelected(new Set()); setSearch(''); }} className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К списку работ</button>
+        <button type="button" onClick={() => { setWork(null); setContractAmount(undefined); setSelected(new Set()); setSearch(''); }} className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-accent-400"><ArrowLeft className="h-4 w-4" />К списку работ</button>
         <div role="tablist" aria-label="Тип сотрудников" className="mb-3 flex gap-2">{(['staff', 'freelance'] as const).map(type => <button type="button" key={type} role="tab" aria-selected={tab === type} onClick={() => setTab(type)} className={`min-h-11 rounded-lg px-4 py-2 text-sm ${tab === type ? 'bg-accent-500 text-gray-950' : 'bg-gray-800 text-gray-400'}`}>{type === 'staff' ? 'Штат' : 'Фриланс'}</button>)}</div>
         <input aria-label="Поиск сотрудника" placeholder="Поиск по ФИО" {...searchInputProps} value={search} onChange={event => setSearch(event.target.value)} className={`${input} mb-3`} />
         <div className="max-h-[40dvh] overflow-y-auto">{personnel.filter(person => isAssignablePersonnel(person) && (person.employment_type || 'staff') === tab && person.full_name.toLowerCase().includes(search.toLowerCase())).map(person => { const exists = unavailable(person.id); return <label key={person.id} className="flex min-h-12 items-center gap-3 border-b border-gray-800 py-3 text-sm text-gray-200"><input type="checkbox" disabled={exists} checked={exists || selected.has(person.id)} onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(person.id); else next.delete(person.id); return next; })} className="h-4 w-4 accent-accent-500" /><span className="min-w-0 flex-1 break-words">{person.full_name}</span>{(exists || showPrices) && <span className="shrink-0 text-xs text-gray-500">{exists ? 'Добавлен' : deliveryCategory(work.name) || enteringRoad ? '' : `${peopleWorkRate(person, work.name)} BYN/час`}</span>}</label>; })}{!personnel.some(person => isAssignablePersonnel(person) && (person.employment_type || 'staff') === tab && person.full_name.toLowerCase().includes(search.toLowerCase())) && <p className="py-6 text-center text-sm text-gray-500">Сотрудники не найдены</p>}</div>

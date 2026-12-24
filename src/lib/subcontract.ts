@@ -1,17 +1,16 @@
+import type { ProjectPerson } from './eventProject';
 import { workNameKey } from './installationWork';
 
 type Work = { id: string; name: string; is_subcontract?: boolean };
 
-// Assignments can reference a catalog id shared by several estimate lines.
-// Keep staff pay when that reference also has an in-house line.
-export function subcontractMatcher(works: Work[]) {
-  const ids = new Map<string, boolean>();
-  const names = new Map<string, boolean>();
-  for (const work of works) {
-    const name = workNameKey(work.name);
-    if (work.id) ids.set(work.id, ids.get(work.id) !== false && !!work.is_subcontract);
-    if (name) names.set(name, names.get(name) !== false && !!work.is_subcontract);
-  }
-  return (name?: string, id?: string) =>
-    (id ? ids.get(id) : undefined) ?? names.get(workNameKey(name || '')) ?? false;
+// The catalog is only a fallback for work without an individual assignment.
+export function subcontractMatcher(works: Work[], people: ProjectPerson[]) {
+  return (name = '', personId?: string, workId?: string) => {
+    const key = workNameKey(name);
+    const matches = people.filter(row => (personId === undefined || row.personnel_id === personId) &&
+      ((workId && row.work_id === workId) || workNameKey(row.work_name || '') === key));
+    if (matches.length) return matches.every(row => row.contract_amount !== undefined);
+    const catalog = works.filter(work => workNameKey(work.name) === key);
+    return catalog.length > 0 && catalog.every(work => work.is_subcontract);
+  };
 }

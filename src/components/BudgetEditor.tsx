@@ -1005,7 +1005,6 @@ function ScopedBudgetEditor({ eventId, budgetName, onClose, budgetId }: BudgetEd
           budget_id: budgetId,
           equipment_id: item.equipment_id ?? null,
           work_item_id: item.work_item_id ?? null,
-          subcontract_override: item.subcontract_override ?? null,
           modification_id: item.modification_id ?? null,
           parent_budget_item_id: null,
           item_type: item.item_type,

@@ -581,20 +581,6 @@ export function CategoryBlock({
                           {itemName}
                         </button>
                       </> : itemName}
-                      {item.item_type === 'work' && !groupSelection && (
-                        <select aria-label={`Оплата работы: ${itemName}`}
-                          className={`mt-1 block min-h-8 max-w-full rounded border border-gray-700 bg-gray-900 px-1 text-xs ${(item.subcontract_override ?? item.work_item?.is_subcontract) ? 'text-amber-300' : 'text-gray-300'}`}
-                          value={item.subcontract_override == null ? 'inherit' : String(item.subcontract_override)}
-                          onClick={e => e.stopPropagation()}
-                          onChange={e => {
-                            const value = e.target.value;
-                            void onUpdateItem(item.id, { subcontract_override: value === 'inherit' ? null : value === 'true' });
-                          }}>
-                          <option value="inherit">По справочнику · {item.work_item?.is_subcontract ? 'субподряд' : 'сотрудник'}</option>
-                          <option value="true">Субподряд</option>
-                          <option value="false">Выплата сотруднику</option>
-                        </select>
-                      )}
                     </div>
 
                     <div data-mobile-label="Ед. изм." className="flex justify-center">
