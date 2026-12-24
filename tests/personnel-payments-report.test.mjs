@@ -452,3 +452,17 @@ const referenceRows = buildPersonnelReport({ events: [], claims: [{
 assert.equal(referenceRows[0].warehouseReference, 85);
 assert.equal(referenceRows[0].amount, 0);
 assert.equal(referenceRows[0].hours, 8.5);
+
+const { paymentName, eventColumns } = load(resolve('src/lib/paymentGrid.ts'));
+assert.equal(paymentName('Иванов Иван Иванович'), 'Иван Иванов');
+assert.equal(paymentName('Техник'), 'Техник');
+assert.deepEqual(eventColumns([]), []);
+assert.deepEqual(eventColumns([{ expense: true, work: 'Такси', amount: 10 }]).map(c => c.kind), ['other', 'expenses']);
+const gridRows = ['Монтаж', 'Монтаж', 'Демонтаж', 'Сборы', 'Загрузка', 'Разгрузка', 'Свет', 'Звук'].map((work, i) =>
+  ({ work, amount: i + 1, workDate: '2026-12-0' + (i + 1) }));
+const gridColumns = eventColumns(gridRows);
+assert.deepEqual(gridColumns.filter(c => c.name === 'Монтаж').map(c => c.date), ['2026-12-01', '2026-12-02']);
+assert.deepEqual(gridColumns.find(c => c.name === 'Сопровождение').rows.map(r => r.work), ['Свет', 'Звук']);
+assert.equal(gridColumns.filter(c => c.kind === 'work').length, 7);
+assert.equal(gridColumns.filter(c => c.kind === 'work').flatMap(c => c.rows).reduce((sum,r) => sum + r.amount, 0), 36);
+assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);

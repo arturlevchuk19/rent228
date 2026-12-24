@@ -1,6 +1,6 @@
 import { watchAccountingChanges } from '../lib/accountingLive';
 import { ReportEntryEditor } from '../components/ReportEntryEditor';
-import { Fragment, useCallback, useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Maximize, Pencil, X } from 'lucide-react';
 import { Calendar } from './Calendar';
@@ -13,12 +13,11 @@ import { useAuth } from '../contexts/authContext';
 import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
-import { buildPersonnelReport, reportWeeks, reportWorkKey, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData } from '../lib/personnelPaymentsReport';
-import { installationSubworks, installationWorkName, isInstallationGroupWork } from '../lib/installationWork';
+import { buildPersonnelReport, reportWeeks, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData } from '../lib/personnelPaymentsReport';
+import { eventColumns, otherExpense as isOtherExpense, paymentName, type GridColumn } from '../lib/paymentGrid';
+import { attachGridZoom } from '../lib/paymentGridZoom';
 import { canAccess } from '../lib/roles';
 import { supabase } from '../lib/supabase';
-
-type ReportColumn = { key: string; name: string; date?: string };
 
 const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const money = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -26,10 +25,6 @@ const profitLabel = (balance: number | null) => `Прибыль: ${balance === n
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const cell = 'border-r border-gray-800 px-3 py-2 text-left last:border-r-0';
 const numericCell = cell + ' text-right tabular-nums whitespace-nowrap';
-const minTableScale = 20;
-const maxTableScale = 180;
-const isVehicleExpense = (row: PayoutRow) => row.expense && row.work === 'Машина';
-const isOtherExpense = (row: PayoutRow) => row.expense && !isVehicleExpense(row);
 const control = 'min-h-11 rounded-lg border border-gray-700 bg-gray-900 px-3 text-sm text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500';
 
 export default function PersonnelPaymentsReport() {
@@ -51,61 +46,27 @@ export default function PersonnelPaymentsReport() {
   const [history, setHistory] = useState(false);
   const [expenseIds, setExpenseIds] = useState<string[]>();
   const [fullScreen, setFullScreen] = useState(false);
-  const [tableScale, setTableScale] = useState(100);
-  const [tableSize, setTableSize] = useState({ width: 0, height: 0 });
+  const [staff, setStaff] = useState<Set<string>>(new Set());
   const tableViewport = useRef<HTMLDivElement>(null);
-  const scaleRef = useRef(100);
+  const scaleRef = useRef(1);
   const fullScreenDialog = useRef<HTMLDialogElement>(null);
   const fullScreenTrigger = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!fullScreen) return;
     const dialog = fullScreenDialog.current;
     const trigger = fullScreenTrigger.current;
-    const viewport = tableViewport.current;
-    let pinch: { distance: number; scale: number } | undefined;
-    const distance = (touches: TouchList) =>
-      Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
-    const startPinch = (event: TouchEvent) => {
-      if (event.touches.length === 2) {
-        pinch = { distance: distance(event.touches), scale: scaleRef.current };
-      }
-    };
-    const movePinch = (event: TouchEvent) => {
-      if (event.touches.length !== 2 || !pinch?.distance) return;
-      if (event.cancelable) event.preventDefault();
-      setTableScale(Math.max(minTableScale, Math.min(maxTableScale, Math.round(pinch.scale * distance(event.touches) / pinch.distance))));
-    };
-    const endPinch = () => { pinch = undefined; };
+    const root = document.documentElement;
+    const previous = root.style.overscrollBehaviorX;
+    root.style.overscrollBehaviorX = 'none';
+    dialog?.setAttribute('closedby', 'none');
     dialog?.showModal();
-    const table = paymentsTable.current;
-    const measureTable = () => {
-      if (table) setTableSize({ width: table.offsetWidth, height: table.offsetHeight });
-    };
-    const observer = new ResizeObserver(measureTable);
-    if (table) observer.observe(table);
-    measureTable();
-    viewport?.addEventListener('touchstart', startPinch, { passive: true });
-    viewport?.addEventListener('touchmove', movePinch, { passive: false });
-    viewport?.addEventListener('touchend', endPinch);
-    viewport?.addEventListener('touchcancel', endPinch);
     return () => {
-      observer.disconnect();
-      viewport?.removeEventListener('touchstart', startPinch);
-      viewport?.removeEventListener('touchmove', movePinch);
-      viewport?.removeEventListener('touchend', endPinch);
-      viewport?.removeEventListener('touchcancel', endPinch);
+      root.style.overscrollBehaviorX = previous;
       dialog?.close();
       trigger?.focus();
     };
   }, [fullScreen]);
-  const syncFrozenColumn = (viewport: HTMLDivElement) => {
-    viewport.style.setProperty('--report-frozen-offset', `${Math.max(0, viewport.scrollLeft) / (scaleRef.current / 100)}px`);
-  };
-  useEffect(() => {
-    scaleRef.current = tableScale;
-    if (fullScreen && tableViewport.current) syncFrozenColumn(tableViewport.current);
-  }, [fullScreen, tableScale]);
 
   const paymentsTable = useRef<HTMLTableElement>(null);
   const eventsTable = useRef<HTMLTableElement>(null);
@@ -118,9 +79,13 @@ export default function PersonnelPaymentsReport() {
     const id = ++requestId.current;
     if (!background) setRefreshing(true);
     try {
-      const result = await supabase.rpc('personnel_ledger', { p_month: month + '-01' });
+      const [result, directory] = await Promise.all([
+        supabase.rpc('personnel_ledger', { p_month: month + '-01' }),
+        supabase.from('personnel').select('id').eq('employment_type', 'staff'),
+      ]);
       if (id !== requestId.current) return;
       if (result.error) throw result.error;
+      if (directory.data) setStaff(new Set(directory.data.map(row => row.id)));
       const ledger = result.data as LedgerData;
       setData(ledger.reports[month] ?? { claims: [], events: [] });
       setPayoutData(ledger);
@@ -210,41 +175,20 @@ export default function PersonnelPaymentsReport() {
   for (const entry of payoutData?.personnel ?? []) {
     if (periodPayouts.some(row => row.personnel_id === entry.id)) people.set(entry.id, entry.name);
   }
-  const personName = (key: string, entries: PayoutRow[]) => entries[0]?.name || people.get(key) || key;
+  const personName = (key: string, entries: PayoutRow[]) => {
+    const label = people.get(key) || entries[0]?.name || key;
+    return entries[0]?.vehicle && !entries[0].personKey ? label : paymentName(label);
+  };
   const warehouseDates = [...new Set(rows.filter(row => row.warehouse && !row.eventId).map(row => row.workDate || row.date))].sort();
-  const groups = (report?.events ?? []).map(({ event, metrics, balance }) => {
-    const work = new Map<string, string>();
-    const eventRows = rows.filter(row => row.eventId === event.id && !row.expense);
-    for (const metric of metrics) {
-      if (metric.name === installationWorkName) {
-        const parts = new Map(eventRows.filter(row => isInstallationGroupWork(row.work)).map(row => [reportWorkKey(row.work), row.work]));
-        if (parts.size) {
-          for (const part of installationSubworks) {
-            const key = reportWorkKey(part.name);
-            if (parts.delete(key)) work.set(key, part.name);
-          }
-          for (const [key, name] of parts) work.set(key, name);
-          continue;
-        }
-      }
-      work.set(reportWorkKey(metric.name), metric.name);
-    }
-    for (const row of eventRows) {
-      const key = reportWorkKey(row.work);
-      if (!work.has(key)) work.set(key, row.work);
-    }
-    const columns = [...work].flatMap<ReportColumn>(([key, name]) => {
-      const matches = eventRows.filter(row => reportWorkKey(row.work) === key);
-      const dates = [...new Set(matches.map(row => row.workDate ?? ''))].sort();
-      return dates.length > 1 ? dates.map(date => ({ key, name, date })) : [{ key, name, date: undefined }];
-    });
-    const hasVehicleExpense = rows.some(row => row.eventId === event.id && isVehicleExpense(row) && (row.amount !== 0 || (canEdit && !exportOpen)));
-    return { event, columns, balance, hasVehicleExpense };
+  const groups = (report?.events ?? []).flatMap(({ event, balance }) => {
+    const columns = eventColumns(rows.filter(row => row.eventId === event.id));
+    return columns.length ? [{event, balance, columns}] : [];
   });
   const hasStandalone = rows.some(row => !row.eventId && !row.warehouse && !isOtherExpense(row));
-  const orderedPeople = [...byPerson].sort((a, b) => personName(...a).localeCompare(personName(...b), 'ru'));
+  const orderedPeople = [...byPerson].sort((a, b) => Number(staff.has(b[0])) - Number(staff.has(a[0])) ||
+    personName(...a).localeCompare(personName(...b), 'ru'));
   const detailColumns = warehouseDates.length + Number(hasStandalone) +
-    groups.reduce((count, group) => count + group.columns.length + (group.hasVehicleExpense ? 4 : 3), 0);
+    groups.reduce((count, group) => count + group.columns.length, 0);
   const totalColumns = ['Иные расходы', 'Итого расходы', 'Итого работы', 'Склад', 'Всего',
     'Оплачено нал.', 'Оплачено на карту', 'Остаток нал.', 'Остаток на карту', 'Остаток к выплате'];
   const totalColors = ['bg-[#fff2cc]', 'bg-[#f4cccc]', 'bg-white', 'bg-[#fff2cc]', 'bg-[#ffe599]',
@@ -263,6 +207,14 @@ export default function PersonnelPaymentsReport() {
       paid.cash, paid.card, due.cash, due.card, due.total,
     ];
   };
+  const periodTotals = summary(rows);
+  const personTotals = new Map(orderedPeople.map(([key, entries]) => [key, summary(entries, key)]));
+  const visibleTotals = totalColumns.flatMap((label, index) =>
+    periodTotals[index] || [...personTotals.values()].some(values => values[index]) ? [{ label, index }] : []);
+  const hasGrid = orderedPeople.length > 0;
+  useLayoutEffect(() => {
+    if (fullScreen && hasGrid && tableViewport.current) return attachGridZoom(tableViewport.current, scaleRef);
+  }, [fullScreen, hasGrid]);
   const shortDate = (date: string) => date.slice(5, 10).split('-').reverse().join('.');
   const moneyCell = (value: number) => value ? money.format(value) : '—';
 
@@ -283,7 +235,7 @@ export default function PersonnelPaymentsReport() {
   const renderWork = (entry: PayoutRow) => {
     const quantity = entry.days ?? entry.hours;
     return <div key={entry.id} className="flex flex-col items-end py-0.5">
-      {interactive && !entry.paid && entry.warehouseReference == null ? <button type="button" aria-label={`Изменить ${entry.work}, ${entry.name}`}
+      {interactive && !entry.paid && entry.warehouseReference == null ? <button type="button" aria-label={`Изменить ${entry.work}, ${paymentName(entry.name)}`}
         onClick={() => edit(entry)}
         className="inline-flex min-h-8 items-center gap-1 rounded px-1 font-medium text-[#705000] hover:bg-[#fff2cc]">
         {money.format(entry.amount)}<Pencil aria-hidden="true" className="h-3 w-3" />
@@ -296,22 +248,29 @@ export default function PersonnelPaymentsReport() {
   };
   const sheetCell = 'border border-[#c9cbd0] px-1.5 py-1 sm:px-2.5 sm:py-1.5';
   const sheetNumber = sheetCell + ' whitespace-nowrap text-right tabular-nums';
-  const frozen = `${sheetCell} z-10 min-w-[6rem] max-w-[8rem] text-left sm:min-w-[8rem] sm:max-w-[11rem] ${fullScreen
-    ? 'relative [transform:translateX(var(--report-frozen-offset,0px))]' : 'sticky left-0'}`;
-  const gridScale = tableScale / 100;
-
-  const paymentGrid = orderedPeople.length ? <div ref={tableViewport} onScroll={fullScreen ? event => syncFrozenColumn(event.currentTarget) : undefined} className={fullScreen ? 'min-h-0 flex-1 overflow-auto overscroll-contain [touch-action:pan-x_pan-y]' : 'overflow-x-auto'} role="region" aria-label="Таблица выплат по сотрудникам и мероприятиям" tabIndex={0}>
-    <div className={fullScreen ? 'relative overflow-hidden' : 'min-w-full'}
-      style={fullScreen ? { width: Math.ceil(tableSize.width * gridScale), height: Math.ceil(tableSize.height * gridScale) } : undefined}>
-      <table ref={paymentsTable} className={`w-max border-separate border-spacing-0 bg-white text-[11px] leading-tight text-[#202124] sm:text-xs ${fullScreen
-        ? 'absolute left-0 top-0 origin-top-left [text-size-adjust:100%] [-webkit-text-size-adjust:100%]' : 'min-w-full'}`}
-        style={fullScreen ? { transform: `scale(${gridScale})` } : undefined}>
+  const frozen = sheetCell + ' sticky left-0 z-10 min-w-[6rem] max-w-[8rem] text-left sm:min-w-[8rem] sm:max-w-[11rem]';
+  const columnColor = (kind: GridColumn['kind']) => kind === 'expenses' ? ' bg-[#fff2cc]' : kind === 'works' ? ' bg-[#ffe599] font-medium' : '';
+  const renderColumn = (column: GridColumn, personKey?: string) => {
+    const entries = personKey === undefined ? column.rows : column.rows.filter(row => (row.personKey || row.name) === personKey);
+    const detail = column.kind === 'work' || column.kind === 'vehicle';
+    return <td key={column.key} className={sheetNumber + columnColor(column.kind)}>
+      {column.kind === 'other' ? renderExpenseTotal(entries) : personKey !== undefined && detail ?
+        entries.map(entry => <div key={entry.id} title={entry.work}>
+          {column.key === 'сопровождение' && <span className="block max-w-32 whitespace-normal text-[11px] text-gray-600">{entry.work}</span>}
+          {renderWork(entry)}
+        </div>) : moneyCell(sum(entries))}
+    </td>;
+  };
+  const paymentGrid = hasGrid ? <div className={fullScreen ? 'relative min-h-0 flex-1 overflow-hidden overscroll-none' : ''}>
+    <div ref={tableViewport} className={fullScreen ? 'absolute inset-0 origin-top-left overflow-auto overscroll-none [touch-action:pan-x_pan-y] [will-change:transform]' : 'overflow-x-auto'}
+      role="region" aria-label="Таблица выплат по сотрудникам и мероприятиям" tabIndex={0}>
+      <table ref={paymentsTable} className="w-max min-w-full border-separate border-spacing-0 bg-white text-[11px] leading-tight text-[#202124] [text-size-adjust:100%] sm:text-xs">
         <thead>
           <tr>
             <th rowSpan={2} scope="col" className={frozen + ' bg-[#efefef]'}>Сотрудник</th>
             {warehouseDates.length > 0 && <th colSpan={warehouseDates.length} scope="colgroup" className={sheetCell + ' bg-[#fff2cc] text-center'}>Склад</th>}
-            {groups.map(({ event, columns, balance, hasVehicleExpense }) => {
-              return <th key={event.id} colSpan={columns.length + (hasVehicleExpense ? 4 : 3)} scope="colgroup"
+            {groups.map(({ event, columns, balance }) => {
+              return <th key={event.id} colSpan={columns.length} scope="colgroup"
                 className={sheetCell + (reportPaymentChannel(event) === 'card' ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
                 {shortDate(event.event_date)}
                 {event.venue && <span className="block font-normal">{event.venue}</span>}
@@ -319,12 +278,15 @@ export default function PersonnelPaymentsReport() {
               </th>;
             })}
             {hasStandalone && <th rowSpan={2} scope="col" className={sheetCell + ' bg-[#f4cccc]'}>Без мероприятия</th>}
-            <th colSpan={totalColumns.length} scope="colgroup" className={sheetCell + ' bg-[#efefef] text-center'}>{week === null ? 'Итого за месяц' : 'Итого за неделю'}</th>
+            {visibleTotals.length > 0 && <th colSpan={visibleTotals.length} scope="colgroup" className={sheetCell + ' bg-[#efefef] text-center'}>{week === null ? 'Итого за месяц' : 'Итого за неделю'}</th>}
           </tr>
           <tr>
             {warehouseDates.map(date => <th key={date} scope="col" className={sheetCell + ' bg-[#fff2cc]'}>{shortDate(date)}</th>)}
-            {groups.map(({ event, columns, hasVehicleExpense }) => <ReportColumns key={event.id} columns={columns} hasVehicleExpense={hasVehicleExpense} cellClass={sheetCell} />)}
-            {totalColumns.map((label, index) => <th key={label} scope="col" className={`${sheetCell} ${totalColors[index]} max-w-28`}>{label}</th>)}
+            {groups.flatMap(({ event, columns }) => columns.map(col =>
+              <th key={event.id + col.key} scope="col" className={sheetCell + ' min-w-20 max-w-32 text-left ' + (columnColor(col.kind) || 'bg-[#f3f3f3]')}>
+                {col.name}{col.date && <span className="block font-normal">{shortDate(col.date)}</span>}
+              </th>))}
+            {visibleTotals.map(({ label, index }) => <th key={label} scope="col" className={`${sheetCell} ${totalColors[index]} max-w-28`}>{label}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -334,41 +296,26 @@ export default function PersonnelPaymentsReport() {
               const shifts = entries.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date);
               return <td key={date} className={sheetNumber}>{shifts.map(renderWork)}</td>;
             })}
-            {groups.map(({ event, columns, hasVehicleExpense }) => {
-              const eventEntries = entries.filter(row => row.eventId === event.id);
-              const expenses = eventEntries.filter(isOtherExpense);
-              return <ReportGroupCells key={event.id}
-                work={columns.map(({ key, date }) => eventEntries.filter(row => !row.expense && reportWorkKey(row.work) === key && (date === undefined || (row.workDate ?? '') === date)))}
-                vehicles={hasVehicleExpense ? eventEntries.filter(isVehicleExpense) : undefined}
-                otherExpenses={renderExpenseTotal(expenses)}
-                expenses={sum(eventEntries.filter(row => row.expense))} total={sum(eventEntries.filter(row => !row.expense))}
-                cellClass={sheetNumber} renderWork={renderWork} format={moneyCell} />;
-            })}
+            {groups.map(({ columns }) => columns.map(col => renderColumn(col, key)))}
             {hasStandalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row)).map(renderWork)}</td>}
-            {summary(entries, key).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} font-medium`}>{index === 0 ? renderExpenseTotal(entries.filter(isOtherExpense)) : moneyCell(value)}</td>)}
+            {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} font-medium`}>{index === 0 ? renderExpenseTotal(entries.filter(isOtherExpense)) : moneyCell(personTotals.get(key)![index])}</td>)}
           </tr>)}
         </tbody>
         <tfoot className="bg-[#efefef] font-semibold"><tr>
           <th scope="row" className={frozen + ' bg-[#efefef]'}>Итого</th>
           {warehouseDates.map(date => <td key={date} className={sheetNumber}>{moneyCell(warehouseSum(rows.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date)))}</td>)}
-          {groups.map(({ event, columns, hasVehicleExpense }) => {
-            const entries = rows.filter(row => row.eventId === event.id);
-            return <ReportGroupTotals key={event.id} values={[
-              ...columns.map(({ key, date }) => sum(entries.filter(row => !row.expense && reportWorkKey(row.work) === key && (date === undefined || (row.workDate ?? '') === date)))),
-              ...(hasVehicleExpense ? [sum(entries.filter(isVehicleExpense))] : []),
-              renderExpenseTotal(entries.filter(isOtherExpense)),
-              sum(entries.filter(row => row.expense)), sum(entries.filter(row => !row.expense)),
-            ]} cellClass={sheetNumber} format={moneyCell} />;
-          })}
+          {groups.map(({ columns }) => columns.map(col => renderColumn(col)))}
           {hasStandalone && <td className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row))))}</td>}
-          {summary(rows).map((value, index) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]}`}>{index === 0 ? renderExpenseTotal(rows.filter(isOtherExpense)) : moneyCell(value)}</td>)}
+          {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]}`}>{index === 0 ? renderExpenseTotal(rows.filter(isOtherExpense)) : moneyCell(periodTotals[index])}</td>)}
         </tr>
-        <tr>
+        {visibleTotals.length > 0 && <tr>
           <th scope="row" className={frozen + ' bg-[#efefef]'}>Начислено</th>
           {detailColumns > 0 && <td colSpan={detailColumns} />}
-          <td colSpan={5} className={sheetNumber + ' bg-[#d9ead3]'}>Итого наличными {money.format(periodAccrued.cash)}</td>
-          <td colSpan={5} className={sheetNumber + ' bg-[#cfe2f3]'}>Итого безналичными {money.format(periodAccrued.card)}</td>
-        </tr></tfoot>
+          <td colSpan={visibleTotals.length} className={sheetCell + ' text-right'}>
+            <span className="inline-block bg-[#d9ead3] p-1">Итого наличными {money.format(periodAccrued.cash)}</span>{' '}
+            <span className="inline-block bg-[#cfe2f3] p-1">Итого безналичными {money.format(periodAccrued.card)}</span>
+          </td>
+        </tr>}</tfoot>
       </table>
     </div>
   </div> : <p className="px-3 py-4 text-sm text-gray-400">За выбранный период записей нет.</p>;
@@ -471,7 +418,13 @@ export default function PersonnelPaymentsReport() {
           </header>
           {fullScreen ? createPortal(
             <dialog ref={fullScreenDialog} aria-label="Таблица выплат на весь экран"
-              onCancel={event => { event.preventDefault(); setFullScreen(false); }}
+              onCancel={event => event.preventDefault()}
+              onKeyDown={event => {
+                if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('dialog') === event.currentTarget) {
+                  event.preventDefault();
+                  setFullScreen(false);
+                }
+              }}
               className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none overflow-hidden bg-gray-900 p-0 text-gray-100">
               <div className="flex h-full flex-col pb-[env(safe-area-inset-bottom)]">
                 <header className="flex shrink-0 justify-end border-b border-gray-700 px-1 pt-[env(safe-area-inset-top)]">
@@ -524,34 +477,4 @@ export default function PersonnelPaymentsReport() {
       {history && <PersonnelPaymentsHistory />}
     </details>}
   </div>;
-}
-
-
-function ReportColumns({ columns, hasVehicleExpense, cellClass }: { columns: ReportColumn[]; hasVehicleExpense: boolean; cellClass: string }) {
-  return <Fragment>
-    {columns.map(({ key, name, date }) => <th key={key + date} scope="col" className={cellClass + ' min-w-24 max-w-36 bg-[#f3f3f3] text-left capitalize'}>
-      {name}{date && <span className="block font-normal">{date.slice(5).split('-').reverse().join('.')}</span>}
-    </th>)}
-    {hasVehicleExpense && <th scope="col" className={cellClass + ' bg-[#f3f3f3]'}>Машина</th>}
-    <th scope="col" className={cellClass + ' bg-[#f3f3f3]'}>Иные расходы</th>
-    <th scope="col" className={cellClass + ' bg-[#fff2cc]'}>Итого расходы</th>
-    <th scope="col" className={cellClass + ' bg-[#ffe599]'}>Итого работы</th>
-  </Fragment>;
-}
-
-function ReportGroupCells({ work, vehicles, otherExpenses, expenses, total, cellClass, renderWork, format }: {
-  work: PayoutRow[][]; vehicles?: PayoutRow[]; otherExpenses: ReactNode; expenses: number; total: number; cellClass: string;
-  renderWork: (row: PayoutRow) => ReactNode; format: (value: number) => string;
-}) {
-  return <Fragment>
-    {work.map((entries, index) => <td key={index} className={cellClass}>{entries.map(renderWork)}</td>)}
-    {vehicles && <td className={cellClass}>{vehicles.map(renderWork)}</td>}
-    <td className={cellClass}>{otherExpenses}</td>
-    <td className={cellClass + ' bg-[#fff2cc]'}>{format(expenses)}</td>
-    <td className={cellClass + ' bg-[#ffe599] font-medium'}>{format(total)}</td>
-  </Fragment>;
-}
-
-function ReportGroupTotals({ values, cellClass, format }: { values: (number | ReactNode)[]; cellClass: string; format: (value: number) => string }) {
-  return <Fragment>{values.map((value, index) => <td key={index} className={cellClass}>{typeof value === 'number' ? format(value) : value}</td>)}</Fragment>;
 }
