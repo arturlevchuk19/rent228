@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Sun, Moon, Search, ChevronDown, ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
+import { Search, ChevronDown, ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
 
 export function EmployeeFilter({ people, value, onChange, disabled }: {
   people: Map<string, string>; value: string; onChange: (id: string) => void; disabled: boolean;
@@ -42,20 +42,12 @@ export function EmployeeFilter({ people, value, onChange, disabled }: {
   </details>;
 }
 
-export function GridControls({ light, setLight, compact, setCompact, collapsed, changeAll, disabled }: {
-  light: boolean; setLight: (value: boolean) => void;
+export function GridControls({ compact, setCompact, collapsed, changeAll, disabled }: {
   compact: boolean; setCompact: (value: boolean) => void; collapsed: boolean;
   changeAll: (collapse: boolean) => void; disabled: boolean;
 }) {
   const Icon = collapsed ? ChevronsUpDown : ChevronsDownUp;
   return <div className="flex flex-wrap items-center gap-2 text-xs">
-    <div role="group" aria-label="Тема таблицы" className="flex rounded-lg bg-gray-950 p-1">
-      {[{ label: 'Тёмная', Icon: Moon }, { label: 'Светлая', Icon: Sun }].map(({ label, Icon }, i) =>
-        <button key={label} type="button" aria-pressed={light === (i === 1)} onClick={() => setLight(i === 1)}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-gray-300 aria-pressed:bg-gray-800 aria-pressed:text-accent-300">
-          <Icon aria-hidden="true" size={14} />{label}
-        </button>)}
-    </div>
     <div role="group" aria-label="Плотность таблицы" className="flex rounded-lg bg-gray-950 p-1">
       {['Компактно', 'Подробно'].map((name, i) => <button key={name} type="button" aria-pressed={compact === (i === 0)}
         className="min-h-9 rounded-md px-2 text-gray-300 aria-pressed:bg-gray-800 aria-pressed:text-accent-300"

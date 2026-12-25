@@ -1,7 +1,10 @@
 /* The export table keeps the original light spreadsheet palette. */
 .pay-sheet {
-  --line: var(--color-border);
-  --highlight: #d4ae6b15;
+  color-scheme: light;
+  --line: #d6d9df;
+  --highlight: #e5ab3030;
+  background: white;
+  color: #202124;
   font-size: 13px;
   line-height: 1.45;
   isolation: isolate;
@@ -21,44 +24,9 @@
   z-index: 20;
   box-shadow: 0 2px 6px #0003;
 }
-.sheet-light {
-  color-scheme: light;
-  --line: #d6d9df;
-  --highlight: #e5ab3030;
-  background: white;
-  color: #202124;
-}
-.sheet-light :is(tbody, tfoot) td[data-negative="true"] { color: #a32121; }
-.sheet-light tbody tr:hover { background-color: white; }
-.sheet-light tbody td:has(button:focus-visible) { outline: 2px solid #795917; }
-.sheet-dark { background: #171614; color: var(--color-text); }
-.sheet-dark :is(th, td) { background: #1a1917; }
-.sheet-dark thead th { background: #292722; color: #e6e1d9; }
-.sheet-dark thead tr + tr th { background: #22211f; color: #c9c2b7; font-weight: 500; }
-.sheet-dark tbody tr:nth-child(even) > * { background: #1e1d1b; }
-.sheet-dark tbody th { color: #eeeae2; }
-.sheet-dark tfoot :is(th, td) { background: #29261f; color: #ecd4a5; }
-.sheet-dark tbody button, .sheet-dark tfoot button { color: #e7c486; }
-.sheet-dark :is(button:hover, button:focus-visible) { background: #463822; color: #fff3da; }
-.sheet-dark tbody span:not(.font-medium) { color: #bdb5a8; }
-.sheet-dark [data-channel="cash"] { --tone: #84d3ac; }
-.sheet-dark [data-channel="card"] { --tone: #90bfe8; }
-.sheet-dark [data-channel="warehouse"] { --tone: #e4ba74; }
-.sheet-dark [data-channel="other"] { --tone: #dd9d96; }
-.sheet-dark thead th { box-shadow: inset 0 2px var(--tone, transparent); }
-.sheet-dark tfoot td > span { background: transparent; color: var(--tone); }
-.pay-sheet tbody .due, .pay-sheet tfoot .due, .pay-sheet thead .due {
-  position: sticky;
-  right: 0;
-  z-index: 5;
-  font-weight: 600;
-}
-.sheet-dark :is(tbody, tfoot, thead) .due {
-  background: #30291c;
-  color: #f2d297;
-  border-left: 1px solid #594626;
-}
-.sheet-dark :is(tbody, tfoot) td[data-negative="true"] { color: #fda4a4; }
+.pay-sheet :is(tbody, tfoot) td[data-negative="true"] { color: #a32121; }
+.pay-sheet tbody tr:hover { background-color: white; }
+.pay-sheet tbody td:has(button:focus-visible) { outline: 2px solid #795917; }
 .pay-sheet tbody tr:is(:hover, :focus-within) > *, .pay-sheet :is(th, td).cross, .pay-sheet thead tr + tr th.cross {
   background-image: linear-gradient(var(--highlight), var(--highlight));
 }
@@ -67,7 +35,6 @@
   background-image: linear-gradient(#d4ae6b30, #d4ae6b30);
 }
 @media (max-width: 540px) {
-  .pay-sheet :is(tbody, tfoot, thead) .due { position: static; }
   .pay-sheet :is(th, td) { padding: 6px; }
 }
 

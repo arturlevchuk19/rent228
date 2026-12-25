@@ -64,8 +64,6 @@ export default function PersonnelPaymentsReport() {
   const [fullScreen, setFullScreen] = useState(false);
   const [staff, setStaff] = useState<Set<string>>(new Set());
   const tableViewport = useRef<HTMLDivElement>(null);
-  const [light, setLight] = useState(() => reportPreference('theme') === 'light');
-  useEffect(() => { remember('theme', light ? 'light' : 'dark'); }, [light]);
   const [compact, setCompact] = useState(() => reportPreference('density') === 'compact');
   const [collapsed, setCollapsed] = useState(new Set<string>());
   const [expanded, setExpanded] = useState(new Set<string>());
@@ -216,7 +214,7 @@ export default function PersonnelPaymentsReport() {
   const orderedPeople = [...byPerson].sort((a, b) => Number(staff.has(b[0])) - Number(staff.has(a[0])) ||
     personName(...a).localeCompare(personName(...b), 'ru'));
   const visibleGroups = groups.filter(group => !selectedEvent || group.event.id === selectedEvent);
-  const gridControls = <GridControls light={light} setLight={setLight} compact={compact} setCompact={setCompact} disabled={!visibleGroups.length}
+  const gridControls = <GridControls compact={compact} setCompact={setCompact} disabled={!visibleGroups.length}
     collapsed={visibleGroups.every(group => collapsed.has(group.event.id))}
     changeAll={collapse => setCollapsed(current => {
       const next = new Set(current);
@@ -353,14 +351,14 @@ export default function PersonnelPaymentsReport() {
           delete event.currentTarget.dataset.column;
           event.currentTarget.querySelectorAll('.cross').forEach(el => el.classList.remove('cross'));
         }}
-        className={`${print ? '' : `pay-sheet ${light ? 'sheet-light' : 'sheet-dark'} ${dense ? 'dense' : ''}`} w-max min-w-full border-separate border-spacing-0 bg-white text-[11px] leading-tight text-[#202124] [text-size-adjust:100%] sm:text-xs`}>
+        className={`${print ? '' : `pay-sheet ${dense ? 'dense' : ''}`} w-max min-w-full border-separate border-spacing-0 bg-white text-[11px] leading-tight text-[#202124] [text-size-adjust:100%] sm:text-xs`}>
         <thead>
           <tr>
             <th rowSpan={2} scope="col" className={frozen + ' bg-[#efefef]'}>Сотрудник</th>
-            {dates.length > 0 && <th colSpan={dates.length} scope="colgroup" data-channel="warehouse" className={sheetCell + ' bg-[#fff2cc] text-center'}>Склад</th>}
+            {dates.length > 0 && <th colSpan={dates.length} scope="colgroup" className={sheetCell + ' bg-[#fff2cc] text-center'}>Склад</th>}
             {shown.map(({ event, columns, totals }) => {
               return <th key={event.id} colSpan={columns.length} scope="colgroup"
-                data-channel={reportPaymentChannel(event)} className={sheetCell + (reportPaymentChannel(event) === 'card' ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
+                className={sheetCell + (reportPaymentChannel(event) === 'card' ? ' bg-[#cfe2f3]' : ' bg-[#d9ead3]') + ' text-left font-semibold'}>
                 {print ? <>{shortDate(event.event_date)} {event.venue || event.name}</> :
                   <button type="button" title={event.name} className="flex min-h-9 w-full items-center justify-between gap-2 text-left"
                     aria-expanded={!collapsed.has(event.id)} onClick={() => setCollapsed(current => toggle(current, event.id))}>
@@ -370,7 +368,7 @@ export default function PersonnelPaymentsReport() {
                 {(print || (!dense && !collapsed.has(event.id))) && <EventWorkTotals {...totals} showLabel={false} />}
               </th>;
             })}
-            {standalone && <th rowSpan={2} scope="col" data-channel="other" className={sheetCell + ' bg-[#f4cccc]'}>Без мероприятия</th>}
+            {standalone && <th rowSpan={2} scope="col" className={sheetCell + ' bg-[#f4cccc]'}>Без мероприятия</th>}
             {visibleTotals.length > 0 && <th colSpan={visibleTotals.length} scope="colgroup" className={sheetCell + ' bg-[#efefef] text-center'}>{week === null ? 'Итого за месяц' : 'Итого за неделю'}</th>}
           </tr>
           <tr>
@@ -379,7 +377,7 @@ export default function PersonnelPaymentsReport() {
               <th key={event.id + col.key} scope="col" className={sheetCell + ' min-w-20 max-w-32 text-left ' + (columnColor(col.kind) || 'bg-[#f3f3f3]')}>
                 {col.key === 'event' ? col.name : gridColumnTitle(col)}
               </th>))}
-            {visibleTotals.map(({ label, index }) => <th key={label} scope="col" className={`${sheetCell} ${totalColors[index]} ${index === 9 ? 'due' : ''} max-w-28`}>{label}</th>)}
+            {visibleTotals.map(({ label, index }) => <th key={label} scope="col" className={`${sheetCell} ${totalColors[index]} ${index === 9 ? 'font-semibold' : ''} max-w-28`}>{label}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -391,7 +389,7 @@ export default function PersonnelPaymentsReport() {
             })}
             {shown.map(({ columns }) => columns.map(col => renderColumn(col, dense, key)))}
             {standalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row)).map(entry => renderWork(entry, dense))}</td>}
-            {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} ${index === 9 ? 'due' : ''} font-medium`} data-negative={personTotals.get(key)![index] < 0}>{renderSummary(entries, index, personTotals.get(key)![index])}</td>)}
+            {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} ${index === 9 ? 'font-semibold' : 'font-medium'}`} data-negative={personTotals.get(key)![index] < 0}>{renderSummary(entries, index, personTotals.get(key)![index])}</td>)}
           </tr>)}
         </tbody>
         <tfoot className="bg-[#efefef] font-semibold"><tr>
@@ -399,14 +397,14 @@ export default function PersonnelPaymentsReport() {
           {dates.map(date => <td key={date} className={sheetNumber}>{moneyCell(warehouseSum(rows.filter(row => !row.eventId && row.warehouse && (row.workDate || row.date) === date)))}</td>)}
           {shown.map(({ columns }) => columns.map(col => renderColumn(col, dense)))}
           {standalone && <td className={sheetNumber}>{moneyCell(sum(rows.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row))))}</td>}
-          {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} ${index === 9 ? 'due' : ''}`} data-negative={periodTotals[index] < 0}>{renderSummary(rows, index, periodTotals[index])}</td>)}
+          {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} ${index === 9 ? 'font-semibold' : ''}`} data-negative={periodTotals[index] < 0}>{renderSummary(rows, index, periodTotals[index])}</td>)}
         </tr>
         {visibleTotals.length > 0 && <tr>
           <th scope="row" className={frozen + ' bg-[#efefef]'}>Начислено</th>
           {detailColumns > 0 && <td colSpan={detailColumns} />}
           <td colSpan={visibleTotals.length} className={sheetCell + ' text-right'}>
-            <span data-channel="cash" className="inline-block bg-[#d9ead3] p-1">Итого наличными {money.format(periodAccrued.cash)}</span>{' '}
-            <span data-channel="card" className="inline-block bg-[#cfe2f3] p-1">Итого безналичными {money.format(periodAccrued.card)}</span>
+            <span className="inline-block bg-[#d9ead3] p-1">Итого наличными {money.format(periodAccrued.cash)}</span>{' '}
+            <span className="inline-block bg-[#cfe2f3] p-1">Итого безналичными {money.format(periodAccrued.card)}</span>
           </td>
         </tr>}</tfoot>
       </table>
