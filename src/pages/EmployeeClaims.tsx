@@ -262,7 +262,7 @@ function AccountingEventWork({ editorUpdates, onChanged, events, claims, month, 
               {day}<span className="text-[11px] uppercase text-gray-300">{monthName}</span>
             </time>
             <span className="min-w-0 flex-1 break-words text-sm font-semibold sm:text-base">
-              {event.name}
+              {event.name}{event.accounting_cash && <span title="Наличная оплата"> (н)</span>}
               {showVenue && <span className="mt-1 block text-xs font-normal text-gray-400"><MapPin className="mr-1 inline h-3.5 w-3.5" />{venue}</span>}
             </span>
             <ChevronDown className={`h-4 w-4 shrink-0 text-gray-300 transition-transform ${expanded ? 'rotate-180' : ''}`} />

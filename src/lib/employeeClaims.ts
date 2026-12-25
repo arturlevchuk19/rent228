@@ -11,7 +11,7 @@ export interface ClaimLine {
 }
 export interface ClaimPerson {id:string;full_name:string;account_user_id?:string|null;employment_type?:'staff'|'freelance'|null;installation_rate:number;warehouse_rate:number;warehouse_work_rate?:number;}
 export type AccountingMarkerColor = typeof BUDGET_MARKER_COLORS[number];
-export interface ClaimEvent {id:string;name:string;event_date:string;venue?:string|null;event_end_date?:string;deadline:string|null;status?:string;accounting_marker_color?:AccountingMarkerColor|null;}
+export interface ClaimEvent {id:string;name:string;event_date:string;venue?:string|null;event_end_date?:string;deadline:string|null;status?:string;accounting_cash?:boolean|null;accounting_marker_color?:AccountingMarkerColor|null;}
 export interface ClaimRates {driver_rate:number;car_rate:number;fuel_rate:number;}
 export interface EmployeeClaim {id:string;user_id:string|null;personnel_id:string;employee_name:string;event_id:string|null;event_name:string;state:ClaimState;lines:ClaimLine[];work_amount:number;expense_amount:number;total:number;revision:number;review_note:string;created_at:string;updated_at:string;submitted_at?:string|null;approved_at?:string|null;paid_at?:string|null;}
 export interface ClaimAssignment { id: string; event_id: string; event_name: string; event_date: string; venue: string | null; work_name: string; hours: string | null; starts_at?: string | null; ends_at?: string | null; rate?: string | null; employee_name?: string | null; }
