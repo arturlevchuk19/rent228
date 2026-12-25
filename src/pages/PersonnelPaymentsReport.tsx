@@ -18,7 +18,7 @@ import { minskToday, sumClaimAmounts } from '../lib/employeeClaimMath';
 import type { PaymentsExportFormat } from '../lib/personnelPaymentsExport';
 import { getErrorMessage } from '../lib/errors';
 import { eventWorkTotals, buildPersonnelReport, reportWeeks, reportPaymentChannel, reportPaymentBalance, type PayoutRow, type PersonnelReportData } from '../lib/personnelPaymentsReport';
-import { deliveryDescription, deliveryPayment, workPayment, reportColumns, gridColumnTitle, gridDescription, otherExpense as isOtherExpense, paymentName, type GridColumn } from '../lib/paymentGrid';
+import { reportVehicleName, deliveryDescription, deliveryPayment, workPayment, reportColumns, gridColumnTitle, gridDescription, otherExpense as isOtherExpense, paymentName, type GridColumn } from '../lib/paymentGrid';
 import { attachGridZoom } from '../lib/paymentGridZoom';
 import { canAccess } from '../lib/roles';
 import { supabase } from '../lib/supabase';
@@ -200,7 +200,7 @@ export default function PersonnelPaymentsReport() {
   }
   const personName = (key: string, entries: PayoutRow[]) => {
     const label = people.get(key) || entries[0]?.name || key;
-    return entries[0]?.vehicle && !entries[0].personKey ? label : paymentName(label);
+    return entries[0]?.vehicle && !entries[0].personKey ? reportVehicleName(label) : paymentName(label);
   };
   const warehouseDates = [...new Set(rows.filter(row => row.warehouse && !row.eventId).map(row => row.workDate || row.date))].sort();
   const events = report?.events ?? [];
@@ -291,7 +291,7 @@ export default function PersonnelPaymentsReport() {
       </button> : <span className="font-medium">{money.format(entry.warehouseReference ?? entry.amount)}
         {entry.warehouseReference != null && <small className="block">Справочно · без начисления</small>}
       </span>}
-      {!compact && entry.expense && entry.vehicle && <span className="text-[11px] text-[#4e5054]">{entry.vehicle}</span>}
+      {!compact && entry.expense && entry.vehicle && <span className="text-[11px] text-[#4e5054]">{reportVehicleName(entry.vehicle)}</span>}
       {quantity !== undefined && <span className="text-[11px] text-[#4e5054]">{number.format(quantity)} {entry.days === undefined ? 'ч' : 'дн.'} × {entry.rate ? number.format(Number(entry.rate.replace(',', '.'))) : '—'}</span>}
     </div>;
   };
@@ -505,9 +505,9 @@ export default function PersonnelPaymentsReport() {
             <div className="flex flex-wrap items-start justify-between gap-x-3 text-sm">
               <div className="min-w-0 break-words">
                 <p className="font-medium">{deliveryPayment(row) ? deliveryDescription(row) : row.expenseClaim?.description || row.work}</p>
-                <p className="text-xs text-gray-400">{row.name} · {shortDate(row.workDate || row.date)}{row.paid ? ' · Выплачено' : ''}</p>
+                <p className="text-xs text-gray-400">{row.vehicle && !row.personKey ? reportVehicleName(row.name) : row.name} · {shortDate(row.workDate || row.date)}{row.paid ? ' · Выплачено' : ''}</p>
                 <p className="text-xs text-gray-400">
-                  {[row.eventId && venues.get(row.eventId), deliveryPayment(row) ? (row.payment === 'cash' ? 'Наличные' : 'Безналичные') : row.vehicle].filter(Boolean).join(' · ')}
+                  {[row.eventId && venues.get(row.eventId), deliveryPayment(row) ? (row.payment === 'cash' ? 'Наличные' : 'Безналичные') : reportVehicleName(row.vehicle)].filter(Boolean).join(' · ')}
                 </p>
               </div>
               <strong className="tabular-nums">{money.format(row.amount)} BYN</strong>

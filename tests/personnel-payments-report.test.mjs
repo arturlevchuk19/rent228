@@ -577,3 +577,12 @@ assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);
   assert.equal(compact[0].rows.reduce((n, r) => n + r.amount, 0), 140);
   assert.deepEqual(reportColumns([], true), []);
 }
+
+{
+  const { deliveryDescription, reportVehicleName } = load(resolve('src/lib/paymentGrid.ts'));
+  const vehicle = 'Volkswagen Passat B6 · 1234 AB-7';
+  assert.equal(deliveryDescription({ vehicle, driver: true }), 'Водитель · Volkswagen Passat B6');
+  assert.equal(deliveryDescription({ vehicle, expense: true }), 'Машина · Volkswagen Passat B6');
+  assert.equal(reportVehicleName('Ford Transit 350'), 'Ford Transit 350');
+  assert.equal(reportVehicleName('MAN · TGL · 4321 AC-5'), 'MAN · TGL');
+}

@@ -10,10 +10,16 @@ export const otherExpense = (row: PayoutRow) => paymentCategory(row) === 'Рас
 export const deliveryPayment = (row: PayoutRow) => paymentCategory(row) === 'водитель';
 export const workPayment = (row: PayoutRow) => paymentCategory(row) === 'работы';
 
+// Garage selections are saved as "name · plate". Keep the full label as the row key.
+export function reportVehicleName(label = '') {
+  const separator = label.lastIndexOf(' · ');
+  return (separator > 0 ? label.slice(0, separator) : label).trim();
+}
+
 export function deliveryDescription(row: PayoutRow) {
   const vehicle = !row.driver && (row.expense || /^машина(?:\s|$)/i.test(row.work));
   const role = vehicle ? 'Машина' : 'Водитель';
-  return [role, row.vehicle?.trim()].filter(Boolean).join(' · ');
+  return [role, reportVehicleName(row.vehicle)].filter(Boolean).join(' · ');
 }
 
 const workOrder = installationSubworks.map(work => workNameKey(accountingWorkLabel(work.name)));
