@@ -1,3 +1,4 @@
+import { SpecificationQrPanel } from './SpecificationQrPanel';
 import { specificationDestinations } from '../lib/specificationDestinations';
 import { specificationResetWarning } from '../lib/specificationReset';
 import { LoadingSkeleton } from './LoadingSkeleton';
@@ -75,6 +76,7 @@ interface WarehouseSpecificationProps {
 }
 
 interface ExpandedItem {
+  equipmentId?: string | null;
   budgetItemId: string;
   parentBudgetItemId?: string;
   categoryId: string | null;
@@ -143,7 +145,7 @@ interface ComponentDecisionGroup {
   items: ComponentDecisionItem[];
 }
 
-type TabType = 'budget' | 'cables' | 'connectors' | 'other' | 'extra';
+type TabType = 'budget' | 'cables' | 'connectors' | 'other' | 'extra' | 'qr';
 
 const CONNECTOR_SCOPE_DELIMITER = '::';
 
@@ -834,6 +836,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
             const subKey = buildStableCompositionItemKey(item.id, 'comp', comp.id, comp.child_id);
             items.push({
               budgetItemId: subKey,
+              equipmentId: comp.child_id,
               parentBudgetItemId: item.id,
               categoryId: item.category_id || null,
               locationId: itemLocationId,
@@ -1047,6 +1050,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                   const subKey = buildStableCompositionItemKey(item.id, 'mod', component.id, component.component_equipment_id);
                   items.push({
                     budgetItemId: subKey,
+                    equipmentId: component.component_equipment_id,
                     parentBudgetItemId: item.id,
                     categoryId: item.category_id || null,
                     locationId: itemLocationId,
@@ -2241,7 +2245,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
 
         <div className="border-b border-gray-800 bg-gray-900/50">
           <div className="flex overflow-x-auto sm:gap-2 sm:px-4">
-            {(['budget', 'cables', 'connectors', 'other'] as const).map((tab) => (
+            {(['budget', 'qr', 'cables', 'connectors', 'other'] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
@@ -2251,7 +2255,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                     : 'border-transparent text-gray-500 hover:text-gray-300'
                 }`}
               >
-                {tab === 'budget' ? 'Основное' : tab === 'cables' ? 'Кабеля' : tab === 'connectors' ? 'Аксессуары' : 'Прочее'}
+                {tab === 'budget' ? 'Основное' : tab === 'qr' ? 'QR-комплектация' : tab === 'cables' ? 'Кабеля' : tab === 'connectors' ? 'Аксессуары' : 'Прочее'}
               </button>
             ))}
             {eventDetails?.equipment_shipped && (
@@ -2279,6 +2283,14 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
           {remoteStructureChanged && <p role="status" className="mb-3 text-sm text-amber-400">Состав спецификации изменился. Ваши несохранённые правки сохранены на экране. <button type="button" disabled={modifiedItems.size > 0 || savingChanges} onClick={() => { void loadData(); }} className="underline disabled:opacity-50">Обновить состав после сохранения правок</button></p>}
           {(budgetSourceError || comparisonError) && <p role="alert" className="mb-4 rounded-lg border border-amber-700 bg-amber-900/20 p-3 text-sm text-amber-300">{budgetSourceError || comparisonError}</p>}
           {!confirmedProject && <p className="mb-4 rounded-lg border border-accent-800 p-3 text-sm text-accent-300">До подтверждения мероприятия спецификация показывает актуальную смету. Ручное редактирование станет доступно после подтверждения.</p>}
+          {activeTab === 'qr' && <SpecificationQrPanel eventId={eventId} budgetId={budgetId}
+            editable={canMarkMainSpecification} shipped={!!eventDetails?.equipment_shipped} returned={!!eventDetails?.equipment_returned}
+            plan={expandedItems.flatMap(row => {
+              const catalog = budgetItemsById.get(row.budgetItemId);
+              const equipmentId = row.equipmentId || catalog?.equipment_id;
+              return equipmentId && catalog?.equipment?.object_type !== 'virtual' && (row.unit === 'шт.' || row.unit === 'ед.' || row.unit === 'комп.')
+                ? [{equipmentId,name:row.name,quantity:row.quantity}] : [];
+            })}/>}
           {activeTab === 'budget' && (
             <>
               <div className="mb-3 flex justify-between items-center">

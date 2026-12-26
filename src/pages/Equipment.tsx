@@ -1,3 +1,5 @@
+import { CaseInventoryOverview } from '../components/CaseInventoryOverview';
+import { isCaseType } from '../lib/serializedInventory';
 import { LoadingSkeleton } from '../components/LoadingSkeleton';
 import { normalizeEquipmentSearch } from '../lib/equipmentSearch';
 import { searchInputProps } from '../lib/searchInput';
@@ -38,6 +40,8 @@ export function Equipment() {
   const [directoryError, setDirectoryError] = useState('');
   const [directoryReady, setDirectoryReady] = useState(false);
   const [inventory, setInventory] = useState(false);
+  const [catalogScope, setCatalogScope] = useState<'equipment' | 'cases'>('equipment');
+  const [caseRevision, setCaseRevision] = useState(0);
   const inventoryKey = `rentmaster-inventory-v1:${user?.id}`;
   const [marks, setMarks] = useState<Set<string>>(() => {
     try { return readInventoryMarks(inventoryKey); } catch { return new Set(); }
@@ -117,7 +121,7 @@ export function Equipment() {
     setError('');
     if (reset) setLoading(true); else setLoadingMore(true);
     try {
-      const result = await getEquipmentPage({ offset: reset ? 0 : offset.current, limit: pageSize, search: searchTerm, category: filterCategory, type: filterType, subtype: filterSubtype, inventory });
+      const result = await getEquipmentPage({ offset: reset ? 0 : offset.current, limit: pageSize, search: searchTerm, category: filterCategory, type: filterType, subtype: filterSubtype, inventory, cases: catalogScope === 'cases' });
       if (generation.current !== requestGeneration) return;
       offset.current = (reset ? 0 : offset.current) + result.items.length;
       setTotal(result.total);
@@ -127,7 +131,7 @@ export function Equipment() {
     } finally {
       if (generation.current === requestGeneration) { fetching.current = false; setLoading(false); setLoadingMore(false); }
     }
-  }, [searchTerm, filterCategory, filterType, filterSubtype, pageSize, inventory]);
+  }, [searchTerm, filterCategory, filterType, filterSubtype, pageSize, inventory, catalogScope]);
 
   useEffect(() => {
     const requestGeneration = ++generation.current;
@@ -189,7 +193,7 @@ export function Equipment() {
 
   };
 
-  const filterRows = inventory ? classifications.filter(row => !isVirtualType(row.type)) : classifications;
+  const filterRows = classifications.filter(row => isCaseType(row.type) === (catalogScope === 'cases') && (!inventory || !isVirtualType(row.type)));
   const categoryScope = filterCategory === 'all' ? undefined : filterCategory;
   const typeScope = filterType === 'all' ? undefined : filterType;
   const types = equipmentTypeOptions(filterRows, categoryScope);
@@ -198,7 +202,8 @@ export function Equipment() {
   const visibleItems = inventory ? items.filter(item => item.object_type !== 'virtual' && !isVirtualType(item.type)) : items;
   const showRowActions = showPriceAndActions && !inventory;
   const handleSaved = (saved: EquipmentItem) => {
-    const matches = normalizeEquipmentSearch(saved.name).includes(normalizeEquipmentSearch(searchTerm)) &&
+    if (isCaseType(saved.type)) setCaseRevision(value => value + 1);
+    const matches = isCaseType(saved.type) === (catalogScope === 'cases') && normalizeEquipmentSearch(saved.name).includes(normalizeEquipmentSearch(searchTerm)) &&
       (filterCategory === 'all' || saved.category === filterCategory) &&
       (filterType === 'all' || saved.type === filterType) &&
       (filterSubtype === 'all' || saved.subtype === filterSubtype);
@@ -251,6 +256,15 @@ export function Equipment() {
         </button>}
       </MobileHeaderContent>
 
+      <div role="tablist" aria-label="Каталог склада" className="flex gap-2 border-b border-gray-800">
+        {(['equipment','cases'] as const).map(scope => <button key={scope} role="tab" aria-selected={catalogScope === scope}
+          onClick={() => {setCatalogScope(scope);resetFilters();setSearchTerm('');setInventory(false);setItems([]);}}
+          className={`min-h-11 border-b-2 px-4 text-sm font-medium ${catalogScope === scope ? 'border-accent-500 text-accent-400' : 'border-transparent text-gray-400'}`}>
+          {scope === 'equipment' ? 'Оборудование' : 'Кейсы'}
+        </button>)}
+      </div>
+      {catalogScope === 'cases' && <CaseInventoryOverview revision={caseRevision} openModel={setViewingItem}/>}
+      {catalogScope === 'cases' && <p className="text-sm text-gray-400">Модели кейсов — используйте карточки для изменения вместимости и регистрации экземпляров.</p>}
       {inventory && <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg border border-gray-800 bg-gray-900 px-3 py-2">
         <span role="status" className="w-full font-medium tabular-nums text-gray-100">Отмечено: {marks.size}</span>
         <p className="text-sm text-gray-300">Отмечайте найденные позиции. Нажмите на название, чтобы открыть карточку. Отметки сохраняются на этом устройстве.</p>
@@ -440,6 +454,7 @@ export function Equipment() {
               categories={categories}
               classifications={classifications}
               initialCategory={categoryScope}
+              caseOnly={catalogScope === 'cases' && !editingItem}
               onCategoriesChanged={setCategories}
               onClassificationAdded={row => setClassifications(previous => previous.some(existing =>
                 existing.category === row.category && existing.type === row.type && existing.subtype === row.subtype)
@@ -452,7 +467,7 @@ export function Equipment() {
       {viewingItem && (
         <EquipmentDetails
           item={viewingItem}
-          onClose={() => setViewingItem(null)}
+          onClose={() => {setViewingItem(null);setCaseRevision(value => value + 1);}}
         />
       )}
     </div>

@@ -155,10 +155,13 @@ export async function getEquipmentItems(): Promise<EquipmentItem[]> {
   return data || [];
 }
 
-export async function getEquipmentPage(options: { offset: number; limit: number; search: string; category: string; type: string; subtype: string; inventory?: boolean }) {
+export async function getEquipmentPage(options: { offset: number; limit: number; search: string; category: string; type: string; subtype: string; inventory?: boolean; cases?: boolean }) {
   let query = supabase.from('equipment_items').select('*', { count: 'exact' });
   if (options.search.trim()) query = query.ilike('search_name', `%${normalizeEquipmentSearch(options.search).replace(/[\\%_]/g, '\\$&')}%`);
   if (options.category !== 'all') query = query.eq('category', options.category);
+  const caseTypes = ['case', 'cases', 'кейс', 'кейсы', 'flightcase'];
+  if (options.cases === true) query = query.or(caseTypes.map(type => `type.ilike.${type}`).join(','));
+  if (options.cases === false) for (const type of caseTypes) query = query.not('type', 'ilike', type);
   if (options.type !== 'all') query = query.eq('type', options.type);
   if (options.subtype !== 'all') query = query.eq('subtype', options.subtype);
   if (options.inventory) query = query.or('object_type.is.null,object_type.neq.virtual').not('type', 'ilike', '%виртуальн%');

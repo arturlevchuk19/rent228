@@ -1,3 +1,4 @@
+import { isCaseType } from '../lib/serializedInventory';
 import { canonicalEquipmentType, canonicalEquipmentSubtype } from '../lib/equipmentSearch';
 import { optionalEquipmentNumber, equipmentVolumeM3, isValidPackageQuantity } from '../lib/equipmentDimensions';
 import { prepareEquipmentPhoto, equipmentPhotoUrl, uploadEquipmentPhoto, cleanupEquipmentPhoto } from '../lib/equipmentMedia';
@@ -92,6 +93,7 @@ function DirectorySelect({
 }
 
 interface EquipmentFormProps {
+  caseOnly?: boolean;
   item: EquipmentItem | null;
   categories: string[];
   classifications: EquipmentClassification[];
@@ -102,7 +104,7 @@ interface EquipmentFormProps {
   onSaved?: (item: EquipmentItem) => void;
 }
 
-export function EquipmentForm({ item, categories, classifications, initialCategory, onCategoriesChanged, onClassificationAdded, onClose, onSaved }: EquipmentFormProps) {
+export function EquipmentForm({ item, categories, classifications, initialCategory, onCategoriesChanged, onClassificationAdded, onClose, onSaved, caseOnly = false }: EquipmentFormProps) {
   const [loading, setLoading] = useState(false);
   const [showTypeDialog, setShowTypeDialog] = useState(false);
   const [showSubtypeDialog, setShowSubtypeDialog] = useState(false);
@@ -194,12 +196,14 @@ export function EquipmentForm({ item, categories, classifications, initialCatego
     unitsPerPackage,
   );
 
-  const types = equipmentTypeOptions(classifications, formData.category);
+  const availableTypes = equipmentTypeOptions(classifications, formData.category);
+  const types = caseOnly ? availableTypes.filter(isCaseType) : availableTypes;
   const subtypes = equipmentSubtypeOptions(classifications, formData.category, formData.type);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (caseOnly && !isCaseType(formData.type)) { setError('Для вкладки Кейсы выберите тип Case / Кейс.'); return; }
     if (!formData.category.trim() || !formData.type.trim()) {
       setError('Заполните обязательные поля: Категория и Тип');
       return;
