@@ -7,7 +7,16 @@ const user=(role,id=role,level)=>({id,role,status:'active',...(level===undefined
 assert.equal(mark(user('staff')),true,'Read-only technician can mark main rows');
 assert.equal(edit(user('staff'),'other'),false);
 assert.equal(edit(user('staff','tech',3),'tech'),false,'Even an assigned technician cannot edit Main');
-assert.equal(edit(user('clerk','clerk',3),'clerk'),false);
+const manager = user('clerk');
+const { canViewSpecificationLogs: logs } = load('src/lib/specificationPermissions.ts');
+assert.equal(load('src/lib/roles.ts').canAccess(manager, 'specifications', 3), true);
+for (const allowed of [edit, mark, logs, load('src/lib/specificationPermissions.ts').canAdjustSpecificationAccessories]) {
+  assert.equal(allowed(manager, 'other'), true);
+  assert.equal(allowed(manager, null), allowed(user('admin'), null));
+  assert.equal(allowed({ ...manager, status: 'inactive' }, null), false);
+  assert.equal(allowed(user('clerk', 'manager', 0), null), false);
+}
+assert.equal(edit(user('clerk','manager',1),null),false);
 assert.equal(edit(user('staff','tech',3),'other'),false,'Custom edit permission alone does not unlock Main');
 assert.equal(edit(user('foreman'),'foreman'),true,'Assigned lead can edit');
 assert.equal(edit(user('foreman'),'other'),false,'Other lead cannot edit');

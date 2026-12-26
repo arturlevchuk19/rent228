@@ -38,6 +38,7 @@ export function defaultPermissions(role: UserRole): Permissions {
   }
   if (role === 'clerk') {
     permissions.users = 2;
+    permissions.specifications = 3;
     permissions.staff = 2;
   }
   if (role === 'staff') permissions.dashboard = 0;
