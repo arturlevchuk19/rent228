@@ -345,9 +345,11 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
   const [resetDialog, setResetDialog] = useState<'selections' | 'specification' | null>(null);
   const [resettingSpecification, setResettingSpecification] = useState(false);
   const [resettingSelections, setResettingSelections] = useState(false);
-  const resetWarnings = resetDialog === 'specification'
-    ? specificationResetWarning(budgetItems, expandedItems, cables, connectors, otherItems)
-    : [];
+  const resetWarnings = resetDialog === 'selections'
+    ? ['Все отметки сборки и возврата во всех вкладках этой спецификации будут сняты.']
+    : resetDialog === 'specification'
+      ? specificationResetWarning(budgetItems, expandedItems, cables, connectors, otherItems)
+      : [];
   const resetInProgress = resettingSpecification || resettingSelections;
   const selectionResetInFlight = useRef(false);
   const [collapsedParentItems, setCollapsedParentItems] = useState<Set<string>>(new Set());
@@ -3360,9 +3362,9 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                 {resetWarnings.map(message => <p key={message}>{message}</p>)}
               </div>}
               <p>{resetDialog === 'selections'
-                ? 'Все отметки о сборке и возврате в выбранной спецификации будут сняты.'
+                ? 'Добавленное оборудование, количество и примечания сохранятся.'
                 : 'Позиции спецификации будут пересозданы из текущей сметы. Правки, внесённые в эти позиции, будут удалены.'}</p>
-              {resetWarnings.length > 0 && <p className="font-medium text-white">Подтвердите сброс спецификации.</p>}
+              {resetWarnings.length > 0 && <p className="font-medium text-white">{resetDialog === 'selections' ? 'Подтвердите сброс выделений.' : 'Подтвердите сброс спецификации.'}</p>}
             </div>
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" autoFocus onClick={() => setResetDialog(null)} disabled={resetInProgress}
@@ -3373,7 +3375,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                 disabled={resetInProgress || loading || !canEditMainSpecification || !!eventDetails?.equipment_shipped ||
                   (resetDialog === 'specification' && !canAccess(user, 'specifications', 3))}
                 className="min-h-11 rounded bg-amber-700 px-3 text-sm text-white hover:bg-amber-600 disabled:opacity-50">
-                {resetInProgress ? 'Сброс…' : 'Да, сбросить'}
+                {resetInProgress ? 'Сброс…' : resetDialog === 'selections' ? 'Да, снять все отметки' : 'Да, сбросить'}
               </button>
             </div>
           </div>
