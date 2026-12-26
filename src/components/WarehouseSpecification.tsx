@@ -1,3 +1,4 @@
+import { specificationDestinations } from '../lib/specificationDestinations';
 import { specificationResetWarning } from '../lib/specificationReset';
 import { LoadingSkeleton } from './LoadingSkeleton';
 import { specificationTree } from '../lib/specificationTree';
@@ -648,6 +649,9 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
     return () => { active = false; };
   }, [comparisonRequest]);
 
+  const destinations = useMemo(() => showEquipmentSelector
+    ? specificationDestinations(categories, locations, budgetItems) : [],
+  [showEquipmentSelector, categories, locations, budgetItems]);
   const extraCategoryIds = useMemo(() => new Set(
     categories.filter(category => category.description === '__extra_service__').map(category => category.id)
   ), [categories]);
@@ -1571,7 +1575,8 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
         quantity,
         price: equipment.rental_price,
         exchange_rate: 1,
-        category_id: null,
+        category_id: addEquipmentTarget.categoryId,
+        location_id: addEquipmentTarget.locationId,
         notes: '',
         is_extra: true,
       });
@@ -3340,6 +3345,18 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
 
       {showEquipmentSelector && (
         <EquipmentSelector
+          destinationField={<label className="flex shrink-0 items-center gap-3 border-b border-gray-700 px-4 py-2 text-sm text-gray-200">
+            <span className="shrink-0">Куда добавить</span>
+            <select className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-600 bg-gray-800 px-2 text-white focus:border-accent-500"
+              value={destinations.findIndex(option => option.categoryId === addEquipmentTarget.categoryId && option.locationId === addEquipmentTarget.locationId)}
+              onChange={event => {
+                const { categoryId, locationId } = destinations[Number(event.target.value)];
+                setAddEquipmentTarget({ categoryId, locationId });
+              }}>
+              {destinations.map(({ categoryId, locationId, label }, index) =>
+                <option key={`${locationId}:${categoryId}`} value={index}>{label}</option>)}
+            </select>
+          </label>}
           onSelect={activeTab === 'extra' ? handleAddExtraEquipment : handleAddEquipment}
           onBatchSelect={handleBatchAddEquipment}
           onClose={() => {
