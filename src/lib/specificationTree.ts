@@ -3,6 +3,7 @@ interface Row {
   parentBudgetItemId?: string;
   parentName?: string;
   name: string;
+  physicalWithContents?: boolean;
   picked: boolean;
   return_picked: boolean;
 }
@@ -40,6 +41,13 @@ export function specificationTree<T extends Row>(items: T[], makeHeader: (id: st
     visited.add(item);
     const row = { item, root, ancestors, header: headers.has(item), total: 0, picked: 0, returned: 0 };
     ordered.push(row);
+    // A real asset still travels with its accessories. Synthetic headings never do.
+    if (!row.header && item.physicalWithContents && children.has(item)) {
+      leaves.push(item);
+      row.total = 1;
+      row.picked = Number(item.picked);
+      row.returned = Number(item.return_picked);
+    }
     for (const child of children.get(item) ?? []) {
       const part = visit(child, root, [...ancestors, item.budgetItemId]);
       if (!part) continue;

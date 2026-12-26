@@ -90,6 +90,7 @@ interface ExpandedItem {
   notes: string;
   picked: boolean;
   return_picked: boolean;
+  physicalWithContents?: boolean;
   isFromComposition: boolean;
   isExtra?: boolean;
   parentName?: string;
@@ -483,8 +484,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
         aria-label={`${collapsed ? 'Развернуть' : 'Свернуть'}: ${item.name}, отмечено ${count} из ${row.total}`}
         className={`inline-flex flex-col items-center justify-center min-h-11 min-w-11 text-xs font-semibold ${count === row.total ? 'text-green-400' : 'text-gray-300'}`}
         onClick={() => toggleParentRow(item.budgetItemId)}>
-        <span className="flex items-center">{collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
-        {count === row.total && <CheckCircle size={14} />}</span>
+        <span className="flex items-center">{collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}</span>
         {count}/{row.total}
       </button>
     );
@@ -960,6 +960,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
             notes: item.notes || '',
             picked: item.picked || false,
             return_picked: item.return_picked || false,
+            physicalWithContents: item.equipment?.object_type === 'physical' && !!item.equipment.has_composition,
             isFromComposition: !!isSavedVirtualItem,
             isExtra: !!item.is_extra && !item.source_budget_item_id,
           });
@@ -2376,7 +2377,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                           return (
                           <tr key={item.budgetItemId} className={`${item.isFromComposition ? 'bg-accent-900/10' : 'bg-gray-900'} hover:bg-gray-800 transition-colors`}>
                             <td className="px-3 py-1.5 text-center">
-                              {groupButton(item) ?? (<label className="spec-mark-target">
+                              {(!item.physicalWithContents ? groupButton(item) : null) ?? (<label className="spec-mark-target">
                                 <>
                                     {eventDetails?.equipment_shipped && !eventDetails?.equipment_returned ? (
                                       <input disabled={(!canMarkMainSpecification)}
@@ -2403,6 +2404,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                               <div className="flex items-center gap-2">
                                 <div>
                                   <div className="text-xs text-white font-medium flex items-center gap-1.5">
+                                    {item.physicalWithContents && groupButton(item)}
                                     <span style={{ paddingLeft: row.ancestors.length * 14 }}>{item.name}</span>
                                   </div>
                                   {item.parentName && !treeRows.get(item.budgetItemId)?.ancestors.length && (
@@ -2992,7 +2994,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                         {group.items.map(item => (
                           <tr key={item.budgetItemId} className="bg-orange-900/5 hover:bg-orange-900/15 transition-colors">
                             <td className="px-3 py-1.5 text-center">
-                              {groupButton(item) ?? (<label className="spec-mark-target">
+                              {(!item.physicalWithContents ? groupButton(item) : null) ?? (<label className="spec-mark-target">
                                 {eventDetails?.equipment_shipped && !eventDetails?.equipment_returned ? (
                                   <input disabled={(!confirmedProject || !canAccess(user, 'specifications', 2))}
                                     type="checkbox"
@@ -3014,6 +3016,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                               </label>)}
                             </td>
                             <td className="px-3 py-1.5">
+                              {item.physicalWithContents && groupButton(item)}
                               <div className="text-xs text-white font-medium" style={{ paddingLeft: (treeRows.get(item.budgetItemId)?.ancestors.length ?? 0) * 14 }}>{item.name}</div>
                               {item.parentName && !treeRows.get(item.budgetItemId)?.ancestors.length && (
                                 <div className="text-xs text-orange-400 mt-0.5">↳ {item.parentName}</div>
