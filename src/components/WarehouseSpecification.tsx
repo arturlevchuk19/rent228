@@ -1,3 +1,4 @@
+import { specificationResetWarning } from '../lib/specificationReset';
 import { LoadingSkeleton } from './LoadingSkeleton';
 import { specificationTree } from '../lib/specificationTree';
 import './warehouseSpecification.css';
@@ -344,6 +345,9 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
   const [resetDialog, setResetDialog] = useState<'selections' | 'specification' | null>(null);
   const [resettingSpecification, setResettingSpecification] = useState(false);
   const [resettingSelections, setResettingSelections] = useState(false);
+  const resetWarnings = resetDialog === 'specification'
+    ? specificationResetWarning(budgetItems, expandedItems, cables, connectors, otherItems)
+    : [];
   const resetInProgress = resettingSpecification || resettingSelections;
   const selectionResetInFlight = useRef(false);
   const [collapsedParentItems, setCollapsedParentItems] = useState<Set<string>>(new Set());
@@ -3347,15 +3351,19 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[80] p-4">
           <div role="alertdialog" aria-modal="true" aria-labelledby="spec-reset-title" aria-describedby="spec-reset-message"
             onKeyDown={event => { if (event.key === 'Escape' && !resetInProgress) setResetDialog(null); }}
-            className="bg-gray-900 border border-gray-800 rounded-lg w-full max-w-md p-4">
+            className="bg-gray-900 border border-gray-800 rounded-lg w-full max-w-md max-h-[90dvh] overflow-y-auto p-4">
             <h3 id="spec-reset-title" className="mb-3 text-base font-semibold text-white">
               {resetDialog === 'selections' ? 'Сбросить все выделения?' : 'Сбросить спецификацию?'}
             </h3>
-            <p id="spec-reset-message" className="mb-5 text-sm text-gray-300">
-              {resetDialog === 'selections'
+            <div id="spec-reset-message" className="mb-5 space-y-3 text-sm text-gray-300">
+              {resetWarnings.length > 0 && <div className="space-y-2 rounded-lg border border-amber-700 bg-amber-950/40 p-3 text-amber-200">
+                {resetWarnings.map(message => <p key={message}>{message}</p>)}
+              </div>}
+              <p>{resetDialog === 'selections'
                 ? 'Все отметки о сборке и возврате в выбранной спецификации будут сняты.'
-                : 'Позиции спецификации будут пересозданы из текущей сметы. Правки, внесённые в эти позиции, будут удалены.'}
-            </p>
+                : 'Позиции спецификации будут пересозданы из текущей сметы. Правки, внесённые в эти позиции, будут удалены.'}</p>
+              {resetWarnings.length > 0 && <p className="font-medium text-white">Подтвердите сброс спецификации.</p>}
+            </div>
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" autoFocus onClick={() => setResetDialog(null)} disabled={resetInProgress}
                 className="min-h-11 rounded border border-gray-700 px-3 text-sm text-gray-300 hover:bg-gray-800 disabled:opacity-50">
