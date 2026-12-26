@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { inventoryProgress, isCaseType } from '../src/lib/inventoryMath.ts';
+import { inventoryQrMatrix, inventoryQrSvg } from '../src/lib/inventoryQr.ts';
+const make=(id, equipment_id, extra={})=>({id,equipment_id,equipment_name:equipment_id,unit_id:id,case_id:null,source_case_id:null,closed_at:null,disposition:null,...extra});
+const plan=[{equipmentId:'HDL',name:'HDL',quantity:8}];
+const first=[make('case6','flightcase6',{unit_id:null,case_id:'C6'}),...Array.from({length:6},(_,i)=>make('u'+i,'HDL',{source_case_id:'C6'}))];
+assert.deepEqual(inventoryProgress(plan,first),[{equipmentId:'HDL',name:'HDL',planned:8,packed:6,returned:0,active:6,remaining:2,extra:0}]);
+const second=[...first,make('case4','flightcase4',{unit_id:null,case_id:'C4'}),...Array.from({length:4},(_,i)=>make('v'+i,'HDL',{source_case_id:'C4'}))];
+assert.equal(inventoryProgress(plan,second)[0].extra,2);
+assert.equal(inventoryProgress(plan,second.map(b=>({...b,disposition:'returned'})))[0].returned,10);
+assert.equal(inventoryProgress(plan,first.map(b=>({...b,disposition:'cancelled'})))[0].remaining,8);
+assert.ok(isCaseType(' Case '));assert.ok(isCaseType('КЕЙС'));assert.ok(!isCaseType('HDL'));
+const qr=inventoryQrMatrix('RM-U-01234567-89ab-cdef-0123-456789abcdef');
+assert.equal(qr.length,29);assert.ok(qr.every(row=>row.length===29));
+assert.ok(qr[0].slice(0,7).every(Boolean));assert.ok(qr[3][3]);assert.equal(qr[1][1],false);
+assert.ok(inventoryQrSvg('RM-C-01234567-89ab-cdef-0123-456789abcdef').includes('viewBox="0 0 37 37"'));
+assert.throws(()=>inventoryQrMatrix('X'.repeat(54)));
+console.log('Inventory tests passed: 6/8, 10/8, return, undo, case classification, QR shape.');

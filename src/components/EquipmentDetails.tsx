@@ -1,3 +1,5 @@
+import { SerialAssetsPanel } from './SerialAssetsPanel';
+import { isCaseType } from '../lib/serializedInventory';
 import { parseConsumption } from '../lib/budgetConsumption';
 import { useAuth } from '../contexts/authContext';
 import { canAccess } from '../lib/roles';
@@ -27,11 +29,11 @@ interface EquipmentDetailsProps {
   onClose: () => void;
 }
 
-type Tab = 'details' | 'composition' | 'modifications';
+type Tab = 'details' | 'composition' | 'modifications' | 'serials';
 
 export function EquipmentDetails({ item, onClose }: EquipmentDetailsProps) {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<Tab>('details');
+  const [activeTab, setActiveTab] = useState<Tab>(()=>isCaseType(item.type)?'serials':'details');
   const [compositions, setCompositions] = useState<EquipmentComposition[]>([]);
   const [loading, setLoading] = useState(false);
   const [showAddComposition, setShowAddComposition] = useState(false);
@@ -208,7 +210,7 @@ export function EquipmentDetails({ item, onClose }: EquipmentDetailsProps) {
         </div>
 
         <div className="shrink-0 border-b border-gray-800">
-          <div className="grid grid-cols-3 px-1 sm:px-6">
+          <div className="grid grid-cols-4 px-1 sm:px-6">
             <button
               onClick={() => setActiveTab('details')}
               aria-pressed={activeTab === 'details'}
@@ -261,10 +263,16 @@ export function EquipmentDetails({ item, onClose }: EquipmentDetailsProps) {
                 <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent-400"></div>
               )}
             </button>
+            <button type="button" onClick={()=>setActiveTab('serials')} aria-pressed={activeTab === 'serials'}
+              className={`relative min-w-0 px-1 py-3 text-xs sm:text-base font-medium ${activeTab === 'serials' ? 'text-accent-400 border-b-2 border-accent-400' : 'text-gray-400 hover:text-gray-300'}`}>
+              {isCaseType(item.type) ? 'Кейсы / QR' : 'Серийные номера'}
+            </button>
           </div>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-6">
+          {activeTab === 'serials' && <SerialAssetsPanel item={item} editable={canAccess(user,'equipment',2)}/>}
+
           {activeTab === 'details' && (
             <div className="space-y-6">
               <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">

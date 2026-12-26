@@ -109,6 +109,12 @@ export function createOfflineTransport(baseUrl: string, nativeFetch: typeof fetc
   const transport: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
     if (!request.url.startsWith(root) || !account) return nativeFetch(request);
+    // Serialized stock requires server-side locking; do not cache or queue scans,
+    // case edits or inventory availability, even when a network error occurs.
+    const inventoryPath = request.url.slice(root.length).split('?')[0];
+    if (['inventory_cases','equipment_serial_units','inventory_scan_bookings','rpc/scan_inventory_asset'].includes(inventoryPath)) {
+      return navigator.onLine ? nativeFetch(request) : failure('Для серийного учёта требуется соединение с сервером.');
+    }
     const owner = account;
     if (request.headers.has('authorization')) authHeaders = new Headers(request.headers);
     const method = request.method;
@@ -161,7 +167,7 @@ export function createOfflineTransport(baseUrl: string, nativeFetch: typeof fetc
       }
       const table = url.pathname.split('/').pop() || '';
       const rowId = url.searchParams.get('id')?.match(/^eq\.([a-zA-Z0-9-]+)$/)?.[1];
-      if (!['PATCH', 'DELETE'].includes(method) || !rowId || ['users', 'app_roles'].includes(table)) return failure('Для этой операции требуется соединение с сервером.');
+      if (!['PATCH', 'DELETE'].includes(method) || !rowId || ['users', 'app_roles', 'inventory_cases', 'equipment_serial_units', 'inventory_scan_bookings'].includes(table)) return failure('Для этой операции требуется соединение с сервером.');
       let row: JsonRow | undefined;
       for (const [cacheKey, entry] of Object.entries(state.cache)) {
         if (!cacheKey.startsWith(`${root}${table}?`)) continue;
