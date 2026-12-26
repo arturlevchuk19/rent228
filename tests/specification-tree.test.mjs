@@ -29,3 +29,16 @@ assert.equal(tree().ordered[0].picked, 3);
 parts[2].return_picked = false;
 assert.equal(tree().ordered[0].returned, 2);
 assert.equal(tree().ordered[2].returned, 1);
+
+const server = { ...row('server'), physicalWithContents: true };
+const monitor = row('monitor', 'server', true, true);
+const kit = () => api.specificationTree([server, monitor], () => undefined);
+assert.deepEqual(kit().leaves, [server, monitor]);
+assert.equal(kit().ordered[0].total, 2);
+assert.equal(kit().ordered[0].picked, 1);
+server.picked = true;
+assert.equal(kit().ordered[0].picked, 2);
+assert.equal(kit().ordered[0].returned, 1);
+server.return_picked = true;
+assert.equal(kit().ordered[0].returned, 2);
+assert.deepEqual(api.specificationTree([server], () => undefined).leaves, [server]);
