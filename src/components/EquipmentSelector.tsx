@@ -1,11 +1,12 @@
 import { normalizeEquipmentSearch } from '../lib/equipmentSearch';
 import { searchInputProps } from '../lib/searchInput';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { X, Plus, Search } from 'lucide-react';
 import { getEquipmentItems, getEquipmentCategories, EquipmentItem, getEquipmentModifications, EquipmentModification } from '../lib/equipment';
 
 interface EquipmentSelectorProps {
+  destinationField?: ReactNode;
   onSelect: (equipment: EquipmentItem, quantity: number, modificationId?: string) => void;
   onBatchSelect?: (items: Array<{ equipment: EquipmentItem; quantity: number; modificationId?: string }>) => void | Promise<void>;
   onClose: () => void;
@@ -14,6 +15,7 @@ interface EquipmentSelectorProps {
 }
 
 export function EquipmentSelector({
+  destinationField,
   onSelect,
   onBatchSelect,
   onClose,
@@ -136,6 +138,7 @@ export function EquipmentSelector({
           </button>
         </div>
 
+        {destinationField}
         <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-3">
           {errorMessage && (
             <div className="px-3 py-2 rounded-lg bg-red-900/40 border border-red-700 text-red-200 text-sm">
