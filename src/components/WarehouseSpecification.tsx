@@ -30,7 +30,8 @@ import { EquipmentItem, getEquipmentModifications, getModificationsForEquipment,
 import { findCasesContainingComponents, ComponentCaseOption } from '../lib/equipmentCompositions';
 import { Category, getCategories, getCategoriesForEvent } from '../lib/categories';
 import { Location, getLocationsForEvent } from '../lib/locations';
-import { CalculatedCase } from './LedSpecificationPanel';
+import type { LedLine } from '../lib/ledPlan';
+import { allocateScans, listInventoryBookings, type InventoryBooking } from '../lib/serializedInventory';
 import { EquipmentSelector } from './EquipmentSelector';
 import { LedSpecificationPanel } from './LedSpecificationPanel';
 import { PodiumSpecificationPanel } from './PodiumSpecificationPanel';
@@ -300,7 +301,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
   const [loadingModifications, setLoadingModifications] = useState(false);
   const [itemsWithAppliedModifications, setItemsWithAppliedModifications] = useState<Set<string>>(new Set());
   const [showLedSpecification, setShowLedSpecification] = useState<string | null>(null);
-  const [ledItemsWithCases, setLedItemsWithCases] = useState<Set<string>>(new Set());
+
   const [showStageSpecification, setShowStageSpecification] = useState<string | null>(null);
   const [stageCompositionDrafts, setStageCompositionDrafts] = useState<Set<string>>(new Set());
   const stageBudgetItem = budgetItems.find(item => item.id === showStageSpecification);
@@ -365,12 +366,12 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
 
   const isLedScreenItem = (item: ExpandedItem) => {
     const name = (item.name || '').toLowerCase();
-    return name.includes('светодиодный экран');
+    return !item.parentBudgetItemId && !name.startsWith('case') && /[сc]ветодиодный экран/.test(name);
   };
 
   const isLedScreenBudgetItem = (item: BudgetItem) => {
     const name = (item.equipment?.name || '').toLowerCase();
-    return name.includes('светодиодный экран');
+    return /[сc]ветодиодный экран/.test(name);
   };
 
   const isPodiumItem = (item: ExpandedItem) => {
@@ -461,8 +462,47 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
     });
   };
 
+  const [bookings,setBookings] = useState<InventoryBooking[]>([]);
+  const [scanError,setScanError] = useState('');
+  const [scansLoaded,setScansLoaded] = useState(false);
+  const requestId = useRef(0);
+  const refreshScans = useCallback(async () => {
+    const request = ++requestId.current;
+    try {
+      const rows = await listInventoryBookings(eventId,budgetId);
+      if (request === requestId.current) {
+        setBookings(rows);
+        setScansLoaded(true);
+        setScanError('');
+      }
+    } catch (e) {
+      if (request === requestId.current) setScanError(getErrorMessage(e));
+    }
+  },[eventId,budgetId]);
+  useEffect(()=>{
+    if (!confirmedProject) return;
+    void refreshScans();
+    const timer = window.setInterval(()=>void refreshScans(),15000);
+    return ()=>{requestId.current++;window.clearInterval(timer)};
+  },[confirmedProject,refreshScans]);
+  const scanPlan = useMemo(()=>expandedItems.flatMap(row=>{
+    const catalog=budgetItemsById.get(row.budgetItemId);
+    const equipmentId=row.equipmentId || catalog?.equipment_id;
+    return equipmentId && catalog?.equipment?.object_type!=='virtual' && ['шт.','ед.','комп.'].includes(row.unit)
+      ? [{equipmentId,budgetItemId:row.budgetItemId,name:row.name,quantity:row.quantity}] : [];
+  }),[expandedItems,budgetItemsById]);
+  const scans = useMemo(()=>allocateScans(scanPlan,bookings),[scanPlan,bookings]);
+  const scanLabel = (item:ExpandedItem) => {
+    const scan=scans.get(item.budgetItemId);
+    if (!scan) return null;
+    const count=eventDetails?.equipment_shipped ? scan.returned : scan.packed;
+    return <span className="text-xs text-accent-400">{eventDetails?.equipment_shipped?'Принято':'Собрано'} {count} из {item.quantity} · осталось {item.quantity-count}</span>;
+  };
   const { ordered, leaves: pickableExpandedItems } = useMemo(() =>
-    specificationTree(expandedItems, (id, child) => {
+    specificationTree(expandedItems.map(row=>{
+      const scan=scans.get(row.budgetItemId);
+      return scan ? {...row,picked:scan.packed>=row.quantity,return_picked:scan.returned>=row.quantity} : row;
+    }), (id, child) => {
       const source = budgetItemsById.get(id);
       if (!source && !child.parentName) return;
       return {
@@ -471,7 +511,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
         quantity: source?.quantity ?? 1, unit: source?.unit || source?.equipment?.unit || 'шт.',
         notes: '', picked: false, return_picked: false, isFromComposition: false,
       };
-    }), [expandedItems, budgetItemsById]);
+    }), [expandedItems, budgetItemsById, scans]);
 
   const treeRows = useMemo(() => new Map(ordered.map(row => [row.item.budgetItemId, row])), [ordered]);
   const groupButton = (item: ExpandedItem) => {
@@ -875,6 +915,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
           items.push({
             budgetItemId: item.id,
             parentBudgetItemId: item.parent_budget_item_id,
+            equipmentId: item.equipment_id,
             categoryId: item.category_id || null,
             locationId,
             locationName: location?.name || item.location?.name || parentItem?.location?.name || 'Без локации',
@@ -986,7 +1027,6 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
               isExtra: !!item.is_extra && !item.source_budget_item_id,
             });
 
-            // Кейсы для LED экранов добавляются только после нажатия "Сохранить" в LedSpecificationPanel
           } else if (isPodiumBudgetItem(item) || isRailing) {
              items.push({
               budgetItemId: item.id,
@@ -1146,61 +1186,24 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
     }
   };
 
-  const handleLedCasesCalculated = (budgetItemId: string, cases: CalculatedCase[]) => {
-    if (!canEditMainSpecification) return;
-    console.log('handleLedCasesCalculated called:', { budgetItemId, casesCount: cases.length, cases });
-
-    if (cases.length === 0) {
-      console.log('No cases to add - skipping');
-      return;
-    }
-
-    const budgetItem = budgetItems.find(b => b.id === budgetItemId);
-    if (!budgetItem) {
-      console.log('Budget item not found - skipping');
-      return;
-    }
-
-    const realChildIds = new Set(
-      budgetItems
-        .filter(b => b.parent_budget_item_id === budgetItemId)
-        .map(b => b.id)
-    );
-
-    const newCaseItems: ExpandedItem[] = cases.map(calculatedCase => ({
-      budgetItemId: `${budgetItemId}-case-${calculatedCase.caseId}`,
-      parentBudgetItemId: budgetItemId,
-      categoryId: budgetItem.category_id || null,
-      locationId: budgetItem.location_id || null,
-      locationName: budgetItem.location?.name || 'Без локации',
-      name: calculatedCase.name,
-      sku: calculatedCase.sku,
-      quantity: calculatedCase.caseCount,
-      unit: 'шт.',
-      category: calculatedCase.category,
-      notes: `Кейс для ${calculatedCase.modulesCount} шт. модулей`,
-      picked: budgetItem.picked || false,
-      return_picked: false,
-      isFromComposition: true,
-      parentName: budgetItem.equipment?.name
-    }));
-
-    setExpandedItems(prev => {
-      const filtered = prev.filter(item =>
-        !item.budgetItemId.startsWith(`${budgetItemId}-case-`) &&
-        !realChildIds.has(item.budgetItemId)
-      );
-      const ledItemIndex = filtered.findIndex(item => item.budgetItemId === budgetItemId);
-      const updated = [...filtered];
-      if (ledItemIndex >= 0) {
-        updated.splice(ledItemIndex + 1, 0, ...newCaseItems);
-      } else {
-        updated.push(...newCaseItems);
-      }
-      return updated;
+  const applyLedModules = (id: string, lines: LedLine[]) => {
+    const parent = expandedItems.find(row => row.budgetItemId === id);
+    if (!parent || !canEditMainSpecification || eventDetails?.equipment_shipped) return;
+    const children = expandedItems.filter(row => row.parentBudgetItemId === id);
+    const modules = lines.map(line => {
+      const old = children.find(row => row.equipmentId === line.id);
+      return {
+        ...parent, ...line, equipmentId: line.id, unit: 'шт.', notes: old?.notes || '',
+        budgetItemId: old?.budgetItemId || id + '-mod-' + line.id,
+        parentBudgetItemId: id, parentName: parent.name, isFromComposition: true,
+        picked: old?.quantity === line.quantity && old.picked,
+        return_picked: old?.quantity === line.quantity && old.return_picked,
+      };
     });
-    setLedItemsWithCases(prev => new Set(prev).add(budgetItemId));
-    setModifiedItems(prev => new Set(prev).add(budgetItemId));
+    setExpandedItems(rows => [...rows.filter(row => row.parentBudgetItemId !== id), ...modules]);
+    setStageCompositionDrafts(prev => new Set(prev).add(id));
+    setModifiedItems(prev => new Set(prev).add(id));
+    setShowLedSpecification(null);
   };
 
   const handleStageCompositionCalculated = (budgetItemId: string, selectedModules: PodiumModule[], multiplier: number) => {
@@ -1406,7 +1409,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
       }
       setModifiedItems(new Set());
       setItemsWithAppliedModifications(new Set());
-      setLedItemsWithCases(new Set());
+
       setStageCompositionDrafts(new Set());
       setComponentDecisionQueue([]);
       setActiveComponentDecisionIndex(0);
@@ -1841,74 +1844,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
       const modifiedBudgetItemIds = new Set(modifiedItems);
 
       for (const budgetItemId of modifiedBudgetItemIds) {
-        // Check if this budget item has LED cases that need to be created
-        const caseItems = expandedItems.filter(item => 
-          item.budgetItemId.startsWith(`${budgetItemId}-case-`)
-        );
         const hasStageCompositionDraft = stageCompositionDrafts.has(budgetItemId);
-        
-        // Delete existing LED case children from DB before creating new ones (prevent duplicates)
-        // Always fetch fresh from DB to avoid stale cache issues
-        if (caseItems.length > 0) {
-          const freshItemsForLed = await getSpecificationBudgetItems(eventId, budgetId);
-          const existingLedChildren = freshItemsForLed.filter(item => item.parent_budget_item_id === budgetItemId);
-          for (const child of existingLedChildren) {
-            try {
-              await deleteSpecificationBudgetItem(child.id);
-            } catch (err) {
-              console.error('Error deleting old LED case budget item:', child.id, err);
-            }
-          }
-        }
-
-        // Create all LED cases as new budget items with parent_budget_item_id
-        for (const caseItem of caseItems) {
-          try {
-            console.log('Creating LED case with data:', {
-              event_id: eventId, budget_id: budgetId,
-              item_type: 'equipment',
-              category_id: caseItem.categoryId,
-              equipment_id: null,
-              parent_budget_item_id: budgetItemId,
-              name: caseItem.name,
-              sku: caseItem.sku,
-              quantity: caseItem.quantity,
-              price: 0,
-              total: 0,
-              exchange_rate: 1,
-              notes: caseItem.notes,
-              picked: caseItem.picked,
-              return_picked: caseItem.return_picked,
-              sort_order: 0
-            });
-            const newItem = await createSpecificationBudgetItem({
-              event_id: eventId, budget_id: budgetId,
-              item_type: 'equipment',
-              category_id: caseItem.categoryId,
-              equipment_id: null,
-              parent_budget_item_id: budgetItemId,
-              name: caseItem.name,
-              sku: caseItem.sku,
-              quantity: caseItem.quantity,
-              price: 0,
-              total: 0,
-              exchange_rate: 1,
-              notes: caseItem.notes,
-              picked: caseItem.picked,
-              return_picked: caseItem.return_picked,
-              sort_order: 0
-            });
-            createdItems.push({ oldId: caseItem.budgetItemId, newId: newItem.id });
-          } catch (err) {
-            // Supabase/PostgREST errors carry message/details/hint alongside the error itself.
-            const errorInfo = err as { message?: string; details?: string; hint?: string };
-            console.error('Error creating LED case budget item:', caseItem.budgetItemId, err);
-            console.error('Error message:', errorInfo.message);
-            console.error('Error details:', errorInfo.details);
-            console.error('Error hint:', errorInfo.hint);
-          }
-        }
-
         if (hasStageCompositionDraft) {
           try {
             const childItems = expandedItems.filter(item => item.parentBudgetItemId === budgetItemId);
@@ -1921,19 +1857,22 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
               // Match by name and SKU if an earlier save created this row before failing.
               const existing = existingChildren.find(item => item.id === child.budgetItemId) ?? existingChildren.find(item =>
                 !retainedIds.has(item.id) && !childItems.some(row => row.budgetItemId === item.id) &&
-                item.name === child.name && (item.sku || '') === child.sku
+                (child.equipmentId ? item.equipment_id === child.equipmentId : item.name === child.name && (item.sku || '') === child.sku)
               );
               if (existing) {
                 retainedIds.add(existing.id);
                 if (existing.quantity !== child.quantity || existing.notes !== child.notes) {
-                  await updateSpecificationBudgetItem(existing.id, { quantity: child.quantity, notes: child.notes });
+                  await updateSpecificationBudgetItem(existing.id, {
+                    quantity: child.quantity, notes: child.notes,
+                    ...(child.equipmentId && existing.quantity !== child.quantity ? {picked:false, return_picked:false} : {}),
+                  });
                 }
                 if (existing.id !== child.budgetItemId) savedChildren.push({ oldId: child.budgetItemId, newId: existing.id });
                 continue;
               }
 
               const created = await createSpecificationBudgetItem({
-                event_id: eventId, budget_id: budgetId, item_type: 'equipment', equipment_id: null,
+                event_id: eventId, budget_id: budgetId, item_type: 'equipment', equipment_id: child.equipmentId ?? null,
                 category_id: child.categoryId, location_id: child.locationId, parent_budget_item_id: budgetItemId,
                 name: child.name, sku: child.sku, quantity: child.quantity, notes: child.notes,
                 price: 0, total: 0, exchange_rate: 1, picked: child.picked, return_picked: child.return_picked, sort_order: 0,
@@ -1941,7 +1880,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
               savedChildren.push({ oldId: child.budgetItemId, newId: created.id });
             }
             for (const child of existingChildren) {
-              if (!retainedIds.has(child.id)) await deleteSpecificationBudgetItem(child.id);
+              if (!retainedIds.has(child.id) && budgetItemsById.has(child.id)) await deleteSpecificationBudgetItem(child.id);
             }
             createdItems.push(...savedChildren);
           } catch (error) {
@@ -1954,23 +1893,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
         
         if (!expandedItem) continue;
         
-        // Check if this is the parent LED item that has cases attached
-        const hasCases = caseItems.length > 0;
-        if (hasCases) {
-          // For items with generated children, update the parent (children are already created above)
-          const budgetItem = budgetItems.find(b => b.id === budgetItemId);
-          if (budgetItem) {
-            try {
-              await updateSpecificationBudgetItem(budgetItemId, {
-                quantity: expandedItem.quantity,
-                notes: expandedItem.notes
-              });
-            } catch (err) {
-              console.error('Error saving budget item:', budgetItemId, err);
-              errors.push(expandedItem.name);
-            }
-          }
-        } else if (budgetItemId.includes('-case-') || budgetItemId.includes('-mod-')) {
+        if (budgetItemId.includes('-case-') || budgetItemId.includes('-mod-')) {
           // For other virtual items (not parent LED), create a new budget item
           try {
             const newItem = await createSpecificationBudgetItem({
@@ -2018,15 +1941,6 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
           return item;
         }));
         
-        // Track which budget items have LED cases so they reload on next open
-        const newLedItemsWithCases = new Set(ledItemsWithCases);
-        for (const budgetItemId of modifiedItems) {
-          const hasNewCases = createdItems.some(c => c.oldId.startsWith(`${budgetItemId}-case-`));
-          if (hasNewCases) {
-            newLedItemsWithCases.add(budgetItemId);
-          }
-        }
-        setLedItemsWithCases(newLedItemsWithCases);
       }
       
       if (errors.length > 0) {
@@ -2256,7 +2170,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                     : 'border-transparent text-gray-500 hover:text-gray-300'
                 }`}
               >
-                {tab === 'budget' ? 'Основное' : tab === 'qr' ? 'QR-комплектация' : tab === 'cables' ? 'Кабеля' : tab === 'connectors' ? 'Аксессуары' : 'Прочее'}
+                {tab === 'budget' ? 'Основное' : tab === 'qr' ? 'Кейсы и QR' : tab === 'cables' ? 'Кабеля' : tab === 'connectors' ? 'Аксессуары' : 'Прочее'}
               </button>
             ))}
             {eventDetails?.equipment_shipped && (
@@ -2286,12 +2200,8 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
           {!confirmedProject && <p className="mb-4 rounded-lg border border-accent-800 p-3 text-sm text-accent-300">До подтверждения мероприятия спецификация показывает актуальную смету. Ручное редактирование станет доступно после подтверждения.</p>}
           {activeTab === 'qr' && <SpecificationQrPanel eventId={eventId} budgetId={budgetId}
             editable={canMarkMainSpecification} shipped={!!eventDetails?.equipment_shipped} returned={!!eventDetails?.equipment_returned}
-            plan={expandedItems.flatMap(row => {
-              const catalog = budgetItemsById.get(row.budgetItemId);
-              const equipmentId = row.equipmentId || catalog?.equipment_id;
-              return equipmentId && catalog?.equipment?.object_type !== 'virtual' && (row.unit === 'шт.' || row.unit === 'ед.' || row.unit === 'комп.')
-                ? [{equipmentId,name:row.name,quantity:row.quantity}] : [];
-            })}/>}
+            bookings={bookings} refresh={refreshScans} loaded={scansLoaded} plan={scanPlan}/>}
+          {scanError && <p role="alert" className="text-amber-400">Не удалось обновить сборку по QR. {scanError}</p>}
           {activeTab === 'budget' && (
             <>
               <div className="mb-3 flex justify-between items-center">
@@ -2380,7 +2290,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                               {(!item.physicalWithContents ? groupButton(item) : null) ?? (<label className="spec-mark-target">
                                 <>
                                     {eventDetails?.equipment_shipped && !eventDetails?.equipment_returned ? (
-                                      <input disabled={(!canMarkMainSpecification)}
+                                      <input disabled={scans.has(item.budgetItemId) || !canMarkMainSpecification}
                                         type="checkbox"
                                         aria-label={`Отметка: ${item.name}`}
                                         checked={item.return_picked}
@@ -2394,7 +2304,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                                         checked={item.picked}
                                         onChange={(e) => handlePickedChange(item.budgetItemId, e.target.checked)}
                                         className="w-4 h-4 cursor-pointer rounded border-gray-700 bg-gray-800 text-accent-600 focus:ring-offset-gray-900"
-                                        disabled={(!!eventDetails?.equipment_shipped) || !canMarkMainSpecification}
+                                        disabled={scans.has(item.budgetItemId) || !!eventDetails?.equipment_shipped || !canMarkMainSpecification}
                                       />
                                     )}
                                   </>
@@ -2407,6 +2317,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                                     {item.physicalWithContents && groupButton(item)}
                                     <span style={{ paddingLeft: row.ancestors.length * 14 }}>{item.name}</span>
                                   </div>
+                                  {scanLabel(item)}
                                   {item.parentName && !treeRows.get(item.budgetItemId)?.ancestors.length && (
                                     <div className="text-xs text-accent-500 mt-0.5">
                                       ↳ {item.parentName}
@@ -2430,7 +2341,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                                     <Layers className="w-3.5 h-3.5" />
                                   </button>
                                 )}
-                                {canEditMainSpecification && isLedScreenItem(item) && (
+                                {canEditMainSpecification && !eventDetails?.equipment_shipped && isLedScreenItem(item) && (
                                   <button
                                     onClick={() => setShowLedSpecification(item.budgetItemId === showLedSpecification ? null : item.budgetItemId)}
                                     className="p-1 text-green-500 hover:text-green-400 transition-colors"
@@ -2524,17 +2435,13 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
               )}
 
               {canEditMainSpecification && showLedSpecification && (
-                <LedSpecificationPanel
-                  budgetItemId={showLedSpecification}
-                  onSaveWithCases={(cases) => handleLedCasesCalculated(showLedSpecification, cases)}
-                  budgetItems={budgetItems}
-                  allBudgetItems={budgetItems}
-                  eventId={eventId}
-                  onClose={() => {
-                    setShowLedSpecification(null);
-                    // НЕ вызываем loadData() здесь, чтобы сохранить временные кейсы в expandedItems
-                    // loadData() будет вызван только после сохранения через handleSaveChanges
-                  }}
+                <LedSpecificationPanel key={showLedSpecification}
+                  name={budgetItemsById.get(showLedSpecification)?.equipment?.name || ''}
+                  notes={expandedItems.find(row=>row.budgetItemId===showLedSpecification)?.notes || ''}
+                  count={expandedItems.find(row=>row.budgetItemId===showLedSpecification)?.quantity || 1}
+                  initial={expandedItems.filter(row=>row.parentBudgetItemId===showLedSpecification)}
+                  onSave={lines=>applyLedModules(showLedSpecification,lines)}
+                  onClose={()=>setShowLedSpecification(null)}
                 />
               )}
 
@@ -2996,7 +2903,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                             <td className="px-3 py-1.5 text-center">
                               {(!item.physicalWithContents ? groupButton(item) : null) ?? (<label className="spec-mark-target">
                                 {eventDetails?.equipment_shipped && !eventDetails?.equipment_returned ? (
-                                  <input disabled={(!confirmedProject || !canAccess(user, 'specifications', 2))}
+                                  <input disabled={scans.has(item.budgetItemId) || (!confirmedProject || !canAccess(user, 'specifications', 2))}
                                     type="checkbox"
                                     aria-label={`Отметка: ${item.name}`}
                                     checked={item.return_picked}
@@ -3010,7 +2917,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                                     checked={item.picked}
                                     onChange={(e) => handlePickedChange(item.budgetItemId, e.target.checked)}
                                     className="w-4 h-4 cursor-pointer rounded border-orange-700 bg-gray-800 text-orange-600"
-                                    disabled={(!!eventDetails?.equipment_shipped) || (!confirmedProject || !canAccess(user, 'specifications', 2))}
+                                    disabled={scans.has(item.budgetItemId) || (!!eventDetails?.equipment_shipped) || (!confirmedProject || !canAccess(user, 'specifications', 2))}
                                   />
                                 )}
                               </label>)}
@@ -3018,6 +2925,7 @@ function ScopedWarehouseSpecification({ eventId, budgetName, budgetId }: Warehou
                             <td className="px-3 py-1.5">
                               {item.physicalWithContents && groupButton(item)}
                               <div className="text-xs text-white font-medium" style={{ paddingLeft: (treeRows.get(item.budgetItemId)?.ancestors.length ?? 0) * 14 }}>{item.name}</div>
+                              {scanLabel(item)}
                               {item.parentName && !treeRows.get(item.budgetItemId)?.ancestors.length && (
                                 <div className="text-xs text-orange-400 mt-0.5">↳ {item.parentName}</div>
                               )}

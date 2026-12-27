@@ -1,21 +1,29 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Package, QrCode, RefreshCw, Undo2 } from 'lucide-react';
-import { inventoryProgress, listInventoryBookings, scanInventoryAsset, type InventoryBooking, type InventoryPlan } from '../lib/serializedInventory';
+import { inventoryProgress, scanInventoryAsset, type InventoryBooking, type InventoryPlan } from '../lib/serializedInventory';
+import { supabase } from '../lib/supabase';
 import { getErrorMessage } from '../lib/errors';
 
-export function SpecificationQrPanel({eventId,budgetId,plan,editable,shipped,returned}:{eventId:string;budgetId:string;plan:InventoryPlan[];editable:boolean;shipped:boolean;returned:boolean}) {
-  const [bookings,setBookings]=useState<InventoryBooking[]>([]);
+export function SpecificationQrPanel({eventId,budgetId,plan,editable,shipped,returned,bookings,refresh,loaded}:{bookings:InventoryBooking[];refresh:()=>Promise<void>;loaded:boolean;eventId:string;budgetId:string;plan:InventoryPlan[];editable:boolean;shipped:boolean;returned:boolean}) {
+
   const [code,setCode]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
-  const [loaded,setLoaded]=useState(false);
-  const refresh=useCallback(async()=>{try{setBookings(await listInventoryBookings(eventId,budgetId));setLoaded(true);setError('');}catch(e){setError(getErrorMessage(e));}},[eventId,budgetId]);
+  const [cases,setCases]=useState<{qr_code:string;serial_number:string|null;equipment:{name:string}|null}[]>([]);
   useEffect(()=>{
-    void refresh();
-    const timer=window.setInterval(()=>void refresh(),15000);
-    return()=>window.clearInterval(timer);
-  },[refresh]);
+    let current=true;
+    async function load(){
+      const {data,error}=await supabase.from('inventory_cases')
+        .select('qr_code,serial_number,equipment:equipment_items(name)')
+        .eq('sealed',true).eq('status','in_stock').order('serial_number');
+      if(!current)return;
+      if(error)setError(getErrorMessage(error));
+      else setCases((data??[]) as unknown as typeof cases);
+    }
+    if(editable&&!shipped)void load();
+    return ()=>{current=false};
+  },[editable,shipped,bookings]);
   const action=async(qr:string,mode:'pack'|'return'|'undo')=>{
     setBusy(true);setError('');setMessage('');
     try{const count=await scanInventoryAsset(eventId,budgetId,qr,mode);setCode('');await refresh();setMessage(mode==='pack'?'Учтено физических объектов: '+count:mode==='undo'?'Сборка отменена':'Принято физических объектов: '+count);}
@@ -26,11 +34,18 @@ export function SpecificationQrPanel({eventId,budgetId,plan,editable,shipped,ret
   const canScan=editable&&!returned;
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="flex items-center gap-2 font-semibold text-white"><QrCode size={18}/> QR-комплектация</h3>
+      <h3 className="flex items-center gap-2 font-semibold text-white"><QrCode size={18}/> Кейсы и QR</h3>
       <button type="button" className="flex min-h-11 items-center gap-2 rounded border border-gray-700 px-3 text-sm text-gray-300" onClick={()=>void refresh()}><RefreshCw size={15}/> Обновить</button>
     </div>
-    <p className="text-sm text-gray-400">Сканирование комплектует физические экземпляры, не меняя смету. Один код закрытого кейса учитывает его фактическое содержимое. Ручные отметки основного списка остаются отдельными.</p>
-    {canScan&&<form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();if(code.trim())void action(code,shipped?'return':'pack');}}>
+    <p className="text-sm text-gray-400">Сканирование комплектует физические экземпляры, не меняя смету. Один код закрытого кейса учитывает его фактическое содержимое. Прогресс виден в основном списке. Галочка появится, когда собраны все экземпляры позиции.</p>
+    {canScan&&!shipped&&<select aria-label="Добавить кейс по номеру" value="" disabled={busy||!loaded}
+      className="min-h-12 w-full rounded border border-gray-700 bg-gray-950 px-3 text-sm text-white"
+      onChange={e=>{if(e.target.value)void action(e.target.value,'pack')}}>
+      <option value="">Добавить опломбированный кейс по номеру…</option>
+      {cases.filter(c=>!roots.some(b=>b.qr_code===c.qr_code)).map(c=>
+        <option key={c.qr_code} value={c.qr_code}>{c.serial_number || c.qr_code} · {c.equipment?.name}</option>)}
+    </select>}
+    {canScan&&<form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();if(!busy&&loaded&&code.trim())void action(code,shipped?'return':'pack');}}>
       <input autoComplete="off" autoFocus aria-label="QR-код кейса или прибора" value={code} onChange={e=>setCode(e.target.value)} placeholder="Отсканируйте QR (или введите код)" className="min-h-12 min-w-0 flex-1 rounded border border-gray-700 bg-gray-950 px-3 text-sm text-white"/>
       <button disabled={busy||!loaded||!code.trim()} className="min-h-12 rounded bg-accent-500 px-4 font-medium text-gray-950 disabled:opacity-40">{shipped?'Принять':'Собрать'}</button>
     </form>}

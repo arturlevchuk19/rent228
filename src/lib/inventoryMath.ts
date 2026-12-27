@@ -35,3 +35,19 @@ export function inventoryProgress(plan: InventoryPlan[], bookings: InventoryBook
   }
   return [...counts].map(([equipmentId,row])=>({equipmentId,...row,remaining:Math.max(0,row.planned-row.packed),extra:Math.max(0,row.packed-row.planned)}));
 }
+
+// Allocate a scanned unit once, even when several screens use the same model.
+export function allocateScans<T extends InventoryPlan & {budgetItemId:string}>(plan:T[], bookings:InventoryBooking[]) {
+  const totals=new Map(inventoryProgress(plan,bookings).map(row=>[row.equipmentId,row]));
+  const result=new Map<string,{packed:number;returned:number}>();
+  for(const item of plan) {
+    const row=totals.get(item.equipmentId);
+    if(!row?.packed) continue;
+    const packed=Math.min(row.packed,item.quantity);
+    const returned=Math.min(row.returned,packed);
+    row.packed-=packed;
+    row.returned-=returned;
+    result.set(item.budgetItemId,{packed,returned});
+  }
+  return result;
+}
