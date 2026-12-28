@@ -586,3 +586,16 @@ assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);
   assert.equal(reportVehicleName('Ford Transit 350'), 'Ford Transit 350');
   assert.equal(reportVehicleName('MAN · TGL · 4321 AC-5'), 'MAN · TGL');
 }
+
+{
+  const { balanceBreakdown } = load(resolve('src/lib/personnelLedger.ts'));
+  const data = { ...ledger, moves: [{kind:'opening',personnel_id:'a',period_date:'2026-11-30',cash:-385,card:0}],
+    payouts:[{personnel_id:'a',date:'2026-12-24',amount:1000,channel:'cash',shifted:504,paid_at:'2026-12-24'}] };
+  const lines = ledgerLines(data, emptyReport,'2026-12');
+  lines.push({person:'a',date:'2026-12-02',accrued:4806.2,cash:4806.2,card:0,title:'Работы'});
+  const accounts = ledgerBalances(lines,'2026-12-01','2026-12-31',ledger.personnel);
+  assert.deepEqual(balanceBreakdown(accounts,'2026-12-01','cash').map(g=>g.amount),[-385,4806.2,504,-1000]);
+  assert.equal(totalDue(accounts).cash,3925.2);
+  assert.equal(balanceBreakdown(accounts,'2026-12-01','card')[0].amount,-504);
+  assert.deepEqual(balanceBreakdown(accounts,'2026-12-01','cash','b'),[]);
+}
