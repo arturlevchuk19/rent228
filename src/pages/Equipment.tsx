@@ -32,7 +32,7 @@ function isVirtualType(type: string) {
 
 export function Equipment() {
   const { user } = useAuth();
-  const showPriceAndActions = user?.role === 'admin' || user?.role === 'superuser';
+  const showPriceAndActions = canAccess(user, 'equipment', 2) && ['admin', 'superuser', 'clerk'].includes(user?.role ?? '');
   const [items, setItems] = useState<EquipmentItem[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);

@@ -33,13 +33,12 @@ export function defaultPermissions(role: UserRole): Permissions {
     return permissions;
   }
   for (const key of ['calendar', 'events', 'equipment', 'dashboard', 'specifications'] as AppModule[]) permissions[key] = 1;
-  if (role === 'clerk' || role === 'foreman') {
+  if (role === 'foreman') {
     for (const key of ['events', 'equipment', 'budgets', 'logistics'] as AppModule[]) permissions[key] = 2;
   }
   if (role === 'clerk') {
-    permissions.users = 2;
-    permissions.specifications = 3;
-    permissions.staff = 2;
+    for (const key of ['calendar','events','budgets','specifications','equipment','contacts',
+      'templates','staff','dashboard','logistics','users'] as AppModule[]) permissions[key] = 3;
   }
   if (role === 'staff') permissions.dashboard = 0;
   if (role === 'foreman' || role === 'warehouse') permissions.specifications = 2;

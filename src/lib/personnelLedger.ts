@@ -80,3 +80,31 @@ export function suggestedShift(balance: Balance | undefined, channel: 'cash' | '
   const other = channel === 'cash' ? 'card' : 'cash';
   return Math.max(0, Math.min(amount, sum([amount,-balance.due[channel]]), balance.due[other]));
 }
+
+// Use the same signed postings as balances(), including transfers and voids.
+export function balanceBreakdown(accounts: Balance[], start: string, channel: 'cash' | 'card' | 'total', person?: string) {
+  const groups = new Map<string, { name: string; date: string; title: string; amount: number }[]>();
+  for (const account of accounts) {
+    if (person && account.id !== person) continue;
+    const add = (label: string, amount: number, title: string, date = '') => {
+      if (!amount) return;
+      const entries = groups.get(label) ?? [];
+      entries.push({name: account.name, date, title, amount});
+      groups.set(label, entries);
+    };
+    add('Входящий остаток', account.initial[channel], 'Остаток на начало периода');
+    const history = account.history.filter(line => line.date >= start && !line.audit?.void_at);
+    // An opening entry replaces all preceding postings for that employee.
+    const from = history.map(line => !!line.opening).lastIndexOf(true) + 1;
+    for (const line of history.slice(from)) {
+      const amount = channel === 'total' ? sum([line.cash,line.card]) : line[channel];
+      const label = line.move ? kinds[line.move.kind] : line.payout ? 'Выплаты и авансы'
+        : line.accrued !== undefined ? 'Начисления без уже оплаченных работ' : 'Перенос при выплате';
+      add(label, amount, line.title, line.date);
+    }
+  }
+  const order = ['Входящий остаток', 'Начисления без уже оплаченных работ', kinds.adjust,
+    kinds.refund, kinds.transfer, 'Перенос при выплате', 'Выплаты и авансы'];
+  return [...groups].map(([label, entries]) => ({label, entries, amount: sum(entries.map(e=>e.amount))}))
+    .sort((a,b)=>order.indexOf(a.label)-order.indexOf(b.label));
+}

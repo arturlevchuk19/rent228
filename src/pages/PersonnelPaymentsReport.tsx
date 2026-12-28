@@ -8,7 +8,7 @@ import { useLayoutEffect, useCallback, useMemo, useEffect, useRef, useState } fr
 import { createPortal } from 'react-dom';
 import { Download, Maximize, Pencil, X, ChevronDown, Banknote, CreditCard, Wallet, RefreshCw } from 'lucide-react';
 import { Calendar } from './Calendar';
-import { balances, ledgerLines, totalDue, type LedgerData } from '../lib/personnelLedger';
+import { balanceBreakdown, balances, ledgerLines, totalDue, type LedgerData } from '../lib/personnelLedger';
 import { PersonnelLedger } from '../components/PersonnelLedger';
 import { PersonnelReportPayouts } from '../components/PersonnelReportPayouts';
 import { PeoplePicker } from '../components/PeoplePicker';
@@ -60,6 +60,7 @@ export default function PersonnelPaymentsReport() {
   const [refreshing, setRefreshing] = useState(false);
   const previousPeriod = useRef('');
   const [history, setHistory] = useState(false);
+  const [breakdown, setBreakdown] = useState<{channel:'cash'|'card'|'total'; id?:string}>();
   const [details, setDetails] = useState<{ title: string; ids: Set<string> }>();
   const [fullScreen, setFullScreen] = useState(false);
   const [staff, setStaff] = useState<Set<string>>(new Set());
@@ -129,6 +130,7 @@ export default function PersonnelPaymentsReport() {
       setPerson('');
       selectEntry(undefined);
       setDetails(undefined);
+      setBreakdown(undefined);
     }
     void loadLedger();
     const sequence = requestId;
@@ -180,6 +182,8 @@ export default function PersonnelPaymentsReport() {
   const people = new Map(payoutRows.filter(row => row.personKey).map(row => [row.personKey, row.name]));
   const rows = payoutRows.filter(row => !person || row.personKey === person);
   const amountDue = totalDue(accounts, person);
+  const balanceTitles = {cash:'Остаток наличными к выплате',card:'Остаток безналичными к выплате',total:'Остаток к выплате'};
+  const interval = week === null ? 'за месяц' : 'за неделю';
   const periodAccrued = reportPaymentBalance(rows, reportPayouts).accrued;
   const byPerson = new Map<string, PayoutRow[]>();
   for (const row of rows) {
@@ -268,7 +272,13 @@ export default function PersonnelPaymentsReport() {
       aria-label={`Показать ${title.toLowerCase()}, ${amount} BYN`}
       onClick={() => setDetails({ title, ids: new Set(entries.map(row => row.id)) })}>{amount}</button>;
   };
-  const renderSummary = (entries: PayoutRow[], index: number, value: number) => {
+  const renderSummary = (entries: PayoutRow[], index: number, value: number, id?:string) => {
+    if (index >= 7) {
+      const channel = (['cash','card','total'] as const)[index-7];
+      return <button type="button" aria-haspopup="dialog" className="min-h-8 underline underline-offset-2"
+        aria-label={balanceTitles[channel] + ', ' + money.format(value)}
+        onClick={()=>setBreakdown({channel,id:id || person})}>{moneyCell(value)}</button>;
+    }
     const matches = detailFilters[index];
     return index < detailFilters.length && (index === 0 || week === null)
       ? renderDetailTotal(entries.filter(matches), totalColumns[index])
@@ -389,7 +399,7 @@ export default function PersonnelPaymentsReport() {
             })}
             {shown.map(({ columns }) => columns.map(col => renderColumn(col, dense, key)))}
             {standalone && <td className={sheetNumber}>{entries.filter(row => !row.eventId && !row.warehouse && !isOtherExpense(row)).map(entry => renderWork(entry, dense))}</td>}
-            {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} ${index === 9 ? 'font-semibold' : 'font-medium'}`} data-negative={personTotals.get(key)![index] < 0}>{renderSummary(entries, index, personTotals.get(key)![index])}</td>)}
+            {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} ${index === 9 ? 'font-semibold' : 'font-medium'}`} data-negative={personTotals.get(key)![index] < 0}>{renderSummary(entries, index, personTotals.get(key)![index], key)}</td>)}
           </tr>)}
         </tbody>
         <tfoot className="bg-[#efefef] font-semibold"><tr>
@@ -400,11 +410,22 @@ export default function PersonnelPaymentsReport() {
           {visibleTotals.map(({index}) => <td key={totalColumns[index]} className={`${sheetNumber} ${totalColors[index]} ${index === 9 ? 'font-semibold' : ''}`} data-negative={periodTotals[index] < 0}>{renderSummary(rows, index, periodTotals[index])}</td>)}
         </tr>
         {visibleTotals.length > 0 && <tr>
-          <th scope="row" className={frozen + ' bg-[#efefef]'}>Начислено</th>
+          <th scope="row" className={frozen + ' bg-[#efefef]'}>Сверка</th>
           {detailColumns > 0 && <td colSpan={detailColumns} />}
           <td colSpan={visibleTotals.length} className={sheetCell + ' text-right'}>
-            <span className="inline-block bg-[#d9ead3] p-1">Итого наличными {money.format(periodAccrued.cash)}</span>{' '}
-            <span className="inline-block bg-[#cfe2f3] p-1">Итого безналичными {money.format(periodAccrued.card)}</span>
+            <div className="grid gap-1 whitespace-normal text-left sm:grid-cols-2">
+              {(['cash','card'] as const).map(channel=>{
+                const title='Начислено '+(channel==='cash'?'наличными ':'безналичными ')+interval;
+                return <div key={channel} className={channel==='cash'?'bg-[#d9ead3]':'bg-[#cfe2f3]'}>
+                  <button type="button" aria-haspopup="dialog" className="block min-h-9 p-1 text-left underline underline-offset-2"
+                    onClick={()=>setDetails({title,ids:new Set(rows.filter(row=>row.payment===channel).map(row=>row.id))})}>
+                    {title} {money.format(periodAccrued[channel])}
+                  </button>
+                  <button type="button" aria-haspopup="dialog" className="block min-h-9 p-1 text-left underline underline-offset-2"
+                    onClick={()=>setBreakdown({channel,id:person})}>{balanceTitles[channel]} {money.format(amountDue[channel])}</button>
+                </div>;
+              })}
+            </div>
           </td>
         </tr>}</tfoot>
       </table>
@@ -497,6 +518,20 @@ export default function PersonnelPaymentsReport() {
     {selection && data && payoutData && canEdit && <ReportEntryEditor row={selection} events={data.events} claims={data.claims}
       onClose={() => selectEntry(undefined)}
       onSaved={() => { selectEntry(undefined); setReload(n => n + 1); }} />}
+    {breakdown && <PeoplePicker drawer fixedHeader title={balanceTitles[breakdown.channel]} closeLabel="Закрыть расшифровку"
+      onClose={()=>setBreakdown(undefined)}>
+      <p className="text-sm text-gray-400">{periodLabel} · BYN</p>
+      <p className="my-3 text-sm">Отрицательный остаток уменьшает сумму к выплате. Перенос между наличными и картой не меняет общий долг.</p>
+      {balanceBreakdown(accounts,periodStart,breakdown.channel,breakdown.id).map(group=>
+        <details key={group.label} className="border-t border-gray-800 py-3">
+          <summary className="cursor-pointer"><strong className="float-right ml-2 tabular-nums">{money.format(group.amount)}</strong>{group.label}</summary>
+          {group.entries.map((entry,i)=><div key={i} className="mt-2 flex justify-between gap-2 text-sm">
+            <div>{entry.name}<p className="text-xs text-gray-400">{entry.date && shortDate(entry.date)+' · '}{entry.title}</p></div>
+            <span className="whitespace-nowrap tabular-nums">{money.format(entry.amount)}</span>
+          </div>)}
+        </details>)}
+      <p className="border-t border-gray-700 pt-3 text-right font-semibold">Итого {money.format(totalDue(accounts,breakdown.id)[breakdown.channel])} BYN</p>
+    </PeoplePicker>}
     {details && <PeoplePicker drawer fixedHeader title={details.title} closeLabel="Закрыть детализацию"
       onClose={() => { setDetails(undefined); }}>
       <div className="space-y-3">
@@ -549,7 +584,9 @@ export default function PersonnelPaymentsReport() {
             <div key={label} className={`rounded-xl border p-4 ${i ? 'border-gray-800 bg-gray-900' : 'col-span-2 border-accent-800 bg-accent-900 sm:col-span-1'}`}>
               <dt className="flex items-center gap-2 text-sm text-gray-300"><Icon size={17} className="text-accent-400" />{label}</dt>
               <dd className={`mt-2 break-words text-lg font-semibold tabular-nums lg:text-2xl ${value < 0 ? 'text-red-300' : i ? '' : 'text-accent-300'}`}>
-                {money.format(value)} <span className="text-xs font-medium text-gray-400">BYN</span></dd>
+                <button type="button" aria-haspopup="dialog" className="underline underline-offset-4"
+                  onClick={()=>setBreakdown({channel:i===1?'cash':i===2?'card':'total',id:person})}>
+                  {money.format(value)} <span className="text-xs font-medium text-gray-400">BYN</span></button></dd>
             </div>)}
         </dl>
         {selectedEvent && <p className="text-sm text-gray-300">Показано одно мероприятие. Суммы к выплате и итоговые столбцы относятся ко всему выбранному периоду.</p>}
