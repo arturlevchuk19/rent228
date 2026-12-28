@@ -287,6 +287,26 @@ export default function PersonnelPaymentsReport() {
   const detailEntries = details ? rows.filter(row => details.ids.has(row.id)) : [];
   const venues = new Map(groups.map(({ event }) => [event.id, event.venue]));
   const interactive = canEdit && !exportOpen && !refreshing;
+  const [deletingExpense, setDeletingExpense] = useState(false);
+  const canDeleteExpense = interactive && canAccess(user, 'personnel-report', 3) && canAccess(user, 'payments', 3);
+  const deletePaidExpense = async (row: PayoutRow) => {
+    const source = row.expenseClaim;
+    if (!canDeleteExpense || !row.paid || source?.revision === undefined || deletingExpense) return;
+    if (!window.confirm(`Удалить выплаченный расход «${source.description || row.work}» на ${money.format(row.amount)} BYN (${row.name})? Сумма заявки уменьшится. Изменение сохранится в истории.`)) return;
+    setDeletingExpense(true);
+    try {
+      const { error } = await supabase.rpc('personnel_report_delete_paid_expense', {
+        p_claim: source.id, p_revision: source.revision, p_line: source.index,
+      });
+      if (error) throw error;
+      setDetails(undefined);
+      setReload(n => n + 1);
+    } catch (caught) {
+      window.alert(getErrorMessage(caught));
+    } finally {
+      setDeletingExpense(false);
+    }
+  };
   const edit = (row: PayoutRow) => {
     setDetails(undefined);
     selectEntry(row);
@@ -547,6 +567,9 @@ export default function PersonnelPaymentsReport() {
               </div>
               <strong className="tabular-nums">{money.format(row.amount)} BYN</strong>
             </div>
+            {canDeleteExpense && row.paid && row.expenseClaim?.revision !== undefined &&
+              <button type="button" disabled={deletingExpense} onClick={() => void deletePaidExpense(row)}
+                className="min-h-11 text-sm text-red-300 hover:underline">Удалить выплаченный расход</button>}
             {interactive && !row.paid && <button type="button" className="min-h-11 text-sm text-accent-300 hover:underline"
               onClick={() => edit(row)}>Изменить или удалить</button>}
           </li>)}
