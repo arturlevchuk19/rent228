@@ -15,7 +15,7 @@ import { useAuth } from '../contexts/authContext';
 import { canAccess } from '../lib/roles';
 import { getErrorMessage } from '../lib/errors';
 import { MobileHeaderContent } from '../components/MobileHeaderContent';
-import { saveAccountingEventMarker, type AccountingMarkerColor, claimBootstrap,claimWorks,listClaims,findClaimById,saveClaim,submitClaimCorrection,accrueClaimVehicle,deleteClaimDraft,reviewClaim,claimHistory,saveClaimRates,uploadClaimReceipt,openClaimReceipt,minskToday,minskInput,lineEstimate,claimLineError,sumClaimAmounts,CLAIM_STATES,type EmployeeClaim,type ClaimBootstrap,type ClaimLine,type ClaimKind,type ClaimRates,type ClaimPerson } from '../lib/employeeClaims';
+import { saveAccountingEventMarker, type AccountingMarkerColor, claimBootstrap,claimWorks,listClaims,findClaimById,saveClaim,submitClaimCorrection,accrueClaimVehicle,deleteClaimDraft,cancelExpensePayment,reviewClaim,claimHistory,saveClaimRates,uploadClaimReceipt,openClaimReceipt,minskToday,minskInput,lineEstimate,claimLineError,sumClaimAmounts,CLAIM_STATES,type EmployeeClaim,type ClaimBootstrap,type ClaimLine,type ClaimKind,type ClaimRates,type ClaimPerson } from '../lib/employeeClaims';
 import { Calendar } from './Calendar';
 import { PeoplePicker } from '../components/PeoplePicker';
 import { ClaimPersonPicker } from '../components/ClaimPersonPicker';
@@ -676,7 +676,14 @@ const ClaimEditor = forwardRef<ClaimEditorHandle, {
        <button type="button" disabled={busy || dirty} className={`${secondary} text-red-400`} onClick={() => void perform(() => reviewClaim(claim, 'reject', note))}>Отклонить</button>
      </div>
    </details>}
-   {claim&&<><button type="button" className={secondary} onClick={()=>{void claimHistory(claim.id).then(setHistory).catch(caught=>setError(getErrorMessage(caught)));}}><History className="mr-1 inline h-4 w-4"/>История изменений</button>{history&&<ol className="space-y-2 text-xs text-gray-400">{history.map(row=><li key={row.id}>{date(row.created_at)} · {({save:'Сохранение',delete_paid_expense:'Удаление выплаченного расхода',report_expense:'Изменение расхода в отчёте',approve:'Утверждение',pay:'Отметка выплаты',reject:'Отклонение',return:'Возврат',withdraw:'Возврат в черновик'} as Record<string,string>)[row.action]||row.action}{row.after_value?.total!==undefined&&` · ${money(row.after_value.total)} BYN`}{row.after_value?.review_note&&` · ${row.after_value.review_note}`}</li>)}</ol>}</>}
+   {manager && canAccess(user, 'payments', 3) && claim?.state === 'paid' && claim.total > 0 &&
+     claim.lines.length > 0 && claim.lines.every(line => isExpenseKind(line.kind)) &&
+     <button type="button" disabled={busy} className={secondary + ' text-red-300'} onClick={() => {
+       if (window.confirm(`Отменить отметку о выплате ${money(claim.total)} BYN по заявке «${claim.event_name}»? Заявка вернётся в статус «Утверждено». Расходы и чеки сохранятся. Деньги автоматически не возвращаются.`)) {
+         void perform(() => cancelExpensePayment(claim));
+       }
+     }}>Отменить выплату</button>}
+   {claim&&<><button type="button" className={secondary} onClick={()=>{void claimHistory(claim.id).then(setHistory).catch(caught=>setError(getErrorMessage(caught)));}}><History className="mr-1 inline h-4 w-4"/>История изменений</button>{history&&<ol className="space-y-2 text-xs text-gray-400">{history.map(row=><li key={row.id}>{date(row.created_at)} · {({save:'Сохранение',cancel_expense_payment:'Отмена выплаты',delete_paid_expense:'Удаление выплаченного расхода',report_expense:'Изменение расхода в отчёте',approve:'Утверждение',pay:'Отметка выплаты',reject:'Отклонение',return:'Возврат',withdraw:'Возврат в черновик'} as Record<string,string>)[row.action]||row.action}{row.after_value?.total!==undefined&&` · ${money(row.after_value.total)} BYN`}{row.after_value?.review_note&&` · ${row.after_value.review_note}`}</li>)}</ol>}</>}
       {ownClaim && claim?.state === 'draft' && <button type="button" disabled={busy}
         className={`${secondary} inline-flex items-center gap-2 text-red-400`}
         onClick={() => {

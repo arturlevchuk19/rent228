@@ -71,3 +71,10 @@ export async function uploadClaimReceipt(file:File,folder:string){const photo=aw
 export async function openClaimReceipt(path:string){const {data,error}=await supabase.storage.from('claim-receipts').createSignedUrl(path,120);if(error)throw error;return data.signedUrl;}
 export { minskToday, minskInput, minskInstant, tripRate, lineEstimate, claimLineError, sumClaimAmounts } from './employeeClaimMath';
 import { minskInstant } from './employeeClaimMath';
+
+export async function cancelExpensePayment(claim: EmployeeClaim) {
+  const { error } = await supabase.rpc('employee_claim_cancel_expense_payment', {
+    p_claim: claim.id, p_revision: claim.revision,
+  });
+  if (error) throw error;
+}
