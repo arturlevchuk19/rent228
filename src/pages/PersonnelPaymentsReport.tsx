@@ -168,7 +168,7 @@ export default function PersonnelPaymentsReport() {
         ], periodLabel, people.get(person));
       } else {
         const { downloadPersonnelPaymentsWord } = await import('../lib/personnelPaymentsExport');
-        downloadPersonnelPaymentsWord(report, periodLabel, person, people.get(person), reportPayouts, amountDue);
+        downloadPersonnelPaymentsWord(report, periodLabel, person, people.get(person), reportPayouts, amountDue, accounts);
       }
       setExportOpen(false);
     } catch (caught) {

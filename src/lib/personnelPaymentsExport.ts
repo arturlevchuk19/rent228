@@ -186,21 +186,46 @@ export function buildPaymentReportParagraphs(report: Report, periodLabel: string
 const xmlEscape = (text: string) => text.replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export function buildPaymentReportDocx(paragraphs: Paragraph[]): Uint8Array {
+type SummaryAccount = Pick<import('./personnelLedger').Balance, 'id' | 'name' | 'due'>;
+
+function balanceTable(accounts: SummaryAccount[]) {
+  if (!accounts.length) return '';
+  const currency = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const widths = [3750, 2350, 2200, 1900];
+  const row = (cells: string[], kind: 'header' | 'total' | 'employee') => {
+    const header = kind === 'header';
+    const fill = header ? '193A54' : kind === 'total' ? 'CEEAE4' : 'F1F5F9';
+    return `<w:tr><w:trPr><w:cantSplit/>${header ? '<w:tblHeader/>' : ''}</w:trPr>` +
+      cells.map((value, i) => `<w:tc><w:tcPr><w:tcW w:w="${widths[i]}" w:type="dxa"/><w:shd w:fill="${fill}"/></w:tcPr>
+        <w:p><w:pPr><w:spacing w:before="66" w:after="66"/><w:jc w:val="${i ? 'right' : 'left'}"/></w:pPr>
+        <w:r><w:rPr>${kind !== 'employee' || i === 3 ? '<w:b/>' : ''}<w:color w:val="${header ? 'FFFFFF' : '193A54'}"/><w:sz w:val="20"/></w:rPr>
+        <w:t>${xmlEscape(value)}</w:t></w:r></w:p></w:tc>`).join('') + '</w:tr>';
+  };
+  const keys = ['cash', 'card', 'total'] as const;
+  return '<w:p><w:pPr><w:keepNext/><w:pageBreakBefore/><w:spacing w:after="180"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="28"/></w:rPr><w:t>Итоговая сводка по сотрудникам, BYN</w:t></w:r></w:p>' +
+    '<w:tbl><w:tblPr><w:tblW w:w="10200" w:type="dxa"/></w:tblPr><w:tblGrid>' +
+    widths.map(w => `<w:gridCol w:w="${w}"/>`).join('') + '</w:tblGrid>' +
+    row(['Сотрудник', 'Остаток наличными', 'Остаток на карту', 'Всего'], 'header') +
+    accounts.map(a => row([a.name, ...keys.map(k => currency.format(a.due[k]))], 'employee')).join('') +
+    row(['Итого', ...keys.map(k => currency.format(sumClaimAmounts(accounts.map(a => a.due[k]))))], 'total') +
+    '</w:tbl>';
+}
+
+export function buildPaymentReportDocx(paragraphs: Paragraph[], accounts: SummaryAccount[] = []): Uint8Array {
   const sizes = { title: 36, heading: 28, subheading: 23, total: 22 };
   const body = paragraphs.map(({ style, text, keepNext }) =>
     `<w:p><w:pPr>${keepNext || (style && style !== 'total') ? '<w:keepNext/>' : ''}<w:spacing w:before="${style ? 160 : 0}" w:after="100"/></w:pPr><w:r><w:rPr>${style ? '<w:b/>' : ''}<w:sz w:val="${style ? sizes[style] : 22}"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>`).join('');
   return zipSync({
     '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
     '_rels/.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
-    'word/document.xml': strToU8(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850" w:header="420" w:footer="420" w:gutter="0"/></w:sectPr></w:body></w:document>`),
+    'word/document.xml': strToU8(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}${balanceTable(accounts)}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850" w:header="420" w:footer="420" w:gutter="0"/></w:sectPr></w:body></w:document>`),
   });
 }
 
-export function downloadPersonnelPaymentsWord(report: Report, periodLabel: string, personKey: string, personName?: string, payouts: PersonnelReportPayout[] = [], balance?: { cash: number; card: number; total: number }) {
+export function downloadPersonnelPaymentsWord(report: Report, periodLabel: string, personKey: string, personName?: string, payouts: PersonnelReportPayout[] = [], balance?: { cash: number; card: number; total: number }, accounts: SummaryAccount[] = []) {
   const paragraphs = buildPaymentReportParagraphs(report, periodLabel, personKey, personName, payouts, balance);
   const filename = `Отчёт по выплатам — ${periodLabel}.docx`;
-  const bytes = buildPaymentReportDocx(paragraphs);
+  const bytes = buildPaymentReportDocx(paragraphs, accounts.filter(a => !personKey || a.id === personKey));
   const url = URL.createObjectURL(new Blob([bytes.slice().buffer], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
   const link = document.createElement('a');
   link.href = url;
