@@ -215,10 +215,14 @@ assert.deepEqual(balances, {
   assert.equal(lines.at(-1), 'Левчук Артур: м (3ч) 75р, д (1ч) 25р, Загр/Разгр (4ч) 100р, сопр (10ч) 400р, водитель (50км) 50р, ИТОГО РАБОТЫ 600р, ИТОГО ДОСТАВКА 50р, Расходы: 55р');
   const summaryXml = fflate.strFromU8(fflate.unzipSync(buildPaymentReportDocx(paragraphs, [
     { id: 'a', name: 'А & Б', due: { cash: -10, card: 20.25, total: 10.25 } },
+    { id: 'zero', name: 'Без остатка', due: { cash: 0, card: 0, total: 0 } },
     { id: 'b', name: 'В', due: { cash: 0, card: 5, total: 5 } },
   ]))['word/document.xml']);
   assert.ok(summaryXml.indexOf('Итоговая сводка') > summaryXml.indexOf('Итого за период'));
-  assert.match(summaryXml, /А &amp; Б.*-10,00.*0,00.*Итого.*-10,00.*25,25.*15,25/s);
+  assert.doesNotMatch(summaryXml, /<w:tbl>/);
+  assert.match(summaryXml, /В — на карту 5,00, всего 5,00/);
+  assert.doesNotMatch(summaryXml, /Без остатка|наличными 0,00/);
+  assert.match(summaryXml, /А &amp; Б.*-10,00.*Итого.*-10,00.*25,25.*15,25/s);
   const xml = fflate.strFromU8(fflate.unzipSync(buildPaymentReportDocx(paragraphs))['word/document.xml']);
   assert.ok(xml.includes(lines.at(-1)));
 

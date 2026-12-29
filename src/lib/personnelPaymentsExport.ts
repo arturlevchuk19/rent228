@@ -6,6 +6,7 @@ import { eventWorkTotals, paymentCategory, reportPaymentBalance, type buildPerso
 interface Paragraph {
   text: string;
   keepNext?: boolean;
+  pageBreak?: boolean;
   style?: 'title' | 'heading' | 'subheading' | 'total';
 }
 
@@ -188,37 +189,36 @@ const xmlEscape = (text: string) => text.replace(/[^\t\n\r\u0020-\ud7ff\ue000-\u
 
 type SummaryAccount = Pick<import('./personnelLedger').Balance, 'id' | 'name' | 'due'>;
 
-function balanceTable(accounts: SummaryAccount[]) {
-  if (!accounts.length) return '';
+function balanceParagraphs(accounts: SummaryAccount[]): Paragraph[] {
   const currency = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const widths = [3750, 2350, 2200, 1900];
-  const row = (cells: string[], kind: 'header' | 'total' | 'employee') => {
-    const header = kind === 'header';
-    const fill = header ? '193A54' : kind === 'total' ? 'CEEAE4' : 'F1F5F9';
-    return `<w:tr><w:trPr><w:cantSplit/>${header ? '<w:tblHeader/>' : ''}</w:trPr>` +
-      cells.map((value, i) => `<w:tc><w:tcPr><w:tcW w:w="${widths[i]}" w:type="dxa"/><w:shd w:fill="${fill}"/></w:tcPr>
-        <w:p><w:pPr><w:spacing w:before="66" w:after="66"/><w:jc w:val="${i ? 'right' : 'left'}"/></w:pPr>
-        <w:r><w:rPr>${kind !== 'employee' || i === 3 ? '<w:b/>' : ''}<w:color w:val="${header ? 'FFFFFF' : '193A54'}"/><w:sz w:val="20"/></w:rPr>
-        <w:t>${xmlEscape(value)}</w:t></w:r></w:p></w:tc>`).join('') + '</w:tr>';
+  const format = (name: string, { cash, card, total }: SummaryAccount['due']) => {
+    const parts = [
+      hasAmount(cash) && `наличными ${currency.format(cash)}`,
+      hasAmount(card) && `на карту ${currency.format(card)}`,
+      hasAmount(total) && `всего ${currency.format(total)}`,
+    ].filter(Boolean);
+    return parts.length ? `${name} — ${parts.join(', ')}` : '';
   };
-  const keys = ['cash', 'card', 'total'] as const;
-  return '<w:p><w:pPr><w:keepNext/><w:pageBreakBefore/><w:spacing w:after="180"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="28"/></w:rPr><w:t>Итоговая сводка по сотрудникам, BYN</w:t></w:r></w:p>' +
-    '<w:tbl><w:tblPr><w:tblW w:w="10200" w:type="dxa"/></w:tblPr><w:tblGrid>' +
-    widths.map(w => `<w:gridCol w:w="${w}"/>`).join('') + '</w:tblGrid>' +
-    row(['Сотрудник', 'Остаток наличными', 'Остаток на карту', 'Всего'], 'header') +
-    accounts.map(a => row([a.name, ...keys.map(k => currency.format(a.due[k]))], 'employee')).join('') +
-    row(['Итого', ...keys.map(k => currency.format(sumClaimAmounts(accounts.map(a => a.due[k]))))], 'total') +
-    '</w:tbl>';
+  const lines = accounts.map(a => format(a.name, a.due)).filter(Boolean);
+  if (!lines.length) return [];
+  const sum = (key: keyof SummaryAccount['due']) => sumClaimAmounts(accounts.map(a => a.due[key]));
+  const total = format('Итого', { cash: sum('cash'), card: sum('card'), total: sum('total') });
+  const paragraphs: Paragraph[] = [
+    { style: 'heading', text: 'Итоговая сводка по сотрудникам, BYN', pageBreak: true },
+    ...lines.map((text, i) => ({ text, keepNext: !!total && i === lines.length - 1 })),
+  ];
+  if (total) paragraphs.push({ style: 'total', text: total });
+  return paragraphs;
 }
 
 export function buildPaymentReportDocx(paragraphs: Paragraph[], accounts: SummaryAccount[] = []): Uint8Array {
   const sizes = { title: 36, heading: 28, subheading: 23, total: 22 };
-  const body = paragraphs.map(({ style, text, keepNext }) =>
-    `<w:p><w:pPr>${keepNext || (style && style !== 'total') ? '<w:keepNext/>' : ''}<w:spacing w:before="${style ? 160 : 0}" w:after="100"/></w:pPr><w:r><w:rPr>${style ? '<w:b/>' : ''}<w:sz w:val="${style ? sizes[style] : 22}"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>`).join('');
+  const body = [...paragraphs, ...balanceParagraphs(accounts)].map(({ style, text, keepNext, pageBreak }) =>
+    `<w:p><w:pPr>${keepNext || (style && style !== 'total') ? '<w:keepNext/>' : ''}${pageBreak ? '<w:pageBreakBefore/>' : ''}<w:spacing w:before="${style ? 160 : 0}" w:after="100"/></w:pPr><w:r><w:rPr>${style ? '<w:b/>' : ''}<w:sz w:val="${style ? sizes[style] : 22}"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>`).join('');
   return zipSync({
     '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
     '_rels/.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
-    'word/document.xml': strToU8(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}${balanceTable(accounts)}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850" w:header="420" w:footer="420" w:gutter="0"/></w:sectPr></w:body></w:document>`),
+    'word/document.xml': strToU8(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850" w:header="420" w:footer="420" w:gutter="0"/></w:sectPr></w:body></w:document>`),
   });
 }
 
