@@ -1,5 +1,6 @@
 import { MapPin } from 'lucide-react';
 import { LoadingSkeleton } from '../components/LoadingSkeleton';
+import { supabase } from '../lib/supabase';
 import { watchAccountingChanges } from '../lib/accountingLive';
 import { ClaimDeliveryVehiclePicker } from '../components/ClaimDeliveryVehiclePicker';
 import { deliveryCategory } from '../lib/eventPeople';
@@ -104,10 +105,27 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
      events: current.events.map(event => event.id === eventId ? { ...event, accounting_marker_color: color } : event),
    });
  };
- const visible=rows.filter(row =>
-   (tab === 'archive' ? row.state === 'rejected' || row.state === 'paid' :
-     row.state === 'submitted' || row.state === 'draft') &&
-   (!review || accountingMonth(tab === 'archive' ? row.paid_at ?? row.updated_at : row.submitted_at ?? row.created_at) === month) &&
+ const [moderationCount, setModerationCount] = useState<number | null>(null);
+ const moderationOpen = tab === 'moderation';
+ useEffect(() => {
+   if (!review) return;
+   let active = true;
+   setModerationCount(null);
+   const nextMonth = new Date(Date.UTC(period.year, period.month + 1, 1)).toISOString().slice(0, 7);
+   supabase.from('accounting_work_corrections').select('id', { head: true, count: 'exact' })
+     .eq('state', 'submitted')
+     .gte('created_at', month + '-01T00:00:00+03:00')
+     .lt('created_at', nextMonth + '-01T00:00:00+03:00')
+     .then(({ count, error }) => {
+       if (active && !error) setModerationCount(count);
+     });
+   return () => { active = false; };
+ }, [review, month, period.year, period.month, refresh, refreshSignal, moderationOpen]);
+ const requests = rows.filter(row => (row.state === 'submitted' || row.state === 'draft') &&
+   (!review || accountingMonth(row.submitted_at ?? row.created_at) === month));
+ const current = tab === 'archive' ? rows.filter(row => (row.state === 'rejected' || row.state === 'paid') &&
+   (!review || accountingMonth(row.paid_at ?? row.updated_at) === month)) : requests;
+ const visible = current.filter(row =>
    (filter==='all'||row.state===filter) &&
    `${row.employee_name} ${row.event_name} ${row.lines.map(line => line.description || line.work_name || '').join(' ')}`
      .toLocaleLowerCase('ru-RU').includes(search.trim().toLocaleLowerCase('ru-RU')));
@@ -169,7 +187,11 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
   {review && <nav aria-label="Разделы расчётов" className="flex flex-wrap gap-x-3 border-b border-gray-800">
     {([['events', 'Мероприятия'], ['warehouse', 'Склад'], ['requests', 'Заявки сотрудников'], ['moderation', 'Модерация'], ['archive', 'Архив']] as const).map(([key, label]) =>
       <button type="button" key={key} aria-pressed={tab === key} className={`min-h-11 border-b-2 px-2 text-sm font-medium transition-colors ${tab === key ? 'border-accent-500 text-white' : 'border-transparent text-gray-300 hover:text-white'}`}
-        onClick={() => selectTab(key)}>{label}</button>)}
+        onClick={() => selectTab(key)}>
+        {label}
+        {key === 'requests' && !loading && !error && ` (${requests.length})`}
+        {key === 'moderation' && moderationCount !== null && ` (${moderationCount})`}
+      </button>)}
   </nav>}
   <div hidden={tab !== 'events'}>{review
     ? <AccountingEventWork editorUpdates={editorUpdates} onChanged={() => { setRefresh(value => value + 1); void load(); }} events={boot?.events ?? []} claims={rows}
