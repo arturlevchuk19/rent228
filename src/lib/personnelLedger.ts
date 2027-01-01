@@ -108,3 +108,22 @@ export function balanceBreakdown(accounts: Balance[], start: string, channel: 'c
   return [...groups].map(([label, entries]) => ({label, entries, amount: sum(entries.map(e=>e.amount))}))
     .sort((a,b)=>order.indexOf(a.label)-order.indexOf(b.label));
 }
+
+// Personal reports omit budget settings. Only the combined balance is meaningful;
+// payment methods come directly from the actual payout records.
+export type PersonalLedger = Pick<LedgerData, 'reports' | 'moves' | 'payouts'> & { personnel_id: string };
+export function personalStatement(data: PersonalLedger, month: string) {
+  const start = month + '-01';
+  const lines = ledgerLines({ ...data, personnel: [], closed: null },
+    data.reports[month] ?? { events: [], claims: [] }, month);
+  const account = balances(lines, start, month + '-31', []).find(row => row.id === data.personnel_id);
+  const history = (account?.history ?? []).filter(row => row.date >= start &&
+    (row.payout || row.move || row.paid)).reverse();
+  return {
+    initial: account?.initial.total ?? 0, accrued: account?.accrued ?? 0,
+    paid: account?.paid ?? 0, planned: account?.planned ?? 0, due: account?.due.total ?? 0,
+    adjustments: sum(history.filter(row => row.move && !row.opening && !row.audit?.void_at)
+      .map(row => sum([row.cash, row.card]))),
+    history,
+  };
+}

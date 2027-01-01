@@ -4,7 +4,8 @@ import { balances, ledgerLines, suggestedShift, type LedgerData, type Balance } 
 import { minskToday } from '../lib/employeeClaimMath';
 import { supabase } from '../lib/supabase';
 
-const field = 'min-h-11 w-full rounded-lg border border-gray-700 bg-gray-900 px-3 text-sm text-gray-100';
+const field = 'block box-border h-11 min-w-0 w-full max-w-full rounded-lg border border-gray-700 bg-gray-900 px-3 text-sm text-gray-100';
+const dateField = field + ' appearance-none text-left [&::-webkit-date-and-time-value]:min-w-0 [&::-webkit-date-and-time-value]:text-left';
 const button = 'min-h-11 rounded-lg bg-accent-500 px-4 text-sm font-semibold text-gray-950 disabled:opacity-50';
 const money = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -91,26 +92,26 @@ export function PersonnelReportPayouts({ data, accounts, start, end, canEdit, on
       }), sameMonth ? undefined : month);
     }}>
       <h2 className="font-semibold">Добавить выплату</h2>
-      <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="grid gap-1 text-sm">Сотрудник
+      <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">Сотрудник
           <select required className={field} value={person} onChange={event => setPerson(event.target.value)}>
             <option value="">Выберите сотрудника</option>
             {data.personnel.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select>
         </label>
-        <label className="grid gap-1 text-sm">Способ выплаты
+        <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">Способ выплаты
           <select className={field} value={channel} onChange={event => setChannel(event.target.value === 'card' ? 'card' : 'cash')}>
             <option value="cash">Наличными</option><option value="card">Безналом</option>
           </select>
         </label>
-        <label className="grid gap-1 text-sm">Статус выплаты
+        <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">Статус выплаты
           <select className={field} value={status} onChange={event => setStatus(event.target.value as typeof status)}>
             <option value="paid">Выплачено</option><option value="advance">Аванс</option><option value="planned">Запланировано</option>
           </select>
         </label>
-        <div className="grid gap-1 text-sm">
+        <div className="grid min-w-0 grid-cols-1 gap-1 text-sm">
           <label htmlFor="payout-period">Период выплаты</label>
-          <button id="payout-period" type="button" aria-haspopup="dialog" className={field + ' text-left capitalize'}
+          <button id="payout-period" type="button" aria-haspopup="dialog" className={field + ' text-left capitalize max-sm:text-base'}
             onClick={() => {
               setYear(Number(month.slice(0, 4)));
               calendar.current?.showModal();
@@ -142,14 +143,14 @@ export function PersonnelReportPayouts({ data, accounts, start, end, canEdit, on
             <button type="button" className={field} onClick={() => calendar.current?.close()}>Отмена</button>
           </dialog>
         </div>
-        <label className="grid gap-1 text-sm">Дата в расчётном периоде
-          <input required type="date" min={minDate} max={maxDate} className={field} value={date} onChange={event => setDate(event.target.value)} />
+        <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">Дата в расчётном периоде
+          <input required type="date" min={minDate} max={maxDate} className={dateField} value={date} onChange={event => setDate(event.target.value)} />
         </label>
-        <label className="grid gap-1 text-sm">Сумма, BYN
+        <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">Сумма, BYN
           <input required inputMode="decimal" className={field} value={amount} onChange={event => setAmount(event.target.value)} />
         </label>
-        {status !== 'planned' && <label className="grid gap-1 text-sm">Фактическая дата выплаты
-          <input required type="date" max={minskToday()} className={field} value={actual} onChange={event => setActual(event.target.value)} />
+        {status !== 'planned' && <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">Фактическая дата выплаты
+          <input required type="date" max={minskToday()} className={dateField} value={actual} onChange={event => setActual(event.target.value)} />
         </label>}
       </fieldset>
       <p className="text-sm text-gray-400">Остаток меняется в расчётном периоде. Фактическая дата сохраняется в истории.</p>

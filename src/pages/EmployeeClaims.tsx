@@ -1,3 +1,4 @@
+import { PersonalPayments } from '../components/PersonalPayments';
 import { MapPin } from 'lucide-react';
 import { LoadingSkeleton } from '../components/LoadingSkeleton';
 import { supabase } from '../lib/supabase';
@@ -54,7 +55,7 @@ export function Accounting({ refreshSignal, onPendingChange }: { refreshSignal?:
 export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{review?:boolean; refreshSignal?: number; onPendingChange?: (eventId: string, pending: boolean) => void}){
  const {user}=useAuth();const manager=review&&canAccess(user,'payments',2);
  const [boot,setBoot]=useState<ClaimBootstrap|null>(null),[rows,setRows]=useState<EmployeeClaim[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true),[filter,setFilter]=useState('all'),[search,setSearch]=useState('');
- const [tab, setTab] = useState<'events' | 'warehouse' | 'requests' | 'moderation' | 'archive'>('events');
+ const [tab, setTab] = useState<'events' | 'payouts' | 'warehouse' | 'requests' | 'moderation' | 'archive'>('events');
  const [refresh, setRefresh] = useState(0);
  // Open editors also need to check assignments when the event list has not changed.
  const [editorUpdates] = useState(() => new EventTarget());
@@ -133,11 +134,11 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
  const selectTab = (next: typeof tab) => { setTab(next); setFilter('all'); };
  return <div className="accounting-page space-y-4">
   {!review && <div className="flex flex-wrap items-center justify-between gap-2">
-    <nav aria-label="Разделы расчётов" className="flex items-center gap-1 rounded-xl border border-gray-800 bg-gray-900 p-1">
-      {([['events', 'Начисления'], ['requests', 'Заявки']] as const).map(([key, label]) => {
-        const active = key === 'events' ? tab === 'events' : tab !== 'events';
+    <nav aria-label="Разделы расчётов" className="flex w-full items-center gap-1 rounded-xl border border-gray-800 bg-gray-900 p-1 sm:w-auto">
+      {([['events', 'Начисления'], ['payouts', 'Выплаты'], ['requests', 'Заявки']] as const).map(([key, label]) => {
+        const active = tab === key || (key === 'requests' && (tab === 'moderation' || tab === 'archive'));
         return <button type="button" key={key} aria-pressed={active} onClick={() => selectTab(key)}
-          className={`min-h-11 rounded-lg px-2.5 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500 sm:px-4 ${active ? 'bg-gray-800 text-white' : 'text-gray-300 hover:bg-gray-800/50 hover:text-white'}`}>
+          className={`min-h-11 flex-1 rounded-lg px-1 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500 sm:px-4 ${active ? 'bg-gray-800 text-white' : 'text-gray-300 hover:bg-gray-800/50 hover:text-white'}`}>
           {label}
         </button>;
       })}
@@ -148,7 +149,7 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
       <Plus aria-hidden="true" className="h-4 w-4" />Добавить
     </button>
   </div>}
-  {!review && tab !== 'events' && <nav aria-label="Состояния заявок" className="flex flex-wrap gap-x-4 gap-y-1 border-b border-gray-800">
+  {!review && tab !== 'events' && tab !== 'payouts' && <nav aria-label="Состояния заявок" className="flex flex-wrap gap-x-4 gap-y-1 border-b border-gray-800">
     {([['requests', 'Текущие'], ['moderation', 'Модерация'], ['archive', 'Архив']] as const).map(([key, label]) =>
       <button type="button" key={key} aria-pressed={tab === key}
         className={`min-h-11 border-b-2 px-1 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500 ${tab === key ? 'border-accent-500 text-accent-300' : 'border-transparent text-gray-300 hover:text-white'}`}
@@ -169,7 +170,7 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
     </button>
   </MobileHeaderContent>}
   {manager && boot && !canCreate && <p className="text-sm text-gray-400">Для внесения заявки добавьте сотрудника в разделе «Персонал».</p>}
-  {(review || tab === 'events') && <Calendar monthFilter selectedPeriod={period} onPeriodChange={setPeriod}
+  {(review || tab === 'events' || tab === 'payouts') && <Calendar monthFilter selectedPeriod={period} onPeriodChange={setPeriod}
     toolbarActions={tab === 'events' && (eventSearchOpen ? <div className="relative ml-1 min-w-0 flex-1 sm:max-w-xs">
       <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-3.5 h-4 w-4 text-gray-400" />
       <input ref={eventSearchInput} {...searchInputProps} aria-label="Поиск мероприятий" value={eventSearch}
@@ -202,7 +203,10 @@ export function EmployeeClaims({review=false, refreshSignal, onPendingChange}:{r
         accountingMonth(row.approved_at ?? row.submitted_at ?? row.created_at) === month)} onOpen={claim => setEditor({claim})} />
     </PersonalAccountingWork>}</div>
   {review && tab === 'warehouse' && <WarehouseWork claims={rows} month={month} loading={loading} onOpen={claim => setEditor({claim})} />}
-  {tab !== 'events' && tab !== 'warehouse' && (!review || tab !== 'moderation') && <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
+  {!review && user && boot?.personnel && (tab === 'events' || tab === 'payouts') &&
+    <PersonalPayments key={user.id + month} month={month} details={tab === 'payouts'}
+      refresh={refresh + (refreshSignal ?? 0)} onOpen={() => selectTab('payouts')} />}
+  {tab !== 'events' && tab !== 'payouts' && tab !== 'warehouse' && (!review || tab !== 'moderation') && <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
     <div className="relative min-w-0">
       <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-gray-400" />
       <input {...searchInputProps} aria-label="Поиск заявок" value={search} onChange={event => setSearch(event.target.value)}

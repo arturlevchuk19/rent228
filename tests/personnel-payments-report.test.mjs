@@ -609,3 +609,22 @@ assert.deepEqual(gridColumns.find(c => c.kind === 'works').rows, gridRows);
   assert.equal(balanceBreakdown(accounts,'2026-12-01','card')[0].amount,-504);
   assert.deepEqual(balanceBreakdown(accounts,'2026-12-01','cash','b'),[]);
 }
+
+{
+  const { personalStatement } = load(resolve('src/lib/personnelLedger.ts'));
+  const base = { personnel_id: 'a', channel: 'cash', paid_at: '2025-02-05', date: '2025-02-01' };
+  const data = { ...ledger, personnel_id: 'a', payouts: [
+    { ...base, amount: 100, date: '2025-01-31' },
+    { ...base, amount: 200, advance: true, shifted: 20 },
+    { ...base, amount: 50, paid_at: null },
+    { ...base, amount: 90, void_at: '2025-02-06' },
+    { ...base, amount: 80, date: '2025-03-01' },
+    { ...base, amount: 40, personnel_id: 'b' },
+  ] };
+  const statement = personalStatement(data, '2025-02');
+  assert.equal(statement.initial, 1400);
+  assert.equal(statement.paid, 200);
+  assert.equal(statement.planned, 50);
+  assert.equal(statement.history.length, 3);
+  assert.equal(statement.due, 1200);
+}
